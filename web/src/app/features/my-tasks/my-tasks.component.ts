@@ -409,8 +409,6 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
       padding: 0; background: none; border: none; cursor: pointer; text-align: left;
       font: inherit; font-size: 0.875rem; font-weight: 500; color: var(--text-primary);
       overflow-wrap: anywhere; border-radius: var(--radius-sm);
-      /* A row reached by keyboard must not stop under the group header. */
-      scroll-margin-block: 3.5rem;
     }
     .mt__title-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     .mt__meta { font-size: 0.75rem; color: var(--text-muted); overflow-wrap: anywhere; }

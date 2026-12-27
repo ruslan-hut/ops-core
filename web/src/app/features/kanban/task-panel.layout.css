@@ -158,7 +158,7 @@
               border-color var(--motion-fast) var(--motion-ease);
 }
 .tp__tab:hover { color: var(--text-primary); }
-.tp__tab--active { color: var(--accent); border-bottom-color: var(--accent); }
+.tp__tab--active { color: var(--accent-soft-fg); border-bottom-color: var(--accent); }
 .tp__tab-count { color: var(--text-muted); font-weight: 500; }
 .tp__tab-flag { color: var(--status-blocked-fg); vertical-align: -3px; }
 .tp__sr {

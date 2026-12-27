@@ -72,6 +72,15 @@
   --domain-marketing: #B0455F;              --domain-marketing-soft: rgba(176, 69, 95, 0.10);
   --domain-manage:    #3D5A9E;              --domain-manage-soft:   rgba(61, 90, 158, 0.10);
   --domain-admin:     #6E4E9E;              --domain-admin-soft:    rgba(110, 78, 158, 0.10);
+  /* A domain's text on the app chrome or on its own wash: the hue itself is
+     under 4.5:1 there for work, process, budget and marketing. */
+  --domain-overview-fg:  var(--domain-overview);
+  --domain-work-fg:      var(--accent-soft-fg);
+  --domain-process-fg:   #256A5D;
+  --domain-budget-fg:    #785611;
+  --domain-marketing-fg: #9A3950;
+  --domain-manage-fg:    var(--domain-manage);
+  --domain-admin-fg:     var(--domain-admin);
 
   /* --- Overlay scrim (modal/panel backdrop) --- */
   --overlay-scrim:    rgba(26, 24, 20, 0.45);
@@ -318,6 +327,9 @@
   --domain-marketing: #E58AA0;              --domain-marketing-soft: rgba(229, 138, 160, 0.18);
   --domain-manage:    #8597E8;              --domain-manage-soft:   rgba(133, 151, 232, 0.18);
   --domain-admin:     #A98BE0;              --domain-admin-soft:    rgba(169, 139, 224, 0.18);
+  --domain-process-fg:   var(--domain-process);
+  --domain-budget-fg:    var(--domain-budget);
+  --domain-marketing-fg: var(--domain-marketing);
 
   --overlay-scrim:    rgba(0, 0, 0, 0.6);
   --overlay-scrim-soft: rgba(0, 0, 0, 0.4);

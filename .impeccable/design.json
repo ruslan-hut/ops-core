@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-27T20:01:22.284Z",
+  "generatedAt": "2026-12-27T20:05:30.831Z",
   "title": "Design System: OpsCore",
   "extensions": {
     "colorMeta": {
@@ -685,6 +685,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "d225e093734132331f36826cf474050b22952727d2f409d7852fe3c939097c00"
+    "digest": "d818c6aefb8200c466fa20d0337768531af1f5b87facfd89493b2e931631a63f"
   }
 }

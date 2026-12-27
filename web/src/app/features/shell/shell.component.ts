@@ -98,7 +98,7 @@ const IS_MAC = typeof navigator !== 'undefined'
           @for (section of navSections(); track $index) {
             @if (section.headerKey) {
               <div class="shell__nav-header ds-caption"
-                   [style.--nav-domain]="domainVar(section.domain)">{{ section.headerKey | translate }}</div>
+                   [style.--nav-domain]="domainVar(section.domain)" [style.--nav-domain-fg]="domainFgVar(section.domain)">{{ section.headerKey | translate }}</div>
             }
             @for (item of section.items; track item.viewId ?? item.path) {
               <!-- The delete button is the link's sibling, not its child: an
@@ -112,7 +112,7 @@ const IS_MAC = typeof navigator !== 'undefined'
                    [class.shell__nav-item--active]="!item.query && isNavActive(item.path)"
                    class="shell__nav-item"
                    [class.shell__nav-item--view]="!!item.viewId"
-                   [style.--nav-domain]="domainVar(section.domain)"
+                   [style.--nav-domain]="domainVar(section.domain)" [style.--nav-domain-fg]="domainFgVar(section.domain)"
                    [style.--nav-domain-soft]="domainSoftVar(section.domain)"
                    [dsTooltip]="collapsed() ? (item.rawLabel ?? (item.key | translate)) : null"
                    dsTooltipPlacement="end"
@@ -270,7 +270,7 @@ const IS_MAC = typeof navigator !== 'undefined'
           @for (section of navSections(); track $index) {
             @if (section.headerKey) {
               <div class="shell__nav-header ds-caption"
-                   [style.--nav-domain]="domainVar(section.domain)">{{ section.headerKey | translate }}</div>
+                   [style.--nav-domain]="domainVar(section.domain)" [style.--nav-domain-fg]="domainFgVar(section.domain)">{{ section.headerKey | translate }}</div>
             }
             @for (item of section.items; track item.viewId ?? item.path) {
               <a [routerLink]="'/' + item.path"
@@ -279,7 +279,7 @@ const IS_MAC = typeof navigator !== 'undefined'
                  [routerLinkActiveOptions]="viewActiveOptions"
                  [class.shell__menu-link--active]="!item.query && isNavActive(item.path)"
                  class="shell__menu-link"
-                 [style.--nav-domain]="domainVar(section.domain)"
+                 [style.--nav-domain]="domainVar(section.domain)" [style.--nav-domain-fg]="domainFgVar(section.domain)"
                  [style.--nav-domain-soft]="domainSoftVar(section.domain)"
                  (click)="settingsOpen.set(false)">
                 <ds-icon [name]="item.icon" [size]="18" />
@@ -456,7 +456,7 @@ const IS_MAC = typeof navigator !== 'undefined'
       align-items: center;
       gap: 0.4375rem;
       padding: 0.625rem 0.625rem 0.25rem;
-      color: var(--nav-domain, var(--text-muted));
+      color: var(--nav-domain-fg, var(--text-muted));
       text-transform: uppercase;
       letter-spacing: 0.07em;
       font-size: 0.6875rem;
@@ -500,7 +500,7 @@ const IS_MAC = typeof navigator !== 'undefined'
       background: var(--surface-chrome-hover);
     }
     .shell__nav-item--active {
-      color: var(--nav-domain, var(--accent));
+      color: var(--nav-domain-fg, var(--accent-soft-fg));
       background: var(--nav-domain-soft, var(--accent-soft));
     }
     .shell__nav-item--active::before { background: var(--nav-domain, var(--accent)); }
@@ -674,7 +674,7 @@ const IS_MAC = typeof navigator !== 'undefined'
                   color var(--motion-fast) var(--motion-ease);
     }
     .shell__menu-link:hover { background: var(--surface-chrome-hover); color: var(--text-primary); }
-    .shell__menu-link--active { color: var(--nav-domain, var(--accent)); background: var(--nav-domain-soft, var(--accent-soft)); }
+    .shell__menu-link--active { color: var(--nav-domain-fg, var(--accent-soft-fg)); background: var(--nav-domain-soft, var(--accent-soft)); }
 
     /* ============ Mobile top bar ============ */
     .shell__topbar {
@@ -721,6 +721,9 @@ const IS_MAC = typeof navigator !== 'undefined'
         padding-top: calc(48px + env(safe-area-inset-top, 0px) + var(--timer-clearance, 0px));
         padding-left: env(safe-area-inset-left, 0);
         padding-right: env(safe-area-inset-right, 0);
+        /* Whatever takes focus stops clear of the two fixed bars. */
+        scroll-padding-top: calc(48px + 0.5rem + env(safe-area-inset-top, 0px) + var(--timer-clearance, 0px));
+        scroll-padding-bottom: calc(56px + 0.5rem + env(safe-area-inset-bottom, 0px));
         /* bottom nav (56px) + FAB (48px) + its 1rem lift + breathing room */
         --main-pad-bottom: calc(56px + 4.5rem + env(safe-area-inset-bottom, 0px));
       }
@@ -769,7 +772,7 @@ const IS_MAC = typeof navigator !== 'undefined'
       cursor: pointer;
       transition: color var(--motion-fast) var(--motion-ease);
     }
-    .shell__bottom-item--active { color: var(--accent); }
+    .shell__bottom-item--active { color: var(--accent-soft-fg); }
     .shell__bottom-label {
       font-size: 0.625rem;
       font-weight: 500;
@@ -1099,6 +1102,7 @@ export class ShellComponent {
   /** CSS-var references so nav headers + active items pick up their
    *  section's workspace hue. Inactive items stay neutral. */
   protected domainVar(d: NavDomain): string { return `var(--domain-${d})`; }
+  protected domainFgVar(d: NavDomain): string { return `var(--domain-${d}-fg)`; }
   protected domainSoftVar(d: NavDomain): string { return `var(--domain-${d}-soft)`; }
 
   /** The five essentials for the mobile bottom bar; everything else is a

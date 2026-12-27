@@ -75,6 +75,10 @@ html:has(.shell), body:has(.shell) {
   }
 }
 
+/* A list row reached by keyboard must not stop under the sticky group header.
+ * Global because the row's controls are components with styles of their own. */
+[data-task-row] :is(a, button, input, select, textarea) { scroll-margin-top: 3.5rem; }
+
 /* A custom element is inline until told otherwise, and an inline box around a
  * 100dvh block leaves a line box under it — which is where those few pixels
  * of document scroll came from in the first place. */

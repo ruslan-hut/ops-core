@@ -170,7 +170,7 @@ The rest, dark pairs included, is in `tokens.css`.
 ### Semantic
 - **Status**: a `-bg` / `-fg` / `-border` triple per status; awaiting acceptance shares the review hue.
 - **Priority**: a mark whose shape carries the level: ring, nothing, dot, dot with a halo. Filled only when critical.
-- **Domain**: one hue per navigation section, on its header, eyebrow and active item.
+- **Domain**: one hue per navigation section, on its header, eyebrow and active item; text on the chrome or on the hue's wash uses `--domain-*-fg`.
 - **Colour mark**: eight fixed hues for projects, through `ds-mark-*`; a stripe or a dot, never text.
 
 ## Typography

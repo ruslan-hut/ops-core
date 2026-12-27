@@ -4,6 +4,16 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Fixed — accessibility of the shell, the lists and the task panel
+
+- Sending a task back: Esc leaves the form, not the task, and what was typed is
+  kept until it is sent or cancelled.
+- A control reached by keyboard no longer stops under the phone's top and
+  bottom bars or under a sticky group header (WCAG 2.4.11).
+- Light theme: the sidebar's section captions and active item, the active item
+  of the bottom bar and the active tab of the task panel are at 4.5:1 or more.
+- The task panel's Edit button has a name on a phone, where only its icon shows.
+
 ### Changed — My Tasks: decisions first, rows that stay put
 
 - Tasks handed to you are a group of their own on top, with Accept / Send back

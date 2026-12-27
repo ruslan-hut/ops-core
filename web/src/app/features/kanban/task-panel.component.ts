@@ -47,6 +47,7 @@ const partRowsCount = (parts: Task[]) => partRows(parts).length;
 import { DeadlinePickComponent } from '../work/deadline-pick.component';
 import { SnoozePickComponent } from './snooze-pick.component';
 import { DeadlineLogComponent } from '../work/deadline-log.component';
+import { type ReturnDraft, ReturnDraftsService } from '../work/return-drafts.service';
 import { mayOfferReviewer } from './reviewer-suggestion';
 
 import { ButtonComponent } from '../../../ui/primitives/button.component';
@@ -1086,6 +1087,7 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
             <!-- View / edit. Labelled from 768px; an icon on a phone. -->
             <button type="button" class="tp__mode" [class.tp__mode--on]="editMode()"
                     (click)="toggleEditMode()" [attr.aria-pressed]="editMode()"
+                    [attr.aria-label]="'taskPanel.mode.edit' | translate"
                     [dsTooltip]="modeHint()">
               <ds-icon name="edit" [size]="16" />
               <span class="tp__mode-label">{{ 'taskPanel.mode.edit' | translate }}</span>
@@ -1152,7 +1154,7 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
                   <ds-icon ds-button-leading name="check_circle" [size]="16" />
                   {{ 'stages.awaiting_acceptance.cta.accept' | translate }}
                 </ds-button>
-                <ds-button variant="secondary" size="sm" [disabled]="busy()" (click)="openReturn()">
+                <ds-button data-return variant="secondary" size="sm" [disabled]="busy()" (click)="openReturn()">
                   <ds-icon ds-button-leading name="undo" [size]="16" />
                   {{ 'stages.awaiting_acceptance.cta.return' | translate }}
                 </ds-button>
@@ -1164,12 +1166,12 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
                   @for (r of returnReasons; track r) {
                     <label class="tp__return-reason" [class.tp__return-reason--on]="returnReason() === r">
                       <input type="radio" name="returnReason" [value]="r"
-                             [checked]="returnReason() === r" (change)="returnReason.set(r)" />
+                             [checked]="returnReason() === r" (change)="keepReturn({ reason: r })" />
                       {{ ('acceptance.reason.' + r) | translate }}
                     </label>
                   }
                 </fieldset>
-                <textarea [(ngModel)]="returnNote" name="returnNote" rows="3" maxlength="2000"
+                <textarea [ngModel]="returnNote" (ngModelChange)="keepReturn({ note: $event })" name="returnNote" rows="3" maxlength="2000"
                           [placeholder]="'taskPanel.acceptance.notePlaceholder' | translate"
                           [attr.aria-label]="'taskPanel.acceptance.noteLabel' | translate"
                           class="tp__input tp__textarea"></textarea>
@@ -2339,6 +2341,7 @@ export class TaskPanelComponent {
       this.contentExpanded.set(false);
       this.editingContent.set(false);
       this.editingCommentId.set(null);
+      this.returnForm.set(false);
     });
   });
 
@@ -3485,6 +3488,8 @@ export class TaskPanelComponent {
   onEscape(): void {
     // A dialog over the drawer (confirm, prompt, quick-create) owns Esc.
     if (dialogOpen()) return;
+    // The send-back form is a step of its own: Esc leaves it, not the task.
+    if (this.returnForm()) { this.hideReturn(); return; }
     this.close.emit();
   }
 
@@ -3873,6 +3878,7 @@ export class TaskPanelComponent {
   });
   protected readonly returnReason = signal<ReturnReason | ''>('');
   protected returnNote = '';
+  private readonly returnDrafts = inject(ReturnDraftsService);
 
   canAccept(t: Task): boolean { return this.perms.canAcceptTask(t); }
 
@@ -3919,12 +3925,28 @@ export class TaskPanelComponent {
   }
 
   protected openReturn(): void {
-    this.returnReason.set('');
-    this.returnNote = '';
+    const draft = this.returnDrafts.get(this.taskId());
+    this.returnReason.set(draft?.reason ?? '');
+    this.returnNote = draft?.note ?? '';
     this.returnForm.set(true);
   }
 
-  protected cancelReturn(): void { this.returnForm.set(false); }
+  /** Cancel throws the form away; Esc and closing the panel keep it. */
+  protected cancelReturn(): void {
+    this.returnDrafts.clear(this.taskId());
+    this.hideReturn();
+  }
+
+  protected keepReturn(change: Partial<ReturnDraft>): void {
+    if (change.reason !== undefined) this.returnReason.set(change.reason);
+    if (change.note !== undefined) this.returnNote = change.note;
+    this.returnDrafts.set(this.taskId(), { reason: this.returnReason(), note: this.returnNote });
+  }
+
+  private hideReturn(): void {
+    this.returnForm.set(false);
+    setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('[data-return] button')?.focus());
+  }
 
   protected submitReturn(t: Task): void {
     const reason = this.returnReason();
@@ -3939,6 +3961,7 @@ export class TaskPanelComponent {
       next: () => {
         this.busy.set(false);
         this.returnForm.set(false);
+        this.returnDrafts.clear(t.id);
         this.toasts.success(this.translate.instant(okKey));
       },
       error: (e) => {
