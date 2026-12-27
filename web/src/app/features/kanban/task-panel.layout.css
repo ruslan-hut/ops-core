@@ -1,0 +1,334 @@
+.tp__scrim {
+  position: fixed; inset: 0; z-index: var(--z-drawer);
+  background: var(--overlay-scrim);
+  backdrop-filter: blur(2px);
+  animation: tp-fade var(--motion-base) var(--motion-ease);
+}
+.tp {
+  position: fixed; top: 0; right: 0; bottom: 0;
+  width: 100%; max-width: 580px;
+  z-index: calc(var(--z-drawer) + 1);
+  display: flex; flex-direction: column;
+  background: var(--surface-overlay);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-4);
+  animation: tp-slide var(--motion-base) var(--motion-ease);
+  transition: max-width var(--motion-base) var(--motion-ease);
+}
+/* Fullscreen: stretch to the whole viewport (minus a small gutter
+   on desktop so the scrim still reads as "modal"). */
+.tp--full { max-width: 100%; }
+@media (min-width: 768px) {
+  .tp--full { max-width: calc(100vw - 4rem); }
+}
+.tp__expand {
+  flex-shrink: 0;
+  width: 32px; height: 32px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: none; cursor: pointer;
+  color: var(--text-muted); border-radius: var(--radius-sm);
+  transition: background var(--motion-fast) var(--motion-ease),
+              color var(--motion-fast) var(--motion-ease);
+}
+.tp__expand:hover { color: var(--text-primary); background: var(--surface-sunken); }
+@keyframes tp-fade  { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tp-slide { from { transform: translateX(20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+.tp__missing {
+  flex: 1; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 0.625rem; padding: 2rem 1.25rem;
+  text-align: center; color: var(--text-muted);
+}
+.tp__missing .ds-h3 { margin: 0; color: var(--text-primary); }
+.tp__missing-body { margin: 0 0 0.5rem; max-width: 22rem; font-size: 0.875rem; }
+.tp__loading {
+  flex: 1; display: flex; flex-direction: column;
+  gap: 0.75rem; padding: 1.25rem;
+}
+
+.tp__head {
+  display: flex; gap: 0.75rem; align-items: flex-start;
+  padding: 1rem 1.25rem;
+}
+.tp__head-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+/* The header buttons used to keep their column down the whole header,
+   squeezing the title and the header menus beside them (a long title ran
+   to six lines on a phone, a short one wrapped on desktop). The chips
+   share the first row with the buttons; the menus, the title and its
+   editor take the panel's full width below. */
+.tp__head { flex-wrap: wrap; column-gap: 0.25rem; row-gap: 0; }
+.tp__head-main { display: contents; }
+.tp__head-chips { flex: 1; min-width: 0; margin-bottom: 0; align-self: center; }
+.tp__head-main > :not(.tp__head-chips) { order: 1; flex-basis: 100%; min-width: 0; }
+.tp__head-main > .tp__title, .tp__head-main > .tp__title-edit { margin-top: 0.375rem; }
+/* The panel is already full width on a phone: "expand" has nothing to do. */
+@media (max-width: 767.98px) {
+  .tp__head { padding: 0.75rem 1rem; }
+  .tp__resize { display: none; }
+}
+.tp__title { margin: 0; line-height: 1.25; }
+.tp__subtitle { margin: 0.25rem 0 0; color: var(--text-secondary); font-size: 0.75rem; }
+.tp__subtitle-dim { color: var(--text-muted); }
+.tp__close {
+  background: transparent; border: none; cursor: pointer;
+  color: var(--text-muted); display: inline-flex; padding: 0.25rem;
+  border-radius: var(--radius-sm);
+}
+.tp__close:hover { color: var(--text-primary); background: var(--surface-sunken); }
+
+/* Header menus (status, more): an inline list under the chips rather
+   than a popover — it pushes the content down instead of covering it,
+   which also works unchanged on a phone. */
+.tp__menu {
+  display: flex; flex-direction: column;
+  margin: 0.25rem 0;
+  padding: 0.25rem;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+  animation: tp-menu-in var(--motion-fast) var(--motion-ease);
+}
+.tp__menu-line {
+  margin: 0; padding: 0.375rem 0.5rem 0.5rem;
+  font-size: 0.8125rem; color: var(--text-secondary);
+}
+.tp__menu-item {
+  display: flex; align-items: center; gap: 0.5rem;
+  min-height: 36px; padding: 0.25rem 0.5rem;
+  border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-primary);
+  font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer;
+}
+.tp__menu-item:hover:not(:disabled) { background: var(--surface-raised); }
+.tp__menu-item:disabled { opacity: 0.5; cursor: default; }
+.tp__menu-item--danger { color: var(--status-blocked-fg); }
+.tp__menu-item[aria-current="true"]:disabled { opacity: 1; }
+.tp__menu-item--blocked:disabled { opacity: 1; }
+.tp__menu-item--blocked ds-chip { opacity: 0.45; }
+.tp__menu-hint { margin-left: auto; padding-left: 0.5rem; font-size: 0.75rem; color: var(--text-muted); text-align: right; }
+.tp__menu-hint--why { color: var(--text-secondary); }
+
+/* Review block: when the viewer is the reviewer, the decision IS the
+   screen. */
+.tp__review {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem;
+  padding: 0.75rem 1rem;
+  background: var(--status-review-bg);
+  border-left: 3px solid var(--status-review-fg);
+}
+.tp__review-text {
+  flex: 1; min-width: 200px;
+  display: flex; align-items: center; gap: 0.5rem;
+  font-size: 0.875rem; font-weight: 500;
+  color: var(--status-review-fg);
+}
+.tp__review-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.tp__accept { background: var(--status-awaiting-acceptance-bg); border-left-color: var(--status-awaiting-acceptance-fg); }
+.tp__accept-edited { flex-basis: 100%; display: flex; align-items: flex-start; gap: 0.375rem; margin: 0; color: var(--status-awaiting-acceptance-fg); }
+.tp__return { flex-basis: 100%; display: flex; flex-direction: column; gap: 0.5rem; }
+.tp__return-reasons { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0; padding: 0; border: 0; }
+.tp__return-reasons legend { margin-bottom: 0.375rem; color: var(--status-awaiting-acceptance-fg); }
+.tp__return-reason {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.25rem 0.625rem; border-radius: var(--radius-pill, 999px);
+  border: 1px solid var(--border-default); background: var(--surface-raised);
+  font-size: 0.8125rem; cursor: pointer;
+}
+.tp__return-reason input { position: absolute; opacity: 0; pointer-events: none; }
+.tp__return-reason--on { border-color: var(--status-awaiting-acceptance-fg); color: var(--status-awaiting-acceptance-fg); font-weight: 500; }
+.tp__return-reason:has(input:focus-visible) { outline: 2px solid var(--focus-ring, var(--status-awaiting-acceptance-fg)); outline-offset: 2px; }
+
+.tp__tabs {
+  display: flex;
+  padding: 0 0.75rem;
+  background: var(--surface-sunken);
+  overflow-x: auto;
+}
+.tp__tab {
+  padding: 0.625rem 0.75rem;
+  background: transparent; border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font: inherit; font-size: 0.75rem; font-weight: 500;
+  cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  transition: color var(--motion-fast) var(--motion-ease),
+              border-color var(--motion-fast) var(--motion-ease);
+}
+.tp__tab:hover { color: var(--text-primary); }
+.tp__tab--active { color: var(--accent); border-bottom-color: var(--accent); }
+.tp__tab-count { color: var(--text-muted); font-weight: 500; }
+.tp__tab-flag { color: var(--status-blocked-fg); vertical-align: -3px; }
+.tp__sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+
+/* Task content block, top of Overview. */
+/* --tp-content-max is the clamp height, read by watchContent too. */
+.tp__content { display: block; --tp-content-max: 12rem; }
+@media (min-width: 768px) { .tp__content { --tp-content-max: 18rem; } }
+.tp__content-inner { display: flex; flex-direction: column; gap: 0.75rem; }
+.tp__content--clamped {
+  max-height: var(--tp-content-max); overflow: hidden;
+  mask-image: linear-gradient(to bottom, black calc(100% - 3rem), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 3rem), transparent);
+}
+.tp__content-more {
+  align-self: flex-start;
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  margin-top: -0.25rem; padding: 0.25rem 0;
+  border: none; background: transparent; cursor: pointer;
+  color: var(--accent); font: inherit; font-size: 0.8125rem; font-weight: 500;
+}
+.tp__content-more:hover { text-decoration: underline; }
+.tp__content-actions { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.tp__content-form { display: flex; flex-direction: column; gap: 0.75rem; }
+.tp__content-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+.tp__body { flex: 1; overflow-y: auto; }
+/* Wide: two columns that scroll on their own; the side column is the
+   task's properties and details, on the sunken surface. */
+.tp__body--split {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+  overflow: hidden;
+}
+.tp__body--split > .tp__main { overflow-y: auto; min-height: 0; }
+/* The narrow column gives its width to the values: a date on one line. 10rem
+   still holds the longest caption with its help tip and pencil. */
+.tp__side .tp__props > .tp__editable { grid-template-columns: 10rem minmax(0, 1fr); column-gap: 0.5rem; }
+.tp__side {
+  overflow-y: auto; min-height: 0;
+  background: var(--surface-canvas);
+}
+.tp__sec  { padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: 1rem; font-size: 0.875rem; }
+
+/* Callouts (why / success / blocked / info) */
+.tp__callout {
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--radius-md);
+}
+.tp__callout-title { color: var(--text-secondary); margin-bottom: 0.25rem; }
+.tp__callout-text  { margin: 0; white-space: pre-wrap; color: var(--text-primary); font-size: 0.875rem; }
+.tp__callout--why     { background: var(--status-review-bg); }
+.tp__callout--why     .tp__callout-title { color: var(--status-review-fg); }
+.tp__callout--success { background: var(--status-done-bg); }
+.tp__callout--success .tp__callout-title { color: var(--status-done-fg); }
+.tp__callout--blocked { background: var(--status-blocked-bg); }
+.tp__callout--blocked .tp__callout-title { color: var(--status-blocked-fg); }
+.tp__callout--info    { background: var(--surface-sunken); }
+.tp__callout--accept  { background: var(--status-awaiting-acceptance-bg); }
+.tp__callout--accept  .tp__callout-title { color: var(--status-awaiting-acceptance-fg); }
+
+/* Acceptance log — every round, compact, folded by default. */
+.tp__acc-log summary { cursor: pointer; color: var(--text-secondary); }
+.tp__acc-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.375rem; }
+.tp__acc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; font-size: 0.8125rem; color: var(--text-primary); }
+.tp__acc-round { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tp__acc-reason { color: var(--text-secondary); }
+.tp__acc-at { margin-left: auto; color: var(--text-muted); font-size: 0.75rem; }
+.tp__acc-note { flex-basis: 100%; margin: 0 0 0 1.75rem; white-space: pre-wrap; color: var(--text-secondary); }
+
+/* The unpack brief — what the assignee has to act on, read-only.
+   Given a raised surface rather than a callout hue: it is reference
+   material, not an alert. */
+.tp__brief {
+  display: flex; flex-direction: column; gap: 0.75rem;
+  padding: 0.875rem;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+}
+.tp__brief-head {
+  display: flex; align-items: center; gap: 0.375rem;
+  color: var(--text-secondary);
+}
+.tp__brief-row { display: flex; flex-direction: column; gap: 0.125rem; }
+.tp__cp-date { color: var(--text-muted); font-size: 0.8125rem; flex-shrink: 0; }
+.tp__cp-date--overdue { color: var(--status-blocked-fg); font-weight: 600; }
+.tp__cp-done-at { margin-left: auto; color: var(--status-done-fg); flex-shrink: 0; }
+
+.tp__why-body { display: flex; flex-direction: column; gap: 0.5rem; }
+
+.tp__details { display: flex; flex-direction: column; gap: 1.25rem; }
+/* View mode (editMode off): only what the task has. Field help is an
+   editing aid, an empty property is noise. */
+.tp--view ds-help-tip,
+.tp--view .tp__props > .tp__editable.tp__prop--empty { display: none; }
+/* For someone who cannot run the clock the time bar is just the total:
+   a plain line, not an empty tinted box. */
+.tp__timebar--plain { background: none; border: none; padding: 0; }
+.tp__timebar--plain .tp__timebar-row { justify-content: flex-start; min-height: 0; }
+.tp__timebar--plain .tp__timebar-total { margin-left: 0; }
+.tp__timebar-label { color: var(--text-muted); font-size: 0.8125rem; }
+.tp__mode {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.25rem;
+  height: 32px; min-width: 32px; padding: 0 0.5rem; justify-content: center;
+  background: none; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+  font: inherit; font-size: 0.8125rem; color: var(--text-secondary); cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
+}
+.tp__mode:hover { background: var(--surface-sunken); color: var(--text-primary); }
+.tp__mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Pressed, not "done": a filled accent check read as "complete the task". */
+.tp__mode--on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.tp__mode--on:hover { background: var(--accent-soft); color: var(--accent); }
+.tp__mode-label { display: none; }
+@media (min-width: 768px) { .tp__mode-label { display: inline; } }
+/* A Details section: caption row (icon, name, help, count, and the
+   section's action pushed to the right), then its items. Sections are
+   set apart by space, not rules. */
+.tp__dsec { display: flex; flex-direction: column; gap: 0.375rem; }
+.tp__dsec-head {
+  display: flex; align-items: center; gap: 0.375rem;
+  min-height: 28px; color: var(--text-muted);
+}
+.tp__dsec-head > .ds-caption { color: var(--text-secondary); }
+/* An icon alone, named by its aria-label and tooltip. 32px: the touch target. */
+.tp__dsec-add {
+  margin-left: auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0;
+  background: none; border: none; border-radius: var(--radius-sm);
+  font: inherit; font-size: 0.75rem; color: var(--accent);
+  cursor: pointer; text-decoration: none;
+}
+.tp__dsec-add:hover { background: var(--surface-sunken); }
+.tp__dsec-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tp__dsec-item {
+  display: flex; align-items: center; gap: 0.375rem;
+  font-size: 0.875rem; color: var(--text-muted);
+}
+/* The colour mark — the project's, or the task's own outside one. */
+.tp__mark-dot {
+  display: inline-block; width: 9px; height: 9px; flex-shrink: 0;
+  border-radius: var(--radius-pill); background: var(--mark);
+}
+.tp__dsec-edit { display: flex; align-items: center; gap: 0.25rem; }
+.tp__dsec-edit > select { flex: 1; min-width: 0; }
+.tp__dsec-cancel {
+  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0;
+  background: none; border: none; border-radius: var(--radius-sm);
+  color: var(--text-muted); cursor: pointer;
+}
+.tp__dsec-cancel:hover { background: var(--surface-sunken); color: var(--text-primary); }
+@media (pointer: coarse) {
+  .tp__dsec-add { min-height: 32px; }
+  .tp__dsec-cancel { width: 32px; height: 32px; }
+}
+
+/* Composer selector — only rendered when there is more than one thing
+   the caller may post, so a bystander sees a plain comment box. */
+.tp__composer-pick { align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.tp__composer-row { display: flex; align-items: center; gap: 0.25rem; max-width: 100%; }
+.tp__composer-row .tp__composer-pick { min-width: 0; }
+
+.tp__dr-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+
+
+.tp__text { margin: 0.25rem 0 0; white-space: pre-wrap; color: var(--text-primary); }
+/* Rendered HTML from <ds-rich-textarea>. Angular sanitises the
+   innerHTML at bind time; the inner tags are styled by the global
+   .ds-rich (ui/typography.css) — this scope cannot reach them. */
+.tp__rich { margin: 0.25rem 0 0; color: var(--text-primary); font-size: 0.875rem; line-height: 1.5; }
+.tp__field-value { margin-top: 0.125rem; color: var(--text-primary); font-size: 0.8125rem; }

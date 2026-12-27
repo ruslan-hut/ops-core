@@ -1,0 +1,120 @@
+{
+  "version": "2026-11-30",
+  "stages": {
+    "draft": {
+      "meaningKey": "stages.draft.meaning",
+      "lines": {
+        "creator": "stages.draft.line.creator",
+        "responsible": "stages.draft.line.responsible",
+        "manager": "stages.draft.line.manager",
+        "participant": "stages.draft.line.observer",
+        "bystander": "stages.draft.line.observer"
+      },
+      "actions": [
+        { "kind": "move", "to": "awaiting_acceptance", "labelKey": "stages.draft.cta.send", "gate": "manage", "when": "needsAcceptance" },
+        { "kind": "move", "to": "awaiting_start", "labelKey": "stages.draft.cta.release", "gate": "manage", "when": "noAcceptance" },
+        { "kind": "tab", "tab": "unpack", "labelKey": "stages.draft.cta.unpack", "gate": "unpack", "when": "notUnpacked" }
+      ]
+    },
+    "awaiting_acceptance": {
+      "meaningKey": "stages.awaiting_acceptance.meaning",
+      "lines": {
+        "creator": "stages.awaiting_acceptance.line.creator",
+        "responsible": "stages.awaiting_acceptance.line.responsible",
+        "manager": "stages.awaiting_acceptance.line.creator",
+        "participant": "stages.awaiting_acceptance.line.observer",
+        "bystander": "stages.awaiting_acceptance.line.observer"
+      },
+      "actions": [
+        { "kind": "accept", "labelKey": "stages.awaiting_acceptance.cta.accept", "gate": "accept", "when": "" },
+        { "kind": "return", "labelKey": "stages.awaiting_acceptance.cta.return", "gate": "accept", "when": "" },
+        { "kind": "move", "to": "draft", "labelKey": "stages.awaiting_acceptance.cta.recall", "gate": "manage", "when": "" }
+      ]
+    },
+    "awaiting_start": {
+      "meaningKey": "stages.awaiting_start.meaning",
+      "lines": {
+        "creator": "stages.awaiting_start.line.others",
+        "responsible": "stages.awaiting_start.line.responsible",
+        "manager": "stages.awaiting_start.line.others",
+        "participant": "stages.awaiting_start.line.observer",
+        "bystander": "stages.awaiting_start.line.observer"
+      },
+      "actions": [
+        { "kind": "move", "to": "in_progress", "labelKey": "stages.awaiting_start.cta.start", "gate": "start", "when": "" },
+        { "kind": "move", "to": "awaiting_acceptance", "labelKey": "stages.returnToPrep.acceptance", "gate": "returnToPrep", "when": "needsAcceptance" },
+        { "kind": "move", "to": "draft", "labelKey": "stages.returnToPrep.draft", "gate": "returnToPrep", "when": "" }
+      ]
+    },
+    "in_progress": {
+      "meaningKey": "stages.in_progress.meaning",
+      "lines": {
+        "creator": "stages.in_progress.line.others",
+        "responsible": "stages.in_progress.line.responsible",
+        "manager": "stages.in_progress.line.others",
+        "participant": "stages.in_progress.line.observer",
+        "bystander": "stages.in_progress.line.observer"
+      },
+      "actions": [
+        { "kind": "tab", "tab": "activity", "composer": "checkin", "labelKey": "stages.in_progress.cta.checkin", "gate": "progress", "when": "" },
+        { "kind": "move", "to": "awaiting_review", "labelKey": "stages.in_progress.cta.review", "gate": "start", "when": "hasReviewer" },
+        { "kind": "move", "to": "closed", "labelKey": "stages.in_progress.cta.close", "gate": "start", "when": "noReviewer" },
+        { "kind": "move", "to": "awaiting_acceptance", "labelKey": "stages.returnToPrep.acceptance", "gate": "returnToPrep", "when": "needsAcceptance" },
+        { "kind": "move", "to": "draft", "labelKey": "stages.returnToPrep.draft", "gate": "returnToPrep", "when": "" }
+      ]
+    },
+    "blocked": {
+      "meaningKey": "stages.blocked.meaning",
+      "lines": {
+        "creator": "stages.blocked.line.observer",
+        "responsible": "stages.blocked.line.manager",
+        "manager": "stages.blocked.line.manager",
+        "participant": "stages.blocked.line.observer",
+        "bystander": "stages.blocked.line.observer"
+      },
+      "actions": [
+        { "kind": "move", "to": "in_progress", "labelKey": "stages.blocked.cta.unblock", "gate": "manage", "when": "" },
+        { "kind": "move", "to": "awaiting_acceptance", "labelKey": "stages.returnToPrep.acceptance", "gate": "returnToPrep", "when": "needsAcceptance" },
+        { "kind": "move", "to": "draft", "labelKey": "stages.returnToPrep.draft", "gate": "returnToPrep", "when": "" }
+      ]
+    },
+    "awaiting_review": {
+      "meaningKey": "stages.awaiting_review.meaning",
+      "lines": {
+        "creator": "stages.awaiting_review.line.creator",
+        "responsible": "stages.awaiting_review.line.responsible",
+        "manager": "stages.awaiting_review.line.observer",
+        "participant": "stages.awaiting_review.line.observer",
+        "bystander": "stages.awaiting_review.line.observer"
+      },
+      "actions": [
+        { "kind": "move", "to": "closed", "labelKey": "stages.awaiting_review.cta.close", "gate": "finalClose", "when": "" },
+        { "kind": "move", "to": "awaiting_start", "labelKey": "stages.awaiting_review.cta.return", "gate": "start", "when": "" }
+      ]
+    },
+    "closed": {
+      "meaningKey": "stages.closed.meaning",
+      "lines": {
+        "creator": "stages.closed.line.any",
+        "responsible": "stages.closed.line.any",
+        "manager": "stages.closed.line.any",
+        "participant": "stages.closed.line.any",
+        "bystander": "stages.closed.line.any"
+      },
+      "actions": [
+        { "kind": "move", "to": "archived", "labelKey": "stages.closed.cta.archive", "gate": "manage", "when": "" }
+      ]
+    },
+    "archived": {
+      "meaningKey": "stages.archived.meaning",
+      "lines": {
+        "creator": "stages.archived.line.any",
+        "responsible": "stages.archived.line.any",
+        "manager": "stages.archived.line.any",
+        "participant": "stages.archived.line.any",
+        "bystander": "stages.archived.line.any"
+      },
+      "actions": []
+    }
+  }
+}

@@ -1,0 +1,359 @@
+/* Project linker picker — appears when canManage and no project
+   is linked yet. Reuses the participant-input look for visual
+   continuity with the surrounding section. */
+.tp__project-picker {
+  width: 100%;
+  height: 28px; padding: 0 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit; font-size: 0.8125rem;
+}
+.tp__project-picker:focus { outline: none; border-color: var(--accent); }
+
+/* Finish-to-Start dependency section. Visual cousin of the
+   checklist but the rows are clickable (open the dep) and the ×
+   is a removal action. */
+.tp__deps-list { list-style: none; margin: 0.25rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.0625rem; }
+.tp__dep {
+  display: flex; align-items: center; gap: 0.375rem;
+  padding: 0.25rem 0.375rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+.tp__dep:hover { background: var(--surface-sunken); }
+.tp__dep-icon--on { color: var(--status-done-fg); }
+.tp__dep-title {
+  flex: 1; min-width: 0;
+  font-size: 0.875rem; color: var(--text-primary);
+  word-break: break-word;
+}
+.tp__dep-title--done { color: var(--text-muted); text-decoration: line-through; }
+.tp__dep-del {
+  background: transparent; border: none; cursor: pointer;
+  padding: 0.125rem;
+  color: var(--text-muted);
+  opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease),
+                          color var(--motion-fast) var(--motion-ease);
+  border-radius: var(--radius-sm);
+  display: inline-flex; align-items: center;
+}
+.tp__dep:hover .tp__dep-del { opacity: 1; }
+/* Touch has no hover — without this a dependency can't be removed on a phone. */
+@media (hover: none) { .tp__dep-del { opacity: 1; } }
+.tp__dep-del:hover { color: var(--status-blocked-fg); }
+/* Wiki links — same row rhythm as a dependency, but the title is the
+   link rather than the whole row, so the x stays a plain button. */
+.tp__wiki-link {
+  display: flex; align-items: center; gap: 0.375rem;
+  padding: 0.25rem 0.375rem;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+.tp__wiki-link:hover { background: var(--surface-sunken); }
+.tp__wiki-link:hover .tp__dep-del { opacity: 1; }
+.tp__wiki-title { flex: 1; min-width: 0; font-size: 0.875rem; word-break: break-word; }
+.tp__wiki-title--missing { color: var(--text-muted); font-style: italic; }
+
+/* Mention typeahead — overlay positioned below the textarea via
+   relative wrapper. Closes on blur, but mousedown on a row is
+   prevented from triggering blur so the click registers. */
+.tp__mention-wrap { position: relative; flex: 1; min-width: 0; }
+.tp__mention-picker {
+  position: absolute;
+  top: calc(100% + 4px); left: 0;
+  list-style: none; margin: 0; padding: 0.25rem;
+  max-height: 220px; overflow-y: auto;
+  min-width: 220px; max-width: 320px;
+  background: var(--surface-raised);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-3);
+  z-index: 10;
+}
+.tp__mention-row {
+  display: flex; flex-direction: column;
+  width: 100%; gap: 0.0625rem;
+  padding: 0.375rem 0.5rem;
+  background: transparent; border: none; cursor: pointer;
+  text-align: left;
+  border-radius: var(--radius-sm);
+}
+.tp__mention-row:hover { background: var(--surface-sunken); }
+.tp__mention-name {
+  font: inherit; font-size: 0.8125rem; color: var(--text-primary);
+  font-weight: 500;
+}
+.tp__mention-email {
+  font-size: 0.6875rem; color: var(--text-muted);
+}
+
+/* Task id ("Tc32d41b2") in a comment body — a /task link. */
+.tp__taskref { color: var(--accent); text-decoration: underline; }
+.tp__url { overflow-wrap: anywhere; }
+/* Inline @mention token in rendered comment bodies. Visual only —
+   the audience-validated email list lives on Comment.mentions. */
+.tp__mention {
+  display: inline-block;
+  padding: 0 0.25rem;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+
+/* Forms shared by check-in / escalation / activity / unpack */
+.tp__form  { display: flex; flex-direction: column; gap: 0.625rem; padding: 0.875rem; background: var(--surface-sunken); border-radius: var(--radius-md); }
+
+/* Comment composer — actions row with attach button + submit. */
+.tp__form-actions { display: flex; align-items: center; gap: 0.5rem; justify-content: flex-end; }
+.tp__attach-btn {
+  margin-right: auto;
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.375rem 0.5rem;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font: inherit; font-size: 0.75rem;
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+.tp__attach-btn:hover { background: var(--surface-canvas); color: var(--text-primary); }
+.tp__attach-btn input[type="file"] {
+  position: absolute; left: -10000px; width: 1px; height: 1px; opacity: 0;
+}
+
+/* Pending file chips above the submit row — local-only blobs
+   waiting to be uploaded with the comment. */
+.tp__pending-files {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 0.25rem;
+}
+.tp__pending-files li {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.125rem 0.25rem 0.125rem 0.5rem;
+  background: var(--surface-canvas);
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+}
+.tp__pending-name {
+  max-width: 14ch;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tp__pending-x {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px;
+  background: transparent; border: none; cursor: pointer;
+  color: var(--text-muted); border-radius: 50%;
+}
+.tp__pending-x:hover { background: var(--surface-sunken); color: var(--text-primary); }
+
+/* Attachment thumbs / file rows under a rendered comment body. */
+.tp__comment-files {
+  list-style: none; margin: 0.375rem 0 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 0.375rem;
+}
+.tp__comment-file {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  background: var(--surface-canvas);
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+}
+.tp__comment-file-name {
+  padding: 0; border: none; background: none; font: inherit; cursor: pointer;
+  color: var(--text-primary); text-decoration: none;
+  max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tp__comment-file-name:hover { text-decoration: underline; color: var(--accent); }
+.tp__comment-file--img { padding: 0; background: transparent; border: none; }
+.tp__comment-file--img button { display: block; padding: 0; border: none; background: none; cursor: zoom-in; }
+.tp__comment-file--img img {
+  display: block;
+  width: 72px; height: 72px; object-fit: cover;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+}
+.tp__field { display: flex; flex-direction: column; gap: 0.25rem; }
+.tp__input {
+  padding: 0.5rem 0.625rem;
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font: inherit; font-size: 0.8125rem;
+  width: 100%; min-width: 0;
+}
+.tp__input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tp__textarea { resize: vertical; }
+
+.tp__levels { display: flex; gap: 0.375rem; }
+.tp__level {
+  flex: 1;
+  padding: 0.375rem 0.5rem;
+  background: var(--surface-raised);
+  border: none;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  font: inherit; font-size: 0.75rem; font-weight: 600;
+  cursor: pointer;
+}
+.tp__level--on { background: var(--status-blocked-fg); color: var(--text-inverse); }
+
+/* The Activity feed: a day header, then rows of a narrow time column and
+   the event — who and what, in the text colour, not muted. */
+.tp__act { display: flex; flex-direction: column; }
+.tp__act-day {
+  margin: 0.75rem 0 0.25rem; font: inherit; font-size: 0.75rem; font-weight: 600;
+  color: var(--text-secondary); text-transform: capitalize;
+}
+.tp__act-day:first-child { margin-top: 0; }
+.tp__act-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.125rem; }
+.tp__act-row {
+  display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); column-gap: 0.5rem;
+  padding: 0.375rem 0.5rem; border-radius: var(--radius-sm);
+  font-size: 0.8125rem; color: var(--text-primary);
+}
+.tp__act-time { font-family: var(--font-compact-narrow); font-size: 0.75rem; color: var(--text-secondary); padding-top: 0.0625rem; }
+.tp__act-body { min-width: 0; }
+.tp__act-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.375rem; row-gap: 0.125rem; }
+.tp__act-who { font-weight: 600; }
+.tp__act-status {
+  font-family: var(--font-compact); font-size: 0.6875rem; line-height: 1.4;
+  padding: 0 0.375rem; border-radius: var(--radius-sm);
+  background: var(--surface-sunken); color: var(--text-secondary);
+}
+.tp__act-note { margin: 0.125rem 0 0; white-space: pre-wrap; color: var(--text-primary); }
+.tp__act-quote { padding-left: 0.5rem; border-left: 2px solid var(--border-default); }
+.tp__act-row--esc { border-left: 3px solid; }
+.tp__act-row--esc-l1 { border-left-color: var(--status-review-fg); background: var(--status-review-bg); }
+.tp__act-row--esc-l2 { border-left-color: var(--priority-high-fg); background: var(--priority-high-bg); }
+.tp__act-row--esc-l3 { border-left-color: var(--status-blocked-fg); background: var(--status-blocked-bg); }
+.tp__entry-body   { margin: 0.25rem 0 0; white-space: pre-wrap; font-size: 0.8125rem; color: var(--text-primary); }
+.tp__entry-meta   { margin: 0.25rem 0 0; font-size: 0.75rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.25rem; }
+.tp__entry-aside  { margin: 0.125rem 0 0; font-size: 0.75rem; color: var(--text-muted); }
+.tp__entry-aside--bad { color: var(--status-blocked-fg); }
+.tp__entry-resolved {
+  margin: 0.375rem 0 0; font-size: 0.6875rem;
+  color: var(--status-done-fg);
+  display: inline-flex; align-items: center; gap: 0.25rem;
+}
+.tp__entry-level { font-size: 0.6875rem; font-weight: 700; color: var(--text-primary); }
+.tp__resolve {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--border-strong);
+  display: flex; flex-direction: column; gap: 0.5rem;
+}
+
+.tp__cp-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.tp__cp-required { color: var(--status-blocked-fg); margin-left: 0.125rem; }
+.tp__cp-hint { color: var(--text-muted); margin: 0.25rem 0 0; }
+.tp__cp-add {
+  background: transparent; border: none;
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  color: var(--accent); font: inherit; font-size: 0.75rem; font-weight: 500;
+  cursor: pointer;
+}
+.tp__cp-add:hover { color: var(--accent-hover); text-decoration: underline; }
+.tp__cp-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'date rm' 'what rm';
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+  align-items: center;
+}
+.tp__cp-row > :nth-child(1) { grid-area: date; }
+.tp__cp-row > :nth-child(2) { grid-area: what; }
+.tp__cp-row > :nth-child(3) { grid-area: rm; }
+@media (min-width: 400px) {
+  .tp__cp-row {
+    grid-template-columns: minmax(120px, 160px) 1fr auto;
+    grid-template-areas: unset;
+  }
+  .tp__cp-row > :nth-child(1),
+  .tp__cp-row > :nth-child(2),
+  .tp__cp-row > :nth-child(3) { grid-area: auto; }
+}
+.tp__cp-remove {
+  background: transparent; border: none;
+  color: var(--text-muted); cursor: pointer; padding: 0.25rem;
+  display: inline-flex; align-items: center; border-radius: var(--radius-sm);
+}
+.tp__cp-remove:hover { color: var(--status-blocked-fg); background: var(--surface-sunken); }
+
+.tp__activity-filter { align-self: flex-start; margin-bottom: 0.25rem; }
+.tp__part-link { border: none; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.tp__part-link:hover { text-decoration: underline; }
+
+.tp__empty { text-align: center; padding: 1.5rem 0; color: var(--text-muted); font-size: 0.8125rem; }
+
+/* Learning note callout (Phase L3) */
+.tp__callout--learning {
+  background: var(--status-review-bg);
+  color: var(--status-review-fg);
+  border-left: 3px solid var(--status-review-fg);
+  padding: 0.5rem 0.75rem;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.tp__callout--learning .tp__callout-title {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+}
+
+/* Comment edit / delete (Activity feed) */
+.tp__cmt-actions { display: inline-flex; gap: 0.125rem; margin-left: auto; }
+.tp__cmt-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 28px; min-height: 28px; padding: 0;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--text-muted); cursor: pointer;
+}
+.tp__cmt-btn:hover { color: var(--text-primary); background: var(--surface-sunken); }
+.tp__cmt-btn--danger:hover { color: var(--status-blocked-fg); }
+.tp__cmt-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tp__cmt-edit { display: flex; flex-direction: column; margin-top: 0.375rem; }
+.tp__entry-edited { font-size: 0.6875rem; color: var(--text-muted); }
+
+/* Kudos (Phase L3) */
+.tp__kudos-list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 0.5rem;
+}
+.tp__kudos-item {
+  background: var(--surface-canvas);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.625rem;
+  display: flex; flex-direction: column; gap: 0.25rem;
+}
+.tp__kudos-meta { display: flex; gap: 0.25rem; align-items: baseline; flex-wrap: wrap; }
+.tp__kudos-meta strong { color: var(--text-primary); }
+.tp__kudos-text { margin: 0; font-size: 0.875rem; color: var(--text-primary); }
+.tp__kudos-form { display: flex; gap: 0.375rem; align-items: center; }
+.tp__kudos-form .tp__input { flex: 1; width: auto; }
+
+/* Target metric */
+.tp__metric {
+  display: inline-flex; align-items: center; gap: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+}
+.tp__metric-icon { color: var(--accent); }
+.tp__metric-value { font-weight: 500; }
+
+/* Run section */
+.tp__callout--deps {
+  background: var(--surface-sunken);
+  border-left: 2px solid var(--border-subtle);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 0.5rem 0.625rem;
+}
+.tp__callout--deps-open { border-left-color: var(--status-blocked-fg); }
+.tp__dep-list { list-style: none; margin: 0.25rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.tp__dep-item { display: flex; align-items: center; gap: 0.375rem; font-size: 0.8125rem; color: var(--text-secondary); }
+.tp__dep-icon--done { color: var(--status-done-fg); }
+.tp__dep-text--done { text-decoration: line-through; color: var(--text-muted); }

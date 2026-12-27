@@ -1,0 +1,139 @@
+# Local development config. Safe defaults — do NOT use in production.
+# Copy/rename this (or use opscore.yml via CI) with real secrets on deploy.
+
+env: local
+time_zone: Europe/Kyiv
+# "stdout" = no file. Point it at e.g. ./logs/api.log to get daily
+# ./logs/api-YYYY-MM-DD.log files. The admin Logs screen works either way.
+log_path: stdout
+log_retention_days: 14
+log_buffer: 5000
+# Origin used to build absolute URLs in outbound email (password reset links).
+public_url: "http://localhost:4200"
+short_url: ""
+
+listen:
+  bind_ip: 0.0.0.0
+  port: "8081"
+  cors_origins: "http://localhost:4200,http://localhost:8080"
+
+jwt:
+  # Dev-only secret. Production is injected via CI into opscore.yml.
+  secret: "dev_insecure_jwt_secret_change_me_for_prod_deploy_32+"
+  access_ttl: 15m
+  refresh_ttl: 720h
+
+# OpenID Connect for services: off without a key. To try it locally:
+#   openssl ecparam -name prime256v1 -genkey -noout -out oidc-dev.pem
+# and list it here (oidc-dev.pem is git-ignored).
+oidc:
+  key_files: []
+  access_ttl: 15m
+  refresh_ttl: 720h
+
+mongo:
+  uri: "mongodb://127.0.0.1:27017"
+  database: opscore
+
+seed:
+  on_boot: true
+  # When the users collection is empty AND admin_email is set, the API
+  # creates a single admin (system_role=admin, org_role=manager) with an
+  # auto-generated password logged once at WARN level on first boot. The
+  # operator captures the password from the journal, signs in, and the
+  # forced password-change flow rotates it before any other action.
+  # Empty value makes the bootstrap a no-op (with a warning).
+  admin_email: ""
+  admin_name: "OpsCore Admin"
+
+telegram:
+  bot_token: ""
+
+mailer:
+  # Disabled by default in dev. Flip enabled=true and set api_key from
+  # OPSCORE_BREVO_API_KEY (or paste a sandbox key) to send real mail.
+  enabled: false
+  provider: brevo
+  api_key: ""
+  sender_email: "ops@example.com"
+  sender_name: "OpsCore"
+  reply_to: ""
+
+# 1C integration. The push endpoints' API key is not here — it lives in the
+# app_settings Mongo doc, generated from the admin UI (or in dev:
+# POST /api/v1/admin/settings/onec-key as a system admin). Until a key
+# exists, /api/v1/integrations/onec/* answers 503 onec_disabled.
+onec:
+  encoding: "utf-8"
+  # Empty in dev so curl from anywhere works. In prod, set to the 1C
+  # server's egress address.
+  allow_cidrs: ""
+
+# MCP endpoint (/api/v1/mcp) serving the responsibility graph to the
+# external "Мозок" agent. On in dev so the tools can be exercised locally;
+# callers authenticate with ordinary per-user JWTs.
+mcp:
+  enabled: true
+  work_tasks: true # local dev; off by default in prod (OPSCORE_MCP_WORK_TASKS)
+  work_tasks_write: true # local dev; off by default in prod (OPSCORE_MCP_WORK_TASKS_WRITE)
+  materials: true # local dev; off by default in prod (OPSCORE_MCP_MATERIALS)
+  materials_write: true # local dev; off by default in prod (OPSCORE_MCP_MATERIALS_WRITE)
+  # Knowledge graph write tools: on for local work; prod keeps them off
+  # until enabled per repo var. get_document_content is always on (gated by
+  # each document's sensitivity card).
+  graph_write: true
+  # Optional Drive pull for the import wizard: the architect's folder id
+  # and a service-account JSON (falls back to sheets.credentials_file).
+  graph:
+    drive_folder_id: ""
+    credentials_file: ""
+
+# Bot-guide «Мозок»: the Telegram /guide dialog over the MCP toolset.
+# Only the instruction file is config. The switch, Anthropic key, model
+# and limits are set by an admin on the Integrations screen (app_settings).
+guide:
+  prompt_path: "../local/brain.md" # not in the repository; missing is not fatal
+
+# Marketing section: encrypts bloggers' delivery details (address, phone,
+# e-mail). base64 of 32 random bytes; empty means they are not stored.
+# Generate your own: openssl rand -base64 32
+influence:
+  personal_key: "ZGV2LW9ubHkta2V5LWZvci1sb2NhbC13b3JrLTMyYiE="
+  # The product team's own sheet: the «Є зразок для контенту» column, read
+  # only. Empty id or credentials — the sync stays off and the screen says so.
+  samples:
+    spreadsheet_id: ""
+    sheet_title: ""
+    credentials_file: "" # falls back to sheets.credentials_file
+    interval: 24h
+  # The brand's own Instagram pages, without the @: Main is expected on ads by
+  # bloggers from Ukraine, World on all others.
+  brand_pages:
+    main: "brand"
+    world: "brand.world"
+
+# Working hours of the time report's automatic count («В роботі (авто)»),
+# in time_zone. work_days: ISO weekdays, 1 = Monday … 7 = Sunday.
+time_report:
+  work_start: "09:00"
+  work_end: "18:00"
+  work_days: [1, 2, 3, 4, 5]
+  # A stopwatch entry longer than this is cut to it (and marked truncated);
+  # clocks started on a working day stop at work_end.
+  timer_cap_hours: 10
+
+# Office PCs' cleanup reports (package workstations). The key the script
+# sends is in app_settings (Administration → Робочі ПК), not here. The daily
+# check runs on time_report.work_days at check_at (time_zone) and flags an
+# active PC with no run for silent_workdays working days. allow_cidrs, like
+# onec.allow_cidrs, optionally limits where reports may come from.
+workstations:
+  silent_workdays: 2
+  check_at: "09:00"
+  allow_cidrs: ""
+
+# «Аудит 1С». runner_allow_cidrs optionally limits where the agent's run
+# wrapper may post its run records from; its key and the agent account the
+# runs are written as are in app_settings (Administration → Аудит 1С).
+onec_audit:
+  runner_allow_cidrs: ""

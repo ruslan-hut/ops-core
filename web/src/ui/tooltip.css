@@ -1,0 +1,36 @@
+/* Floating label rendered by `[dsTooltip]` (ui/primitives/tooltip.directive.ts).
+ * Global because the element is appended to <body>, outside any component. */
+.ds-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-tooltip);
+  max-width: min(18rem, calc(100vw - 1rem));
+  padding: 0.375rem 0.625rem;
+  border-radius: var(--radius-sm);
+  background: var(--text-primary);
+  color: var(--text-inverse);
+  box-shadow: var(--shadow-2);
+  font-family: var(--font-compact);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  font-weight: 400;
+  white-space: normal;
+  pointer-events: none;
+  animation: ds-tooltip-in var(--motion-fast) var(--motion-ease);
+}
+
+@keyframes ds-tooltip-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to   { opacity: 1; transform: none; }
+}
+.ds-tooltip--below { animation-name: ds-tooltip-in-below; }
+@keyframes ds-tooltip-in-below {
+  from { opacity: 0; transform: translateY(-2px); }
+  to   { opacity: 1; transform: none; }
+}
+.ds-tooltip--end { animation-name: ds-tooltip-in-end; }
+@keyframes ds-tooltip-in-end {
+  from { opacity: 0; transform: translateX(-2px); }
+  to   { opacity: 1; transform: none; }
+}

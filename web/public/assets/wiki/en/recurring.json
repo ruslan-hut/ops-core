@@ -1,0 +1,87 @@
+{
+  "slug": "recurring",
+  "order": 5,
+  "icon": "autorenew",
+  "eyebrow": "Operating system",
+  "title": "How routines work",
+  "subtitle": "A template that spawns a task on schedule",
+  "summary": "A routine is a task factory: you set the rule once, and the system spawns a fresh task every day or week to the same standard. Useful for repeating regular work — cash register closing, weekly reports, monthly reviews.",
+  "audience": "For everyone working with routines — managers, ops, assistants",
+  "sections": [
+    { "type": "h1", "text": "1. Why" },
+    { "type": "p", "text": "If the same task lands on the kanban every day or every week, sooner or later someone forgets to create it. Or creates it slightly differently — different title, different priority, different assignee. Then it's hard to figure out why the report shipped on time four Fridays in a row but missed on the fifth. Because on the fifth Marina was on vacation." },
+    { "type": "p", "text": "A routine fixes this: you define the recipe once and the task shows up automatically in the same shape, with the same assignee and the same deadline. The rhythm stops depending on human memory." },
+
+    { "type": "h1", "text": "2. What is a routine, and how does it differ from a task" },
+    { "type": "list", "items": [
+      "A regular task is one-off work. Created, done, closed, forgotten.",
+      "A routine is a template-factory. Created once, it keeps spawning fresh tasks on schedule.",
+      "A spawned task is a regular kanban task. You can do everything with it: escalate, comment, give kudos, move through statuses. The recipe just gave birth to it."
+    ]},
+    { "type": "callout", "tone": "info", "text": "Analogy: a routine is Cron — except instead of running a script it stamps tasks onto the kanban. Deleting a regular task doesn't make it come back. Deleting a recipe leaves already-spawned tasks alive; only future spawns stop." },
+
+    { "type": "h1", "text": "3. How it works under the hood" },
+    { "type": "p", "text": "A worker runs inside the OpsCore-API process. It wakes up every minute and looks for routines that are due to fire. All logic is local — no external cron server. The TZ for time math comes from config (Europe/Kyiv on production)." },
+    { "type": "list", "items": [
+      "Every minute the worker checks: which routines are active + haven't fired today + match today's weekday + their HH:MM has already arrived?",
+      "If yes, it atomically claims today's slot (UpdateOne on last_created) so a concurrent tick can't fire a duplicate.",
+      "It creates a new task in backlog status with all recipe parameters (title, why, criteria, assignee, steps, priority).",
+      "The new task's deadline = today's date + recipe time, in our TZ.",
+      "It broadcasts a realtime event — every open browser sees the task land on the kanban without F5."
+    ]},
+
+    { "type": "h1", "text": "4. The three schedule modes" },
+    { "type": "h2", "text": "4.1. Daily" },
+    { "type": "p", "text": "Fires every single day, weekends included. Useful for ops checks that don't get weekends off — cash register close, mail check, morning pulse." },
+    { "type": "h2", "text": "4.2. Weekdays — Mon to Fri" },
+    { "type": "p", "text": "Fires Monday through Friday. Nothing on Saturday or Sunday. Useful for office routines that don't make sense on the weekend." },
+    { "type": "h2", "text": "4.3. Weekly — once a week" },
+    { "type": "p", "text": "Fires once a week on the chosen day. Useful for weekly rituals — Friday report, Monday standup, Sunday review session." },
+
+    { "type": "h1", "text": "5. Case. Daily cash register report at 21:30" },
+    { "type": "h2", "text": "5.1. Recipe (set once)" },
+    { "type": "example", "text": "Title: \"End-of-day cash report\". Why: capture daily revenue and surface cash discrepancies right away, not at the end of the week. Success criterion: photo of the till receipt in the finance chat + confirmed total. Schedule: daily, 21:30. Priority: Medium. Assignee: Anna (shift manager)." },
+    { "type": "h2", "text": "5.2. What happens every day" },
+    { "type": "p", "text": "At 21:30 Kyiv time, OpsCore creates the \"End-of-day cash report\" task in the kanban backlog with deadline 21:30 today. Anna gets a realtime notification. If she misses it, the task is in the next morning's Telegram digest. Anna does the report and moves the card to done. Tomorrow at 21:30 — a fresh task, independent of yesterday's." },
+    { "type": "callout", "tone": "info", "text": "Why is the deadline = the firing time and not «in 24 hours»? Because a routine is a duty that must be done BY a specific moment, not «whenever you get to it». The cash report at 21:30 is not «a report some time today». If you need a deadline-less task — create it manually, not via a routine." },
+
+    { "type": "h1", "text": "6. Case. Weekly sales report every Friday at 17:00" },
+    { "type": "h2", "text": "6.1. Recipe" },
+    { "type": "example", "text": "Title: \"Weekly sales report\". Why: track week-over-week sales dynamics, spot dips and wins. Success criterion: spreadsheet with sales by weekday + top-3 SKUs + commentary on any anomalies. Schedule: weekly, Friday, 17:00. Priority: High. Assignee: head of sales." },
+    { "type": "h2", "text": "6.2. What happens" },
+    { "type": "p", "text": "Friday 17:00 — a new task on the kanban. Sat-Sun-Mon-Thu — nothing. Next Friday 17:00 — another fresh task. Each task is independent; the history of all 52 yearly reports is preserved through recurring_id on each spawned task." },
+
+    { "type": "h1", "text": "7. Edge cases worth understanding" },
+    { "type": "h2", "text": "7.1. API was down at firing time" },
+    { "type": "p", "text": "If the routine was due at 09:00 but the API was off from 08:55 to 09:30, the task fires at 09:30 the moment the worker comes back. Nothing missed. The deadline stays 09:00 (i.e. technically already overdue — which is honest)." },
+    { "type": "h2", "text": "7.2. API was down all day" },
+    { "type": "p", "text": "Today's task simply doesn't appear. Tomorrow the recipe fires normally. There is no «back-fill» for missed days — by design, so a week of downtime doesn't dump 7 identical tasks onto the kanban." },
+    { "type": "h2", "text": "7.3. DST switch" },
+    { "type": "p", "text": "The worker is TZ-aware (time.LoadLocation, ParseInLocation), so DST is handled correctly. «09:00 Kyiv time» means whatever 09:00 is in the current Kyiv offset." },
+    { "type": "h2", "text": "7.4. Recipe deleted after it has fired" },
+    { "type": "p", "text": "Already-spawned tasks survive — the recipe is the source, not the owner. The spawned task's recurring_id starts pointing nowhere, but that doesn't break anything; the task behaves like any other." },
+    { "type": "h2", "text": "7.5. Paused (active = false)" },
+    { "type": "p", "text": "Recipe is preserved, no new tasks are spawned. Re-enable it and it picks up the schedule again with no compensation for missed days." },
+
+    { "type": "h1", "text": "8. Red flags — when NOT to use a routine" },
+    { "type": "callout", "tone": "danger", "text": "If the task has different context every time — don't make it a routine. A routine only makes sense when title + why + success criterion match 95% of the time. \"Send the newsletter\" with a different topic each week is NOT a routine (context varies). But \"Prepare the newsletter template\" IS a routine (the prep step is always the same)." },
+    { "type": "callout", "tone": "danger", "text": "If the assignee changes every time — also don't. The recipe will fire it onto the same person each time. If the assignee rotates weekly, create the task by hand." },
+    { "type": "p", "text": "Rule of thumb: the more stable the work pattern, the better the routine. The more variability, the more often people will ignore the spawned tasks and they'll pile up in the backlog." },
+
+    { "type": "h1", "text": "9. How to create your own routine" },
+    { "type": "list", "items": [
+      "Go to /recurring and click \"New routine\".",
+      "Title — how each spawned task will be named (the same name every time).",
+      "Why — the business reason. Stops the routine from running on autopilot once everyone forgets the original purpose.",
+      "Success criterion — how to know the task is done. If it's constant, write it here; if it varies, leave it empty and add it per-task.",
+      "Schedule — daily / weekdays / weekly + weekday (for weekly) + HH:MM time in our TZ.",
+      "Priority — this is what each spawned task will get.",
+      "Sanity check: is this really work that has to be done BY a specific moment? If yes, save. If no, create tasks manually."
+    ]},
+    { "type": "note", "icon": "autorenew", "title": "In OpsCore", "body": "Routines live here. The page shows all active and paused recipes; you can mute one without deleting it (active toggle) or remove it entirely.", "link": { "route": "/recurring", "label": "Open routines" }},
+
+    { "type": "h1", "text": "10. Summary" },
+    { "type": "p", "text": "A routine is when you decide once what the daily (or weekly) task should look like — and then you stop deciding. The system remembers for you. This is not magic; it's a task factory on a schedule, holding the company's rhythm independent of who happens to be on vacation." },
+    { "type": "p", "text": "Used right, a routine saves dozens of hours a year that would otherwise go into «remember to create the task». Used wrong, it adds dead noise to the kanban. Honestly evaluate whether the template is stable enough before you save the recipe." }
+  ]
+}

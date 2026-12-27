@@ -1,0 +1,163 @@
+{
+  "slug": "ops-guide",
+  "order": 0,
+  "icon": "school",
+  "eyebrow": "OpsCore · For everyone",
+  "title": "How to work in OpsCore",
+  "subtitle": "Tasks, roles and statuses",
+  "summary": "Where things are, how to create a task, who can do what on a task and how it moves to closed.",
+  "audience": "For all employees",
+  "sections": [
+    {
+      "type": "p",
+      "text": "OpsCore is where the company's work tasks live. This page shows in five minutes what you need every day: where your tasks are, how to create one, who can do what on a task and how it gets closed."
+    },
+    {
+      "type": "h1",
+      "text": "1. Where things are"
+    },
+    {
+      "type": "list",
+      "items": [
+        "Today — the home screen: what is due today, what can start, the coming week.",
+        "My tasks — every task you do, review or follow.",
+        "Work — the team's task board: cards by status, table, calendar, timeline.",
+        "Projects — larger streams that tasks belong to.",
+        "Wiki — company guides and standards, including this page.",
+        "Library — templates of routine tasks and recurring tasks."
+      ]
+    },
+    {
+      "type": "h1",
+      "text": "2. How to create a task"
+    },
+    {
+      "type": "p",
+      "text": "Press “+” at the bottom right (on a computer, the C key). Quick create opens."
+    },
+    {
+      "type": "list",
+      "items": [
+        "Template — for a routine task: title, priority and steps fill in. Optional.",
+        "Task title — short, starting with a verb. If similar open tasks appear below, check whether it already exists.",
+        "Deadline — Today, Tomorrow, By Friday or Date….",
+        "Assignee — who does it. You by default. You can add a colleague from your own unit, or the lead of another unit — the task then goes to their unit and they decide who does it.",
+        "Watcher — who should see and comment on the task without doing it.",
+        "More fields — priority, project and a first comment. Full form — description and everything else. Then Create."
+      ]
+    },
+    {
+      "type": "callout",
+      "tone": "info",
+      "text": "Only three things are required: title, deadline and assignee. A new task starts in Draft."
+    },
+    {
+      "type": "p",
+      "text": "Forgot what goes where? Press “?” in the window header for a short guide."
+    },
+    {
+      "type": "h1",
+      "text": "3. Who is who on a task"
+    },
+    {
+      "type": "list",
+      "items": [
+        "Author — created the task, and by default its assignee too. Not among the assignees, they only read and comment.",
+        "Assignees — do the work and move the task: start, checklist, time, Blocked with a reason, send for review.",
+        "Watchers — see the task, comment, get @mentions, but do not move it.",
+        "Reviewer — accepts the work or sends it back with a comment. The author by default; the system suggests the assignee's chief.",
+        "Lead / chief — has the assignee's rights on their unit's tasks, assigns tasks to their people, changes who does them, removes a reviewer."
+      ]
+    },
+    {
+      "type": "callout",
+      "tone": "warning",
+      "text": "Added as a watcher but you are the one doing it? Ask the task's assignee or your chief to make you an assignee. No need to copy the task."
+    },
+    {
+      "type": "h1",
+      "text": "4. My tasks"
+    },
+    {
+      "type": "list",
+      "items": [
+        "Waiting for my review — on top: work handed in to you, with Accept and Send back in the row.",
+        "Doing — tasks you are assigned to or authored. Status and priority change right in the row.",
+        "Following — tasks you watch or will review; the row shows who does it.",
+        "Fold any group by clicking its header; the page remembers it. Sort at the top right."
+      ]
+    },
+    {
+      "type": "h1",
+      "text": "5. The task card"
+    },
+    {
+      "type": "p",
+      "text": "Click a task to open its card. It opens to view only what is filled in; Edit at the top shows every field."
+    },
+    {
+      "type": "list",
+      "items": [
+        "Overview — deadline, assignees, reviewer, checklist, time, files.",
+        "Details — links, project, watchers, subtasks, time log.",
+        "Activity — comments and history."
+      ]
+    },
+    {
+      "type": "h1",
+      "text": "6. How a task moves"
+    },
+    {
+      "type": "p",
+      "text": "Change the status with the coloured chip at the top of the card. The menu shows only the moves you may make."
+    },
+    {
+      "type": "list",
+      "items": [
+        "Draft → the assignee or chief releases it (Awaiting start).",
+        "Awaiting start → the assignee presses Start work (In progress).",
+        "In progress → the assignee works the checklist and sends it for review.",
+        "Blocked — when work is stuck; a reason is required.",
+        "Awaiting review → the reviewer accepts and closes, or sends it back with a comment — it then waits in Awaiting start until the assignee starts it again. With no reviewer, the assignee closes it."
+      ]
+    },
+    {
+      "type": "h1",
+      "text": "7. Comments"
+    },
+    {
+      "type": "p",
+      "text": "Comment on the card's Activity tab or right from My tasks (the plus-comment button in a row). Type @ and a name to notify someone. Paste or drop an image."
+    },
+    {
+      "type": "h1",
+      "text": "8. The Work board"
+    },
+    {
+      "type": "list",
+      "items": [
+        "Switch at the top: Board, Table, Calendar, Timeline.",
+        "Mine / My team / All — whose tasks to show.",
+        "Filters — people, projects, tags, units. Filters and the view are remembered until you reset them."
+      ]
+    },
+    {
+      "type": "h1",
+      "text": "9. On a phone"
+    },
+    {
+      "type": "p",
+      "text": "The bottom menu has Today, Work, My tasks, Projects and More. The “+” button creates a task. Add the site to your home screen to use it like an app."
+    },
+    {
+      "type": "note",
+      "icon": "notifications",
+      "title": "Telegram notifications",
+      "body": "The @dark_ops_bot bot reminds you about tasks and shows them in Telegram. Connect it in your profile.",
+      "link": {
+        "route": "/me",
+        "label": "Open profile"
+      }
+    }
+  ]
+}

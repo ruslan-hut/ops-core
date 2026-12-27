@@ -1,0 +1,421 @@
+name: Deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      deploy_api:
+        description: 'Deploy the Go API'
+        type: boolean
+        default: true
+      deploy_web:
+        description: 'Deploy the Angular app'
+        type: boolean
+        default: true
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Tests and the web guards first: nothing ships past a red CI.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  # ───────────────────────────────────────────────────────────────
+  #  detect — decide which halves of the stack need a deploy
+  # ───────────────────────────────────────────────────────────────
+  detect:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.decide.outputs.api }}
+      web: ${{ steps.decide.outputs.web }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Detect changed paths with plain git — no third-party action.
+      # workflow_dispatch has no diff, so it falls back to the manual inputs.
+      - name: Decide
+        id: decide
+        env:
+          EVENT:  ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER:  ${{ github.sha }}
+          IN_API: ${{ inputs.deploy_api }}
+          IN_WEB: ${{ inputs.deploy_web }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "api=$IN_API" >> "$GITHUB_OUTPUT"
+            echo "web=$IN_WEB" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Resolve the diff range. On a branch's first push (or when the
+          # pre-push commit is unreachable) BEFORE is all-zeros — deploy both.
+          if [ -z "$BEFORE" ] \
+             || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            echo "no usable diff base — deploying both halves"
+            echo "api=true" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only "$BEFORE" "$AFTER")
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          API=false
+          WEB=false
+          if echo "$CHANGED" | grep -qE '^(api/|\.github/workflows/deploy\.yml$)'; then API=true; fi
+          if echo "$CHANGED" | grep -qE '^(web/|\.github/workflows/deploy\.yml$)'; then WEB=true; fi
+          echo "api=$API" >> "$GITHUB_OUTPUT"
+          echo "web=$WEB" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        run: |
+          echo "Deploy API: ${{ steps.decide.outputs.api }}"
+          echo "Deploy web: ${{ steps.decide.outputs.web }}"
+
+  # ───────────────────────────────────────────────────────────────
+  #  deploy-api — render config, build Go binary, ship, restart
+  # ───────────────────────────────────────────────────────────────
+  deploy-api:
+    name: Build & deploy API
+    needs: [ci, detect]
+    if: ${{ needs.detect.outputs.api == 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      # ─────────────────────────────────────────────────────────
+      #  1) Substitute ${VAR} placeholders in api/opscore.yml
+      # ─────────────────────────────────────────────────────────
+      - name: Render config from secrets
+        run: |
+          cd api
+          sed -i 's|${TIME_ZONE}|'"$TIME_ZONE"'|g' opscore.yml
+          sed -i 's|${PUBLIC_URL}|'"$PUBLIC_URL"'|g' opscore.yml
+          sed -i 's|${SHORT_URL}|'"$SHORT_URL"'|g' opscore.yml
+          sed -i 's|${PORT}|'"$PORT"'|g' opscore.yml
+          sed -i 's|${CORS_ORIGINS}|'"$CORS_ORIGINS"'|g' opscore.yml
+          sed -i 's|${JWT_SECRET}|'"$JWT_SECRET"'|g' opscore.yml
+          sed -i 's|${JWT_ACCESS_TTL}|'"$JWT_ACCESS_TTL"'|g' opscore.yml
+          sed -i 's|${JWT_REFRESH_TTL}|'"$JWT_REFRESH_TTL"'|g' opscore.yml
+          sed -i 's|${MONGO_URI}|'"$MONGO_URI"'|g' opscore.yml
+          sed -i 's|${MONGO_DB}|'"$MONGO_DB"'|g' opscore.yml
+          sed -i 's|${SEED_ON_BOOT}|'"$SEED_ON_BOOT"'|g' opscore.yml
+          sed -i 's|${ADMIN_EMAIL}|'"$ADMIN_EMAIL"'|g' opscore.yml
+          sed -i 's|${ADMIN_NAME}|'"$ADMIN_NAME"'|g' opscore.yml
+          sed -i 's|${TELEGRAM_BOT_TOKEN}|'"$TELEGRAM_BOT_TOKEN"'|g' opscore.yml
+          sed -i 's|${MAILER_ENABLED}|'"$MAILER_ENABLED"'|g' opscore.yml
+          sed -i 's|${BREVO_API_KEY}|'"$BREVO_API_KEY"'|g' opscore.yml
+          sed -i 's|${PAYMENT_CARD_KEY}|'"$PAYMENT_CARD_KEY"'|g' opscore.yml
+          sed -i 's|${PAYMENT_ONEC_URL}|'"$PAYMENT_ONEC_URL"'|g' opscore.yml
+          sed -i 's|${PAYMENT_ONEC_USER}|'"$PAYMENT_ONEC_USER"'|g' opscore.yml
+          sed -i 's|${PAYMENT_ONEC_PASSWORD}|'"$PAYMENT_ONEC_PASSWORD"'|g' opscore.yml
+          sed -i 's|${PAYMENT_CHECK}|'"${PAYMENT_CHECK:-false}"'|g' opscore.yml
+          sed -i 's|${PAYMENT_CHECK_MODE}|'"${PAYMENT_CHECK_MODE:-observe}"'|g' opscore.yml
+          sed -i 's|${PAYMENT_BANK_URL}|'"$PAYMENT_BANK_URL"'|g' opscore.yml
+          sed -i 's|${PAYMENT_BANK_KEY}|'"$PAYMENT_BANK_KEY"'|g' opscore.yml
+          sed -i 's|${ONEC_AUDIT_RESOLVER_URL}|'"$ONEC_AUDIT_RESOLVER_URL"'|g' opscore.yml
+          sed -i 's|${ONEC_AUDIT_RESOLVER_KEY}|'"$ONEC_AUDIT_RESOLVER_KEY"'|g' opscore.yml
+          sed -i 's|${INFLUENCE_PERSONAL_KEY}|'"$INFLUENCE_PERSONAL_KEY"'|g' opscore.yml
+          sed -i 's|${INFLUENCE_SAMPLES_SHEET_ID}|'"$INFLUENCE_SAMPLES_SHEET_ID"'|g' opscore.yml
+          sed -i 's|${INFLUENCE_SAMPLES_SHEET_TITLE}|'"$INFLUENCE_SAMPLES_SHEET_TITLE"'|g' opscore.yml
+          sed -i 's|${INFLUENCE_PAGE_MAIN}|'"$INFLUENCE_PAGE_MAIN"'|g' opscore.yml
+          sed -i 's|${INFLUENCE_PAGE_WORLD}|'"$INFLUENCE_PAGE_WORLD"'|g' opscore.yml
+          sed -i 's|${MAIL_FROM}|'"$MAIL_FROM"'|g' opscore.yml
+          sed -i 's|${MAIL_FROM_NAME}|'"$MAIL_FROM_NAME"'|g' opscore.yml
+          sed -i 's|${MAIL_REPLY_TO}|'"$MAIL_REPLY_TO"'|g' opscore.yml
+          sed -i 's|${NOTION_TOKEN}|'"$NOTION_TOKEN"'|g' opscore.yml
+          sed -i 's|${MIRO_TOKEN}|'"$MIRO_TOKEN"'|g' opscore.yml
+          # 1C: no secret here — the push API key lives in Mongo
+          # (app_settings) and is rotated from the admin UI. Both of these
+          # are plain vars with safe empty defaults.
+          sed -i 's|${ONEC_ENCODING}|'"${ONEC_ENCODING:-utf-8}"'|g' opscore.yml
+          sed -i 's|${ONEC_ALLOW_CIDRS}|'"$ONEC_ALLOW_CIDRS"'|g' opscore.yml
+          # MCP endpoint flag — plain var, defaults to on; set the
+          # MCP_ENABLED repo var to false to unmount /api/v1/mcp.
+          sed -i 's|${MCP_ENABLED}|'"${MCP_ENABLED:-true}"'|g' opscore.yml
+          # Work-task tools on the MCP endpoint — off unless the
+          # MCP_WORK_TASKS repo var is true.
+          sed -i 's|${MCP_WORK_TASKS}|'"${MCP_WORK_TASKS:-false}"'|g' opscore.yml
+          sed -i 's|${MCP_WORK_TASKS_WRITE}|'"${MCP_WORK_TASKS_WRITE:-false}"'|g' opscore.yml
+          # Project-material tools — off unless the MCP_MATERIALS repo var
+          # is true; writes need MCP_MATERIALS_WRITE as well.
+          sed -i 's|${MCP_MATERIALS}|'"${MCP_MATERIALS:-false}"'|g' opscore.yml
+          sed -i 's|${MCP_MATERIALS_WRITE}|'"${MCP_MATERIALS_WRITE:-false}"'|g' opscore.yml
+          # Knowledge graph: the graph write tools are off unless the repo
+          # var says otherwise; the Drive pull needs the folder id var plus
+          # the GRAPH_SA_JSON secret (rendered to a keyfile below).
+          sed -i 's|${MCP_GRAPH_WRITE}|'"${MCP_GRAPH_WRITE:-false}"'|g' opscore.yml
+          sed -i 's|${GRAPH_DRIVE_FOLDER_ID}|'"$GRAPH_DRIVE_FOLDER_ID"'|g' opscore.yml
+          if [ -n "$GRAPH_SA_JSON" ]; then
+            printf '%s' "$GRAPH_SA_JSON" > graph-sa.json
+            sed -i 's|${GRAPH_CREDENTIALS_FILE}|/etc/conf/graph-sa.json|g' opscore.yml
+          else
+            : > graph-sa.json
+            sed -i 's|${GRAPH_CREDENTIALS_FILE}||g' opscore.yml
+          fi
+          # Fail fast if any placeholder remains (ignore comments starting with #)
+          if grep -vE '^\s*#' opscore.yml | grep -qE '\$\{[A-Z_]+\}'; then
+            echo "✗ unsubstituted placeholders remain in opscore.yml:"
+            grep -vE '^\s*#' opscore.yml | grep -nE '\$\{[A-Z_]+\}'
+            exit 1
+          fi
+        # Values that name the installation are read from secrets first: Actions
+        # prints a step's env, and only secrets are masked there.
+        env:
+          TIME_ZONE:          ${{ vars.TIME_ZONE }}
+          PUBLIC_URL:         ${{ secrets.PUBLIC_URL || vars.PUBLIC_URL }}
+          SHORT_URL:          ${{ secrets.SHORT_URL || vars.SHORT_URL }}
+          PORT:               ${{ vars.PORT }}
+          CORS_ORIGINS:       ${{ secrets.CORS_ORIGINS || vars.CORS_ORIGINS }}
+          JWT_ACCESS_TTL:     ${{ vars.JWT_ACCESS_TTL }}
+          JWT_REFRESH_TTL:    ${{ vars.JWT_REFRESH_TTL }}
+          SEED_ON_BOOT:       ${{ vars.SEED_ON_BOOT }}
+          ADMIN_EMAIL:        ${{ secrets.ADMIN_EMAIL || vars.ADMIN_EMAIL }}
+          ADMIN_NAME:         ${{ secrets.ADMIN_NAME || vars.ADMIN_NAME }}
+          JWT_SECRET:         ${{ secrets.JWT_SECRET }}
+          MONGO_URI:          ${{ secrets.MONGO_URI }}
+          MONGO_DB:           ${{ secrets.MONGO_DB }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          MAILER_ENABLED:     ${{ vars.MAILER_ENABLED }}
+          MAIL_FROM:          ${{ secrets.MAIL_FROM || vars.MAIL_FROM }}
+          MAIL_FROM_NAME:     ${{ secrets.MAIL_FROM_NAME || vars.MAIL_FROM_NAME }}
+          MAIL_REPLY_TO:      ${{ secrets.MAIL_REPLY_TO || vars.MAIL_REPLY_TO }}
+          BREVO_API_KEY:      ${{ secrets.BREVO_API_KEY }}
+          PAYMENT_CARD_KEY:   ${{ secrets.PAYMENT_CARD_KEY }}
+          PAYMENT_ONEC_URL:      ${{ secrets.PAYMENT_ONEC_URL || vars.PAYMENT_ONEC_URL }}
+          PAYMENT_ONEC_USER:     ${{ secrets.PAYMENT_ONEC_USER || vars.PAYMENT_ONEC_USER }}
+          PAYMENT_ONEC_PASSWORD: ${{ secrets.PAYMENT_ONEC_PASSWORD }}
+          PAYMENT_CHECK:         ${{ vars.PAYMENT_CHECK }}
+          PAYMENT_CHECK_MODE:    ${{ vars.PAYMENT_CHECK_MODE }}
+          PAYMENT_BANK_URL:      ${{ secrets.PAYMENT_BANK_URL || vars.PAYMENT_BANK_URL }}
+          PAYMENT_BANK_KEY:      ${{ secrets.PAYMENT_BANK_KEY }}
+          ONEC_AUDIT_RESOLVER_URL: ${{ secrets.ONEC_AUDIT_RESOLVER_URL || vars.ONEC_AUDIT_RESOLVER_URL }}
+          ONEC_AUDIT_RESOLVER_KEY: ${{ secrets.ONEC_AUDIT_RESOLVER_KEY }}
+          INFLUENCE_PERSONAL_KEY: ${{ secrets.INFLUENCE_PERSONAL_KEY }}
+          INFLUENCE_SAMPLES_SHEET_ID:    ${{ secrets.INFLUENCE_SAMPLES_SHEET_ID || vars.INFLUENCE_SAMPLES_SHEET_ID }}
+          INFLUENCE_SAMPLES_SHEET_TITLE: ${{ secrets.INFLUENCE_SAMPLES_SHEET_TITLE || vars.INFLUENCE_SAMPLES_SHEET_TITLE }}
+          INFLUENCE_PAGE_MAIN:  ${{ secrets.INFLUENCE_PAGE_MAIN || vars.INFLUENCE_PAGE_MAIN }}
+          INFLUENCE_PAGE_WORLD: ${{ secrets.INFLUENCE_PAGE_WORLD || vars.INFLUENCE_PAGE_WORLD }}
+          NOTION_TOKEN:       ${{ secrets.NOTION_TOKEN }}
+          MIRO_TOKEN:         ${{ secrets.MIRO_TOKEN }}
+          ONEC_ENCODING:      ${{ vars.ONEC_ENCODING }}
+          ONEC_ALLOW_CIDRS:   ${{ secrets.ONEC_ALLOW_CIDRS || vars.ONEC_ALLOW_CIDRS }}
+          MCP_ENABLED:        ${{ vars.MCP_ENABLED }}
+          MCP_WORK_TASKS:     ${{ vars.MCP_WORK_TASKS }}
+          MCP_WORK_TASKS_WRITE: ${{ vars.MCP_WORK_TASKS_WRITE }}
+          MCP_MATERIALS:      ${{ vars.MCP_MATERIALS }}
+          MCP_MATERIALS_WRITE: ${{ vars.MCP_MATERIALS_WRITE }}
+          MCP_GRAPH_WRITE:    ${{ vars.MCP_GRAPH_WRITE }}
+          GRAPH_DRIVE_FOLDER_ID: ${{ secrets.GRAPH_DRIVE_FOLDER_ID || vars.GRAPH_DRIVE_FOLDER_ID }}
+          GRAPH_SA_JSON:      ${{ secrets.GRAPH_SA_JSON }}
+
+      # ─────────────────────────────────────────────────────────
+      #  2) Build the Go binary (linux/amd64 static)
+      # ─────────────────────────────────────────────────────────
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache-dependency-path: api/go.sum
+
+      - name: Build Go API
+        working-directory: api
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          go build -trimpath -ldflags="-s -w" -o opscore-api ./cmd/api
+          file opscore-api
+
+      # ─────────────────────────────────────────────────────────
+      #  3) Ship to server
+      # ─────────────────────────────────────────────────────────
+      # The running binary and config become .prev: the restart step puts
+      # them back if the new build does not come up healthy.
+      - name: Keep the previous release
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host:     ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key:      ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            if [ -f /usr/local/bin/opscore-api ]; then
+              sudo cp -p /usr/local/bin/opscore-api /usr/local/bin/opscore-api.prev
+            fi
+            if [ -f /etc/conf/opscore.yml ]; then
+              sudo cp -p /etc/conf/opscore.yml /etc/conf/opscore.yml.prev
+            fi
+
+      - name: Upload rendered config
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host:     ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key:      ${{ secrets.SSH_PRIVATE_KEY }}
+          source:   "api/opscore.yml,api/graph-sa.json"
+          target:   "/etc/conf/"
+          strip_components: 1
+
+      - name: Upload API binary
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host:     ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key:      ${{ secrets.SSH_PRIVATE_KEY }}
+          source:   "api/opscore-api"
+          target:   "/usr/local/bin/"
+          strip_components: 1
+
+      # ─────────────────────────────────────────────────────────
+      #  4) Fix perms + restart service
+      # ─────────────────────────────────────────────────────────
+      - name: Restart service
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host:     ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key:      ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            sudo chmod +x /usr/local/bin/opscore-api
+            sudo chown root:root /usr/local/bin/opscore-api
+            sudo chmod 640 /etc/conf/opscore.yml
+            sudo chown root:opscore /etc/conf/opscore.yml
+            # Service-account keyfile for the graph.json Drive pull: an
+            # empty file means "not configured" and is harmless.
+            if [ -f /etc/conf/graph-sa.json ]; then
+              sudo chmod 640 /etc/conf/graph-sa.json
+              sudo chown root:opscore /etc/conf/graph-sa.json
+            fi
+            if [ -f /etc/conf/brain.md ]; then
+              sudo chmod 640 /etc/conf/brain.md
+              sudo chown root:opscore /etc/conf/brain.md
+            fi
+            sudo systemctl restart opscore-api.service
+
+            # Wait up to 30s for the API to finish mongo-connect + seed + bind.
+            # $1 is the path: the new build answers /api/v1/health (Mongo
+            # pinged), a rolled-back older one may know only /health.
+            healthy() {
+              for i in $(seq 1 30); do
+                if curl -sSf --max-time 3 "http://127.0.0.1:${{ vars.PORT }}$1" >/dev/null 2>&1; then
+                  echo "✓ api healthy after ${i}s ($1)"
+                  return 0
+                fi
+                sleep 1
+              done
+              return 1
+            }
+            echo "→ waiting for /api/v1/health"
+            if healthy /api/v1/health; then
+              exit 0
+            fi
+
+            echo "✗ api did not become healthy within 30s"
+            # Actions logs may be public, the service log is not: read it on
+            # the server (journalctl -u opscore-api.service).
+
+            if [ -f /usr/local/bin/opscore-api.prev ]; then
+              echo "→ rolling back to the previous release"
+              sudo cp -p /usr/local/bin/opscore-api.prev /usr/local/bin/opscore-api
+              if [ -f /etc/conf/opscore.yml.prev ]; then
+                sudo cp -p /etc/conf/opscore.yml.prev /etc/conf/opscore.yml
+              fi
+              sudo systemctl restart opscore-api.service
+              if healthy /health; then
+                echo "✓ previous release is back; this deploy failed"
+              else
+                echo "✗ the previous release did not come up either"
+              fi
+            fi
+            exit 1
+
+  # ───────────────────────────────────────────────────────────────
+  #  deploy-web — build Angular bundle, ship, reload apache
+  # ───────────────────────────────────────────────────────────────
+  deploy-web:
+    name: Build & deploy web
+    needs: [ci, detect]
+    if: ${{ needs.detect.outputs.web == 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      # ─────────────────────────────────────────────────────────
+      #  1) Build the Angular app
+      # ─────────────────────────────────────────────────────────
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build Angular
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npx ng build --configuration production
+          # dist/browser is what Apache2 serves from /var/www/opscore
+          ls -la dist/browser
+
+      # Pack the dist locally and unpack remotely. The previous
+      # `source: web/dist/browser/*` glob was passed through `scp-action`'s
+      # tar pipe and silently dropped any subdirectory whose name didn't
+      # exist in the previous deploy (notably /icons/). Tarring the whole
+      # tree first avoids the glob-expansion edge case.
+      - name: Pack Angular dist
+        working-directory: web/dist/browser
+        run: tar czf ../opscore-web.tar.gz .
+
+      # ─────────────────────────────────────────────────────────
+      #  2) Ship to server
+      # ─────────────────────────────────────────────────────────
+      - name: Upload Angular dist tarball
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host:     ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key:      ${{ secrets.SSH_PRIVATE_KEY }}
+          source:   "web/dist/opscore-web.tar.gz"
+          target:   "/tmp/"
+          strip_components: 2
+
+      # ─────────────────────────────────────────────────────────
+      #  3) Unpack, fix perms, reload apache
+      # ─────────────────────────────────────────────────────────
+      - name: Unpack and reload apache2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host:     ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key:      ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            # Unpack beside the live tree and swap whole directories, so a
+            # failed unpack leaves the site as it was and a visitor never
+            # loads a half-copied bundle. The last release stays as .prev.
+            sudo rm -rf /var/www/opscore.new
+            sudo mkdir /var/www/opscore.new
+            sudo tar xzf /tmp/opscore-web.tar.gz -C /var/www/opscore.new/
+            sudo rm -f /tmp/opscore-web.tar.gz
+            test -f /var/www/opscore.new/index.html
+            sudo chown -R www-data:www-data /var/www/opscore.new
+            sudo rm -rf /var/www/opscore.prev
+            if [ -d /var/www/opscore ]; then
+              sudo mv /var/www/opscore /var/www/opscore.prev
+            fi
+            sudo mv /var/www/opscore.new /var/www/opscore
+            sudo systemctl reload apache2

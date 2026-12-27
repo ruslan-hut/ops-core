@@ -1,0 +1,1105 @@
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { rememberedSignal } from '../../core/remembered';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { CdkDrag, CdkDragDrop, CdkDropList, DragDropModule } from '@angular/cdk/drag-drop';
+import { ActivatedRoute, ParamMap } from '@angular/router';
+import { distinctUntilChanged } from 'rxjs';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
+
+import { TasksStore } from '../../state/tasks.store';
+import { taskPanelUrlState } from '../../core/task-panel-url';
+import { ViewsStore } from '../../state/views.store';
+import { SessionStore } from '../../state/session.store';
+import { UsersStore } from '../../state/users.store';
+import { ProjectsStore } from '../../state/projects.store';
+import { OrgStore } from '../../state/org.store';
+import {NO_REVIEW_TRANSITIONS, OPS_TRANSITIONS, PRIORITIES, Priority, STATUSES, TaskSummary, TaskStatus, TRANSITIONS, allowedTransitions, closesWithoutReview, isOpsTags, returnsToPrep} from '../../shared/models';
+import { returnToPrepPrompt } from '../../shared/return-to-prep';
+import { taskDoneBy, taskIsMine } from '../../shared/task-mine';
+import { TaskCardComponent } from './task-card.component';
+import { TaskPanelComponent } from './task-panel.component';
+
+import { ButtonComponent } from '../../../ui/primitives/button.component';
+import { TooltipDirective } from '../../../ui/primitives/tooltip.directive';
+import { IconComponent } from '../../../ui/primitives/icon.component';
+import { SegComponent } from '../../../ui/primitives/seg.component';
+import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
+import { ToastService } from '../../../ui/primitives/toast.service';
+import { ConfirmService } from '../../../ui/primitives/confirm.service';
+import { FieldHelpDirective } from '../../../ui/primitives/field-help.directive';
+import { HelpTipComponent } from '../../../ui/primitives/help-tip.component';
+import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
+import { TranslationService } from '../../core/i18n/translation.service';
+import { PermissionService } from '../../core/permissions.service';
+import {
+  NO_WORK_TEAM, WorkTeamStore, bindWorkScope, effectiveWorkScope, taskInTeam, taskInWorkScope, workScopeOptions,
+} from '../work/work-scope';
+import {
+  WORK_FILTER_KEYS, WorkFilters, rememberWorkFilters, reachFilteredTasks, sameWorkFilters, shownOfTotal, taskMatchesSearch,
+} from '../work/work-filters';
+import { WorkFilterFieldsComponent } from '../work/work-filter-fields.component';
+
+type KanbanSort = 'default' | 'priority' | 'deadline';
+
+/** Stable serialisation of the filter-relevant query params — the
+ *  distinct guard for the board's filterSync subscription. ?open= and
+ *  anything else are deliberately excluded, and so is ?scope=: the lens is
+ *  shared across Work views (work-scope.ts), and changing it writes the URL —
+ *  re-applying every filter on that would wipe a search typed since. */
+function filterParamsKey(qp: ParamMap): string {
+  return ['q', 'sort', ...WORK_FILTER_KEYS]
+    .map((k) => `${k}=${qp.get(k) ?? ''}`)
+    .join('&');
+}
+
+@Component({
+  selector: 'op-kanban',
+  standalone: true,
+  imports: [
+    FormsModule, DragDropModule, TranslateModule,
+    TaskCardComponent, TaskPanelComponent,
+    ButtonComponent, TooltipDirective, IconComponent, SegComponent,
+    FilterSheetComponent, FilterToggleComponent,
+    FieldHelpDirective, HelpTipComponent, SelectComponent, WorkFilterFieldsComponent
+  ],
+  template: `
+    <div class="kb">
+      <!-- Toolbar only: the page header (eyebrow, title, help, "new task")
+           belongs to the Work screen that hosts this view. One row on every
+           width — scope lens, search, the filters toggle; everything else
+           waits in the filter sheet (an inline panel from 768px). -->
+      <div class="kb__head">
+        <!-- Scope lens: Mine (personal) → My team → All (company), shared
+             with the other Work views. "My team" only renders when the user
+             has at least one direct report. Active pill adopts the Work
+             domain hue. -->
+        <div class="kb__scope-row">
+          <ds-seg class="kb__scope"
+                  [inline]="true"
+                  iconOnly="mobile"
+                  [options]="scopeOptions()"
+                  [value]="scope()"
+                  [ariaLabel]="'kanban.scope.label' | translate"
+                  [style.--seg-accent]="'var(--domain-work)'"
+                  [style.--seg-accent-soft]="'var(--domain-work-soft)'"
+                  (change)="setScope($event)" />
+          <ds-help-tip class="kb__scope-help" [text]="'fieldHelp.kanban.scope' | translate" />
+        </div>
+        <div class="kb__search">
+          <ds-icon name="search" [size]="16" />
+          <input type="search" [ngModel]="wf.query()" (ngModelChange)="wf.query.set($event)"
+                 [placeholder]="'kanban.search' | translate"
+                 [attr.aria-label]="'kanban.search' | translate"
+                 class="kb__search-input" />
+        </div>
+        <ds-filter-toggle [sheet]="filters" />
+      </div>
+
+      <ds-filter-sheet #filters="dsFilterSheet"
+                       [heading]="'ds.filterSheet.heading' | translate"
+                       [count]="activeFilterCount()"
+                       (reset)="resetFilters()">
+        <div class="kb__tools">
+          <ds-select class="kb__sort"
+                     [options]="sortOptions()"
+                     [ariaLabel]="'kanban.sort.label' | translate"
+                     [ngModel]="sortMode()"
+                     (ngModelChange)="chooseSort($event || 'default')" />
+          <ds-button variant="secondary" size="sm" (click)="filters.hide(); saveCurrentView()"
+                     [title]="'kanban.views.saveHint' | translate">
+            <ds-icon ds-button-leading name="bookmark_add" [size]="16" />
+            {{ 'kanban.views.save' | translate }}
+          </ds-button>
+          <ds-button variant="secondary" size="sm" (click)="filters.hide(); toggleBulk()">
+            <ds-icon ds-button-leading [name]="bulkMode() ? 'close' : 'check_box_outline_blank'" [size]="16" />
+            {{ (bulkMode() ? 'kanban.exitSelect' : 'kanban.select') | translate }}
+          </ds-button>
+        </div>
+
+        <op-work-filter-fields [filters]="wf" [tasks]="tasks.tasks()" [showZone]="canShowMyZone()" />
+      </ds-filter-sheet>
+
+      @if (shown(); as s) {
+        <p class="ds-hint kb__shown">{{ 'work.shown' | translate: s }}</p>
+      }
+
+      @if (tasksLoading() && tasksEmpty()) {
+        <p class="ds-body-sm kb__loading">{{ 'common.loading' | translate }}</p>
+      } @else if (tasksFailed() && tasksEmpty()) {
+        <!-- An empty board and an unreachable server look identical; say
+             which one this is instead of drawing seven empty columns. -->
+        <div class="kb__failed" role="alert">
+          <ds-icon name="cloud_off" [size]="32" />
+          <p class="ds-body-sm">{{ 'errors.unreachable' | translate }}</p>
+          <ds-button variant="secondary" size="sm" (click)="reload()">
+            <ds-icon ds-button-leading name="refresh" [size]="16" />
+            {{ 'errors.retry' | translate }}
+          </ds-button>
+        </div>
+      }
+
+      <!-- Phone: one lane at a time. Seven stacked columns put "Done" a long
+           scroll below "Draft"; the strip keeps every count in view and the
+           board shows the lane picked. Hidden from 768px, where the columns
+           sit side by side. -->
+      <div class="kb__lanes" role="tablist" [attr.aria-label]="'kanban.lanes' | translate">
+        @for (st of statuses; track st.key) {
+          <button type="button" role="tab" class="kb__lane"
+                  [class.kb__lane--on]="activeLane() === st.key"
+                  [attr.aria-selected]="activeLane() === st.key"
+                  [attr.aria-label]="st.labelKey | translate"
+                  (click)="lane.set(st.key)">
+            <ds-icon [name]="st.icon" [size]="16" />
+            @if (activeLane() === st.key) {
+              <span class="kb__lane-label">{{ st.labelKey | translate }}</span>
+            }
+            <span class="kb__lane-count ds-tabular">{{ filtered(st.key).length }}</span>
+          </button>
+        }
+      </div>
+
+      <div class="kb__board" [class.kb__board--bulk]="bulkMode()">
+        @for (st of statuses; track st.key; let ci = $index) {
+          <section class="kanban-col kb__col"
+                   [class.kb__col--off]="activeLane() !== st.key"
+                   [class.kb__col--empty]="filtered(st.key).length === 0"
+                   [style.animation-delay]="(ci * 30) + 'ms'"
+                   cdkDropList
+                   [cdkDropListData]="st.key"
+                   [id]="st.key"
+                   [cdkDropListConnectedTo]="allowedDrops(st.key)"
+                   [cdkDropListEnterPredicate]="canEnter"
+                   (cdkDropListDropped)="drop($event)">
+            <header class="kb__col-head" [class.kb__col-head--bulk]="bulkMode()">
+              <div class="kb__col-title">
+                <ds-icon [name]="st.icon" [size]="14" />
+                {{ st.labelKey | translate }}
+              </div>
+              @if (bulkMode() && filtered(st.key).length > 0) {
+                <button type="button" class="kb__col-selectall"
+                        (click)="toggleSelectAllInColumn(st.key)"
+                        [attr.aria-label]="'kanban.selectAllInColumn' | translate"
+                        [title]="'kanban.selectAllInColumn' | translate">
+                  <ds-icon [name]="isAllSelectedInColumn(st.key) ? 'check_box' : 'check_box_outline_blank'" [size]="14" />
+                </button>
+              }
+              <!-- Keyed on the figure itself, so a changed count is a new
+                   node and plays its tick; an unchanged one stays put. -->
+              <div class="kb__col-count ds-tabular">
+                @for (n of [filtered(st.key).length]; track n) {
+                  <span class="kb__col-count-n">{{ n }}</span>
+                }
+              </div>
+            </header>
+
+            <div class="kb__col-body">
+              @for (t of filtered(st.key); track t.id; let i = $index) {
+                <!-- Touch needs a hold before the drag starts, or a vertical
+                     swipe through the stacked mobile columns grabs a card. -->
+                <div cdkDrag [cdkDragData]="t"
+                     [cdkDragDisabled]="!canDrag(t)"
+                     [cdkDragStartDelay]="{ touch: 250, mouse: 0 }"
+                     class="kb__card"
+                     [style.--kb-i]="i"
+                     role="button" tabindex="0"
+                     [attr.aria-pressed]="bulkMode() ? isSelected(t.id) : null"
+                     (click)="onCardClick(t.id)"
+                     (keydown.enter)="onCardKey($event, t.id)"
+                     (keydown.space)="onCardKey($event, t.id)">
+                  <op-task-card
+                    [task]="t"
+                    [showCheckbox]="bulkMode()"
+                    [selected]="isSelected(t.id)"
+                    [settled]="settledTaskId() === t.id" />
+                </div>
+              } @empty {
+                <p class="ds-body-sm kb__lane-empty">{{ 'kanban.laneEmpty' | translate }}</p>
+              }
+            </div>
+          </section>
+        }
+      </div>
+
+      @if (bulkMode()) {
+        <div class="kb__bulk">
+          <div class="kb__bulk-count">
+            {{ 'kanban.selectedLabel' | translate }}:
+            <span class="ds-tabular">{{ selectedIds().length }}</span>
+          </div>
+          <div class="kb__bulk-sep"></div>
+          <label class="kb__bulk-field">
+            <span>{{ 'task.fields.status' | translate }}<ds-help-tip [text]="'fieldHelp.kanban.bulkStatus' | translate" />:</span>
+            <select (change)="onBulkStatus($event)"
+                    [disabled]="selectedIds().length === 0 || busy()"
+                    [dsTooltip]="selectedIds().length === 0 ? ('disabledReason.noTasksSelected' | translate) : null"
+                    class="kb__bulk-select">
+              <option value="" disabled selected>—</option>
+              @for (s of statuses; track s.key) {
+                <option [value]="s.key">{{ s.labelKey | translate }}</option>
+              }
+            </select>
+          </label>
+          <label class="kb__bulk-field">
+            <span>{{ 'task.fields.priority' | translate }}<ds-help-tip [text]="'fieldHelp.kanban.bulkPriority' | translate" />:</span>
+            <select (change)="onBulkPriority($event)"
+                    [disabled]="selectedIds().length === 0 || busy()"
+                    [dsTooltip]="selectedIds().length === 0 ? ('disabledReason.noTasksSelected' | translate) : null"
+                    class="kb__bulk-select">
+              <option value="" disabled selected>—</option>
+              @for (p of priorities; track p.key) {
+                <option [value]="p.key">{{ p.labelKey | translate }}</option>
+              }
+            </select>
+          </label>
+          <button type="button" (click)="selectAllVisible()" class="kb__bulk-action"
+                  [disabled]="visibleCount() === 0"
+                  [dsTooltip]="visibleCount() === 0 ? ('disabledReason.noVisibleTasks' | translate) : null">
+            {{ 'kanban.selectAllVisible' | translate: { count: visibleCount() } }}
+          </button>
+          @if (canBulkDelete()) {
+            <button type="button" (click)="applyBulkDelete()" class="kb__bulk-danger"
+                    [disabled]="selectedIds().length === 0 || busy()"
+                    [dsTooltip]="selectedIds().length === 0 ? ('disabledReason.noTasksSelected' | translate) : null">
+              <ds-icon name="delete" [size]="14" />
+              {{ 'kanban.bulkDelete' | translate }}
+            </button>
+          }
+          <button (click)="clearSelection()" class="kb__bulk-clear">
+            {{ 'kanban.bulkClear' | translate }}
+          </button>
+        </div>
+      }
+
+      @if (openTaskId()) {
+        <op-task-panel [taskId]="openTaskId()!"
+                       [embedded]="true"
+                       (close)="panel.close()"
+                       (switchTo)="panel.open($event)" />
+      }
+    </div>
+  `,
+  styles: [`
+    .kb {
+      padding: 0.75rem 1.25rem 1.25rem;
+      display: flex; flex-direction: column;
+      gap: 0.75rem;
+      height: 100%;
+    }
+    @media (min-width: 768px) { .kb { padding: 1rem 2rem 1.5rem; gap: 0.75rem; } }
+    .kb__head { display: flex; align-items: center; gap: 0.5rem; }
+    @media (min-width: 768px) {
+      .kb__head { flex-wrap: wrap; gap: 0.5rem; }
+      .kb__head .kb__search { margin-left: auto; }
+    }
+    .kb__tools { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+
+    /* Scope lens — first filter the user sees. */
+    .kb__scope { max-width: 100%; overflow-x: auto; }
+    .kb__scope-row { display: flex; align-items: center; gap: 0.25rem; flex: 0 0 auto; max-width: 100%; }
+    .kb__scope-row .kb__scope { min-width: 0; }
+    /* The tip is a hover affordance; on a phone it is a 16px target that
+       costs search box width. The lens labels sit in aria-label there. */
+    .kb__scope-help { display: none; }
+    @media (min-width: 768px) { .kb__scope-help { display: inline-flex; } }
+
+    /* Sort sits in the sheet's tool row next to the view buttons; the
+       filter fields below it are op-work-filter-fields. */
+    .kb__sort { flex: 0 1 14rem; min-width: 10rem; }
+
+    .kb__search {
+      display: inline-flex; align-items: center; gap: 0.375rem;
+      padding: 0 0.625rem;
+      height: 32px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      color: var(--text-muted);
+      transition: border-color var(--motion-fast) var(--motion-ease);
+    }
+    .kb__search:focus-within { border-color: var(--accent); color: var(--text-primary); }
+    .kb__search-input {
+      background: transparent; border: none; outline: none;
+      color: var(--text-primary); font: inherit; font-size: 0.8125rem;
+      width: 100%;
+      min-width: 0;
+    }
+    .kb__search { flex: 1 1 auto; min-width: 0; height: 40px; }
+    @media (min-width: 768px) {
+      .kb__search { flex: 0 0 auto; height: 32px; }
+      .kb__search-input { width: 200px; }
+    }
+
+    /* Lane strip (phone only). */
+    .kb__lanes {
+      display: flex; gap: 0.25rem;
+      flex-shrink: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+      margin: 0 -1.25rem; padding: 0 1.25rem;
+    }
+    .kb__lanes::-webkit-scrollbar { display: none; }
+    .kb__lane {
+      flex: 0 0 auto;
+      display: inline-flex; align-items: center; gap: 0.3125rem;
+      height: 36px; padding: 0 0.625rem;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-pill);
+      background: var(--surface-raised);
+      color: var(--text-secondary);
+      font: inherit; font-size: 0.8125rem;
+      cursor: pointer;
+    }
+    .kb__lane:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .kb__lane--on {
+      background: var(--domain-work-soft);
+      border-color: var(--domain-work);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+    .kb__lane--on ds-icon { color: var(--domain-work); }
+    .kb__lane-count { color: var(--text-muted); font-size: 0.75rem; font-weight: 600; }
+    .kb__lane-empty { display: none; }
+    @media (max-width: 767.98px) {
+      .kb__col.kb__col--off { display: none; }
+      .kb__col-head.kb__col-head:not(.kb__col-head--bulk) { display: none; }
+      .kb__lane-empty {
+        display: block; margin: 0; padding: 1.5rem 0.5rem;
+        text-align: center; color: var(--text-muted);
+      }
+    }
+    @media (min-width: 768px) { .kb__lanes { display: none; } }
+
+    .kb__board {
+      flex: 1;
+      display: flex; flex-direction: column; gap: 0.75rem;
+      padding-bottom: 0.5rem;
+    }
+    /* The fixed bulk bar sits over the bottom of the page — leave room so
+       the last cards can scroll out from under it (it wraps to several
+       rows on a phone). */
+    .kb__board--bulk { padding-bottom: 10rem; }
+    @media (min-width: 768px) { .kb__board--bulk { padding-bottom: 5rem; } }
+    .kb__card { border-radius: var(--radius-md); }
+    /* A card that joins a lane — first paint, a filter letting it back in, a
+       move into the lane — rises into place. Only a new node animates (the
+       @for is keyed on the id), so cards that stay put don't flicker on every
+       filter change. The stagger is capped: forty cards coming back after a
+       cleared search must not trickle in for a second. translate/scale,
+       not transform: the CDK drives transform inline while sorting, and
+       an animation on it would win over the drag for its whole run. The
+       drag's preview and placeholder are clones of the card and must not
+       replay it. */
+    .kb__card:not(.cdk-drag-preview):not(.cdk-drag-placeholder) {
+      animation: kb-card-in var(--motion-base) var(--motion-ease) backwards;
+      animation-delay: calc(min(var(--kb-i, 0), 6) * 20ms);
+    }
+    @keyframes kb-card-in {
+      from { opacity: 0; translate: 0 6px; scale: 0.98; }
+    }
+    .kb__card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .kb__loading { color: var(--text-muted); }
+    .kb__shown { margin: 0; color: var(--text-muted); }
+    .kb__failed {
+      display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+      padding: 2rem 1rem; text-align: center;
+      color: var(--text-secondary);
+      background: var(--surface-raised);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+    }
+    @media (min-width: 768px) {
+      .kb__board { flex-direction: row; overflow-x: auto; }
+    }
+    /* The lane is a well, not a frame: a sunken surface the raised cards
+       sit on. Giving it a border too put a line on each side of every card
+       stack, next to the card's own — the board read as ruling, not as work. */
+    .kb__col {
+      width: 100%;
+      display: flex; flex-direction: column;
+      background: var(--surface-lane);
+      border-radius: var(--radius-lg);
+      padding: 0.375rem;
+      /* Staggered first-paint reveal (30ms/column, delay set inline). */
+      animation: kb-col-in var(--motion-slow) var(--motion-ease) backwards;
+    }
+    @keyframes kb-col-in {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @media (min-width: 768px) {
+      .kb__col { flex-shrink: 0; width: 264px; }
+    }
+    /* From 768px an empty lane folds to a strip with its title on end, so a
+       filter that empties most lanes leaves the ones with work side by side.
+       It stays a drop target; the card's placeholder isn't drawn in it — a
+       264px card in a 44px strip — the strip lights up instead. */
+    @media (min-width: 768px) {
+      .kb__col { transition: width var(--motion-base) var(--motion-ease); }
+      .kb__col.kb__col--empty { width: 44px; }
+      .kb__col--empty .kb__col-head {
+        flex-direction: column; justify-content: flex-start; gap: 0.5rem;
+        padding: 0.5rem 0;
+      }
+      /* The header reflows between a row and an upright strip; two keyframe
+         names so the class flip restarts the fade either way, instead of the
+         title jumping from one layout to the other mid-width-transition. */
+      .kb__col-head { animation: kb-head-in var(--motion-base) var(--motion-ease) backwards; }
+      .kb__col--empty .kb__col-head { animation-name: kb-strip-in; }
+      @keyframes kb-head-in  { from { opacity: 0; translate: -4px 0; } }
+      @keyframes kb-strip-in { from { opacity: 0; translate: 0 -4px; } }
+      .kb__col--empty .kb__col-count { order: -1; }
+      .kb__col--empty .kb__col-title {
+        writing-mode: vertical-rl;
+        white-space: nowrap;
+      }
+      .kb__col--empty .kb__col-body { overflow: hidden; padding: 0; }
+      .kb__col--empty .cdk-drag-placeholder { display: none; }
+      .kb__col--empty.cdk-drop-list-dragging {
+        outline: 2px dashed var(--accent);
+        outline-offset: -2px;
+        background: var(--accent-soft);
+      }
+    }
+    .kb__col-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0.375rem 0.5rem 0.4375rem;
+    }
+    .kb__col-title {
+      display: inline-flex; align-items: center; gap: 0.375rem;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 0.75rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+    /* Plain figure, no pill: on a well the raised pill was a miniature
+       card sitting in the lane header. */
+    .kb__col-count {
+      font-size: 0.6875rem; color: var(--text-muted); font-weight: 600;
+    }
+    .kb__col-count-n {
+      display: inline-block;
+      animation: kb-count-tick var(--motion-base) var(--motion-ease);
+    }
+    @keyframes kb-count-tick {
+      from { opacity: 0; translate: 0 -4px; }
+    }
+    .kb__col-body {
+      flex: 1;
+      display: flex; flex-direction: column; gap: 0.5rem;
+      overflow-y: auto;
+      padding: 0.125rem;
+      /* The app scrollbar is 10px with a canvas-coloured border — inside a
+         lane that reads as one more vertical rule beside the cards. Here it
+         is a hairline that only colours up while the lane is under the
+         pointer. */
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+    }
+    .kb__col:hover .kb__col-body { scrollbar-color: var(--border-subtle) transparent; }
+    .kb__col-body::-webkit-scrollbar { width: 6px; }
+    .kb__col-body::-webkit-scrollbar-thumb { background: transparent; border: none; }
+    .kb__col:hover .kb__col-body::-webkit-scrollbar-thumb { background: var(--border-subtle); }
+
+    /* Bulk action bar. Mobile: pinned between the left gutter and the FAB,
+       just above the bottom nav (56px + safe area). Desktop: centred, and
+       narrow enough that it never runs under the FAB in the corner. */
+    .kb__bulk {
+      position: fixed;
+      bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 0.5rem);
+      left: 0.75rem;
+      right: calc(1rem + 48px + 0.5rem);
+      z-index: var(--z-sheet);
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
+      padding: 0.625rem 0.875rem;
+      background: var(--surface-overlay);
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-3);
+      font-size: 0.8125rem;
+      animation: kb-bulk-in-m var(--motion-base) var(--motion-ease);
+    }
+    @media (min-width: 768px) {
+      .kb__bulk {
+        bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+        left: 50%; right: auto;
+        transform: translateX(-50%);
+        max-width: calc(100vw - 2 * (1.25rem + 52px + 0.75rem));
+        animation-name: kb-bulk-in;
+      }
+    }
+    @keyframes kb-bulk-in-m {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes kb-bulk-in {
+      from { opacity: 0; transform: translate(-50%, 8px); }
+      to   { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .kb__bulk-count { font-weight: 500; }
+    .kb__bulk-sep   { width: 1px; height: 20px; background: var(--border-subtle); }
+    .kb__bulk-field { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--text-muted); }
+    .kb__bulk-select {
+      background: var(--surface-raised);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 0.1875rem 0.375rem;
+      font: inherit; font-size: 0.75rem;
+    }
+    .kb__bulk-clear, .kb__bulk-action {
+      background: transparent; border: none; cursor: pointer;
+      font: inherit; font-size: 0.75rem; color: var(--text-muted);
+    }
+    .kb__bulk-clear:hover, .kb__bulk-action:hover { color: var(--text-primary); }
+    .kb__bulk-action:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Admin-only bulk delete — kept visually distinct (danger tone) so
+       it never blends with the regular bulk actions and gets fired by
+       accident. */
+    .kb__bulk-danger {
+      display: inline-flex; align-items: center; gap: 0.25rem;
+      padding: 0.1875rem 0.5rem;
+      background: var(--status-blocked-bg);
+      color: var(--status-blocked-fg);
+      border: 1px solid var(--status-blocked-border);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      font: inherit; font-size: 0.75rem; font-weight: 500;
+      transition: filter var(--motion-fast) var(--motion-ease);
+    }
+    .kb__bulk-danger:hover { filter: brightness(1.05); }
+    .kb__bulk-danger:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* "Select all in column" checkbox icon — appears in column header
+       only when bulkMode is on. Layout flips justify-content from
+       space-between to flex-start with margin-left:auto on the count
+       so the new icon sits next to the title, not centred. */
+    .kb__col-selectall {
+      background: transparent; border: none; cursor: pointer;
+      padding: 0.125rem;
+      display: inline-flex; align-items: center;
+      color: var(--text-muted);
+      border-radius: var(--radius-sm);
+      transition: color var(--motion-fast) var(--motion-ease),
+                  background var(--motion-fast) var(--motion-ease);
+    }
+    .kb__col-selectall:hover { color: var(--accent); background: var(--surface-sunken); }
+    .kb__col-head:has(.kb__col-selectall) .kb__col-count { margin-left: auto; }
+  `]
+})
+export class KanbanComponent implements OnInit {
+  protected readonly tasks = inject(TasksStore);
+  private readonly users = inject(UsersStore);
+  private readonly projects = inject(ProjectsStore);
+  protected readonly org = inject(OrgStore);
+  private readonly translate = inject(TranslateService);
+  private readonly i18n = inject(TranslationService);
+  private readonly toasts = inject(ToastService);
+  private readonly dialogs = inject(ConfirmService);
+  private readonly session = inject(SessionStore);
+  private readonly perms = inject(PermissionService);
+  private readonly views = inject(ViewsStore);
+  private readonly route = inject(ActivatedRoute);
+
+  readonly statuses = STATUSES;
+  readonly priorities = PRIORITIES;
+  /** The server's answer to the filters while there is one, else the loaded
+   *  window (TasksStore.query). */
+  readonly byStatus = computed(() => {
+    const map: Record<TaskStatus, TaskSummary[]> = {
+      draft: [], awaiting_acceptance: [], awaiting_start: [], in_progress: [], blocked: [],
+      awaiting_review: [], closed: [], archived: []
+    };
+    for (const t of this.tasks.filtered() ?? this.tasks.tasks()) map[t.status]?.push(t);
+    return map;
+  });
+  readonly shown = computed(() => shownOfTotal(this.tasks));
+  /** Panel state lives in the `open` query param — shareable + survives reload. */
+  readonly panel = taskPanelUrlState();
+  readonly settledTaskId = this.tasks.settledTaskId;
+  readonly openTaskId = this.panel.openTaskId;
+  readonly busy = signal(false);
+  readonly tasksLoading = this.tasks.loading;
+  readonly tasksFailed = this.tasks.loadFailed;
+  readonly tasksEmpty = computed(() => this.tasks.tasks().length === 0);
+
+  readonly bulkMode = signal(false);
+  private readonly _selected = signal<Set<string>>(new Set());
+  readonly selectedIds = computed(() => Array.from(this._selected()));
+
+  /** The Work scope lens, shared with the table, calendar and timeline and
+   *  remembered per device (work-scope.ts). `scope` is the lens in effect:
+   *  "My team" reads as "Mine" until the caller's team has loaded, or for
+   *  someone who heads nobody. */
+  private readonly workScope = bindWorkScope();
+  readonly setScope = this.workScope.set;
+  readonly scope = computed(() => effectiveWorkScope(this.workScope.scope(), this.hasReports()));
+
+  /** Labels carry live counts; depends on i18n.lang() so they re-translate
+   *  on switch. */
+  readonly scopeOptions = computed(() => {
+    this.i18n.lang();
+    const c = this.scopeCounts();
+    return workScopeOptions(this.translate, this.hasReports(), { doing: c.doing, mine: c.mine, team: c.reports });
+  });
+
+  /** People, tags, units and projects — the axes shared with the task list. */
+  readonly wf = rememberWorkFilters(new WorkFilters());
+
+  /** Within-column ordering. 'priority' = critical-to-low, 'deadline'
+   *  = soonest deadline first (no-deadline last). 'default' keeps the
+   *  server order (newest first). Per the COO spec: choose whether to
+   *  show priority-first or nearest-deadline-first. */
+  readonly sortMode = computed<KanbanSort>(() => this.linkSort() ?? this.chosenSort());
+  /** The reader's own pick, kept across visits. */
+  private readonly chosenSort = rememberedSignal<KanbanSort>(
+    'kanban.sort', 'default', ['default', 'priority', 'deadline']);
+  /** The sort a link or saved view names. Applies while that URL is open and
+   *  never replaces the reader's own pick. */
+  private readonly linkSort = signal<KanbanSort | null>(null);
+
+  chooseSort(sort: KanbanSort): void {
+    this.linkSort.set(null);
+    this.chosenSort.set(sort);
+  }
+
+  readonly sortOptions = computed<DsSelectOption[]>(() => {
+    this.i18n.lang();
+    return (['default', 'priority', 'deadline'] as const).map((v) => ({
+      value: v, label: this.translate.instant(`kanban.sort.${v}`),
+    }));
+  });
+
+  /** "My zone" — a convenience filter, not a boundary: the server scopes
+   *  GET /tasks, so nothing outside the caller's visibility ever arrives.
+   *  Only useful to someone who actually runs something: a chief with a
+   *  non-empty scope, or (TRANSITIONAL) a manager holding process codes. */
+  readonly canShowMyZone = computed(() => {
+    const u = this.session.user();
+    return !!u && this.session.scope().length > 0;
+  });
+
+  /** The caller's own unit and its people — the "My team" lens
+   *  (work-scope.ts). A subdivision, not a department: the department is what
+   *  "All" shows.
+   *
+   *  This used to be the emails from GET /team/my alone, and before that
+   *  `users.managerEmail`, a hand-typed field — the wrong axis entirely.
+   *  Authority and belonging both come from the 1C tree. */
+  private readonly workTeam = inject(WorkTeamStore);
+
+  /** Whether there is a team to show — drives the "My team" lens. */
+  readonly hasReports = computed<boolean>(() => this.workTeam.has());
+
+  /** Live counts for the Mine / Reports pills so the user knows the
+   *  blast radius before clicking. */
+  readonly scopeCounts = computed<{ doing: number; mine: number; reports: number }>(() => {
+    const me = this.session.user();
+    if (!me?.email) return { doing: 0, mine: 0, reports: 0 };
+    const meLower = me.email.toLowerCase();
+    const reports = this.workTeam.team();
+    let doing = 0;
+    let mine = 0;
+    let rep = 0;
+    for (const t of this.tasks.tasks()) {
+      if (taskDoneBy(t, meLower)) doing++;
+      if (taskIsMine(t, meLower)) mine++;
+      if (taskInTeam(t, reports)) rep++;
+    }
+    return { doing, mine, reports: rep };
+  });
+
+  /** The lane a phone shows. Null until the reader picks one, and then
+   *  `activeLane` falls back to work in flight, or the first lane with
+   *  anything in it. Not persisted — a fresh visit starts on the live work. */
+  readonly lane = signal<TaskStatus | null>(null);
+
+  activeLane(): TaskStatus {
+    const picked = this.lane();
+    if (picked) return picked;
+    if (this.filtered('in_progress').length > 0) return 'in_progress';
+    return this.statuses.find((s) => this.filtered(s.key).length > 0)?.key ?? 'in_progress';
+  }
+
+  /** What the filter toggle advertises: every narrowing that lives in the
+   *  sheet. Scope and search stay on screen, so they are not counted. */
+  readonly activeFilterCount = computed(() =>
+    (this.sortMode() !== 'default' ? 1 : 0) + this.wf.count()
+  );
+
+  resetFilters(): void {
+    this.chooseSort('default');
+    this.wf.reset();
+  }
+
+  /** Live deep-link application — shareable presets and saved views:
+   *    /kanban?role=<unit>,<unit>&zone=1   "show me marketing's board"
+   *    /kanban?q=email-or-text       pre-populate the search box
+   *    /kanban?scope=mine|team|all   pre-set the scope lens (work-scope.ts)
+   *    /kanban?tag=…&project=…&responsible=…&sort=…   the remaining axes
+   *                                  (comma lists, work-filters.ts)
+   *  A live subscription (not a snapshot) so picking a saved view from
+   *  the sidebar while the board is mounted re-filters in place. The
+   *  distinct guard compares only the filter keys, so unrelated param
+   *  traffic (?open= from the task panel) can't reset filters the user
+   *  has since changed interactively. */
+  /** Previous filter params seen — declared before `filterSync`, whose
+   *  subscription fires synchronously on construction. */
+  private lastFilterQp: ParamMap | null = null;
+  private readonly filterSync = this.route.queryParamMap
+    .pipe(
+      distinctUntilChanged((a, b) => filterParamsKey(a) === filterParamsKey(b)),
+      takeUntilDestroyed()
+    )
+    .subscribe((qp) => {
+      // The board writes its own picks into the URL (rememberWorkFilters);
+      // that echo changes nothing, and re-applying it would wipe a search
+      // typed since. A new q/sort, or axes that differ, still apply.
+      const echo = this.lastFilterQp !== null
+        && qp.get('q') === this.lastFilterQp.get('q')
+        && qp.get('sort') === this.lastFilterQp.get('sort')
+        && sameWorkFilters(this.wf, qp);
+      this.lastFilterQp = qp;
+      if (!echo) this.applyFilterParams(qp);
+    });
+
+  private applyFilterParams(qp: ParamMap): void {
+    this.wf.applyParams(qp);
+    // A link that names a sort wins; otherwise the reader's own choice stays.
+    const sort = qp.get('sort');
+    this.linkSort.set(sort === 'priority' || sort === 'deadline' || sort === 'default' ? sort : null);
+  }
+
+  /** Current filter state as a /kanban query-param snapshot — only
+   *  non-default values, so a saved view stays a minimal deep-link. The sort
+   *  is always named: without it the view would open in the reader's own. */
+  private currentViewParams(): Record<string, string> {
+    const p: Record<string, string> = {};
+    p['scope'] = this.workScope.scope();
+    // Always named, empty too: opening a view sets the search rather than
+    // leaving whatever is typed, which WorkFilters otherwise keeps.
+    p['q'] = this.wf.query().trim();
+    this.wf.writeParams(p);
+    p['sort'] = this.sortMode();
+    return p;
+  }
+
+  /** Name + persist the current filter combination. */
+  async saveCurrentView(): Promise<void> {
+    const name = (await this.dialogs.prompt({
+      label: this.translate.instant('kanban.views.namePrompt'),
+      maxlength: 60,
+      confirmLabel: this.translate.instant('kanban.views.save'),
+    }) ?? '').trim();
+    if (!name) return;
+    this.views.add(name, this.currentViewParams());
+    this.toasts.success(this.translate.instant('kanban.views.saved', { name }));
+  }
+
+  /** Retry after a failed load; the store flips loading/loadFailed. */
+  reload(): void {
+    this.tasks.load().subscribe({ error: () => {/* failed state renders */} });
+  }
+
+  ngOnInit(): void {
+    this.reload();
+    // The people the caller heads, for the "My team" lens and the assignee
+    // filter. Silent on error: an employee heads nobody, and the controls
+    // simply don't render for them.
+    if (this.users.myTeam().length === 0) {
+      this.users.loadMyTeam().subscribe({ error: () => {/* controls stay hidden */} });
+    }
+    // Project names for the project filter. Public endpoint — load is safe
+    // for every authenticated role. Without it the field offers nothing.
+    if (this.projects.projects().length === 0) {
+      this.projects.load().subscribe({ error: () => {/* field stays empty */} });
+    }
+    // Unit labels for the unit-filter chips. Without this the chips have
+    // only the task's unit id to show, which is a 1C GUID.
+    this.org.ensureLoaded().subscribe({ error: () => {/* chips fall back */} });
+    // Deep-link filter params are applied by the live `filterSync`
+    // subscription above; ?open= is handled by `panel` (taskPanelUrlState).
+  }
+
+  /** Scope, the shared axes and the search, as one test for a task. */
+  private readonly match = computed<(t: TaskSummary) => boolean>(() => {
+    const q = this.wf.query().trim().toLowerCase();
+    const picked = this.wf.matcher(new Set(this.session.scope()));
+    const sc = this.scope();
+    const meLower = this.session.user()?.email?.toLowerCase() ?? '';
+    const team = sc === 'team' ? this.workTeam.team() : NO_WORK_TEAM;
+    const unitName = (id: string) => this.org.nameOf(id);
+    return (t) => taskInWorkScope(t, sc, meLower, team) && picked(t)
+      && (!q || taskMatchesSearch(t, q, unitName));
+  });
+
+  private readonly served = reachFilteredTasks(this.wf, { scope: this.scope, match: this.match });
+
+  filtered(status: TaskStatus): TaskSummary[] {
+    const list = this.byStatus()[status] ?? [];
+    // The server's answer is the filter's own result; the test runs only over
+    // the window, which holds everything.
+    return this.sortTasks(this.served() ? list : list.filter(this.match()));
+  }
+
+  /** Apply the active sortMode to a column's tasks. Returns a new
+   *  array — never mutates the store list. 'default' keeps incoming
+   *  (server) order. */
+  private sortTasks(list: TaskSummary[]): TaskSummary[] {
+    const mode = this.sortMode();
+    if (mode === 'default') return list;
+    const rank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+    const copy = [...list];
+    if (mode === 'priority') {
+      copy.sort((a, b) => (rank[a.priority] ?? 9) - (rank[b.priority] ?? 9));
+    } else {
+      // deadline: soonest first, tasks without a deadline sink to the end.
+      copy.sort((a, b) => {
+        const da = a.deadline ? Date.parse(a.deadline) : Number.POSITIVE_INFINITY;
+        const db = b.deadline ? Date.parse(b.deadline) : Number.POSITIVE_INFINITY;
+        return da - db;
+      });
+    }
+    return copy;
+  }
+
+  /** Column wiring is per status, so it admits the ops and no-review
+   *  shortcuts too; drop() re-checks against the dragged task itself. */
+  allowedDrops(from: TaskStatus): string[] {
+    return [...new Set([...TRANSITIONS[from], ...(OPS_TRANSITIONS[from] ?? []), ...(NO_REVIEW_TRANSITIONS[from] ?? [])])];
+  }
+
+  /** Whether the caller may pick this card up at all. A draft's only move
+   *  is the release — to awaiting_acceptance when someone else is named,
+   *  else to awaiting_start — which is the author's call (server:
+   *  moveDenied) — so an assignee can't drag it out of Draft. Unpacking
+   *  is optional. A task in review may also be picked up by its reviewer.
+   *  Server stays authoritative. */
+  canDrag(t: TaskSummary): boolean {
+    if (t.status === 'draft') {
+      return isOpsTags(t.tags)
+        ? this.perms.canProgressTask(t)
+        : this.perms.canManageTask(t);
+    }
+    if (t.status === 'awaiting_review' && this.perms.canFinalCloseTask(t)) return true;
+    return this.perms.canProgressTask(t);
+  }
+
+  /** Only columns this card may actually move to light up — the column
+   *  wiring above is per status and includes the ops shortcuts. */
+  readonly canEnter = (drag: CdkDrag<TaskSummary>, list: CdkDropList<TaskStatus>): boolean =>
+    drag.data.status === list.data || (allowedTransitions(drag.data).includes(list.data)
+      && (!returnsToPrep(drag.data.status, list.data) || this.perms.canMoveTask(drag.data, list.data)));
+
+  async drop(ev: CdkDragDrop<TaskStatus>): Promise<void> {
+    const task = ev.item.data as TaskSummary;
+    const target = ev.container.data;
+    if (task.status === target) return;
+    if (!this.canDrag(task)) {
+      this.toasts.danger(this.translate.instant('errors.moveDenied'));
+      return;
+    }
+    if (!allowedTransitions(task).includes(target)) {
+      this.toasts.danger(this.translate.instant('errors.moveDenied'));
+      return;
+    }
+    // Out of Draft: the release (or the send for acceptance when someone
+    // else is named) is the author's call, and nothing skips acceptance —
+    // not even the ops shortcut. Taking a sent task back is the author's too
+    // (server: moveDenied).
+    if ((task.status === 'draft' || task.status === 'awaiting_acceptance' || returnsToPrep(task.status, target))
+      && !this.perms.canMoveTask(task, target)) {
+      this.toasts.danger(this.translate.instant('errors.moveDenied'));
+      return;
+    }
+    if (target === 'closed' && !(closesWithoutReview(task, target)
+      ? this.perms.canStartTask(task)
+      : this.perms.canFinalCloseTask(task))) {
+      this.toasts.danger(this.translate.instant('errors.moveDenied'));
+      return;
+    }
+    let reason = '';
+    if (target === 'blocked') {
+      reason = await this.dialogs.prompt({
+        label: this.translate.instant('kanban.blockedReasonPrompt'),
+        multiline: true,
+        confirmLabel: this.translate.instant('task.status.blocked'),
+      }) ?? '';
+      if (!reason) return;
+    }
+    if (returnsToPrep(task.status, target)) {
+      reason = (await this.dialogs.prompt(returnToPrepPrompt(this.translate, target)) ?? '').trim();
+      if (!reason) return;
+    }
+    this.tasks.move(task.id, target, reason).subscribe({
+      error: (e) => this.toasts.danger(e?.error?.error ?? this.translate.instant('kanban.moveError'))
+    });
+  }
+
+  toggleBulk(): void {
+    const next = !this.bulkMode();
+    this.bulkMode.set(next);
+    if (!next) this.clearSelection();
+  }
+
+  /** Enter/Space on a focused card — same as a click. Ignores keys that
+   *  bubbled up from a control inside the card. */
+  onCardKey(e: Event, id: string): void {
+    if (e.target !== e.currentTarget) return;
+    e.preventDefault();
+    this.onCardClick(id);
+  }
+
+  /** The bulk selects are action pickers, not state: apply, then snap the
+   *  control back to the placeholder so it doesn't show a stale value and
+   *  picking the same option again still fires. */
+  onBulkStatus(e: Event): void {
+    const el = e.target as HTMLSelectElement;
+    const v = el.value as TaskStatus;
+    el.value = '';
+    void this.applyBulkMove(v);
+  }
+
+  onBulkPriority(e: Event): void {
+    const el = e.target as HTMLSelectElement;
+    const v = el.value as Priority;
+    el.value = '';
+    this.applyBulkPriority(v);
+  }
+
+  onCardClick(id: string): void {
+    if (this.bulkMode()) this.toggleSelection(id);
+    else this.panel.open(id);
+  }
+
+  toggleSelection(id: string): void {
+    this._selected.update((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  isSelected(id: string): boolean { return this._selected().has(id); }
+  clearSelection(): void { this._selected.set(new Set()); }
+
+  /** Total count of tasks visible across all columns under current
+   *  filters. Drives the label on the "select all visible" button so
+   *  the user knows what they're about to select. */
+  visibleCount(): number {
+    let n = 0;
+    for (const st of this.statuses) n += this.filtered(st.key).length;
+    return n;
+  }
+
+  /** Select every task currently visible across all columns. Respects
+   *  search, tag, role, and zone filters — the user gets exactly what
+   *  they see, nothing hidden. */
+  selectAllVisible(): void {
+    const next = new Set<string>();
+    for (const st of this.statuses) {
+      for (const t of this.filtered(st.key)) next.add(t.id);
+    }
+    this._selected.set(next);
+  }
+
+  /** Toggle: if every visible task in the column is already selected,
+   *  deselect them; otherwise add them all to the selection. Tasks in
+   *  other columns are untouched. */
+  toggleSelectAllInColumn(status: TaskStatus): void {
+    const ids = this.filtered(status).map((t) => t.id);
+    if (ids.length === 0) return;
+    this._selected.update((cur) => {
+      const next = new Set(cur);
+      const allSelected = ids.every((id) => next.has(id));
+      if (allSelected) {
+        for (const id of ids) next.delete(id);
+      } else {
+        for (const id of ids) next.add(id);
+      }
+      return next;
+    });
+  }
+
+  /** Used by the column-header checkbox icon to show check_box vs
+   *  check_box_outline_blank. */
+  isAllSelectedInColumn(status: TaskStatus): boolean {
+    const ids = this.filtered(status).map((t) => t.id);
+    if (ids.length === 0) return false;
+    const cur = this._selected();
+    return ids.every((id) => cur.has(id));
+  }
+
+  /** Bulk delete is admin-only — both server-gated (RequireSystemAdmin
+   *  on /tasks/bulk-delete) and UI-gated so the button doesn't even
+   *  render for non-admins. Mirrors auth.IsSystemAdmin. */
+  canBulkDelete = computed(() => this.session.isSystemAdmin());
+
+  /** Confirm-then-delete for the current selection. Kept as a native
+   *  confirm() because this is a destructive admin tool used for
+   *  cleanup. The message spells out the count so the blast radius is
+   *  visible before the user commits. */
+  async applyBulkDelete(): Promise<void> {
+    const ids = this.selectedIds();
+    if (ids.length === 0) return;
+    const ok = await this.dialogs.ask({
+      message: this.translate.instant('kanban.bulkDeleteConfirm', { count: ids.length }),
+      confirmLabel: this.translate.instant('common.delete'),
+      danger: true,
+    });
+    if (!ok) return;
+    this.busy.set(true);
+    this.tasks.bulkDelete(ids).subscribe({
+      next: (r) => {
+        this.busy.set(false);
+        this.clearSelection();
+        this.toasts.success(this.translate.instant('kanban.bulkDeleteDone', { count: r.deleted }));
+      },
+      error: (e) => {
+        this.busy.set(false);
+        this.toasts.danger(e?.error?.error ?? this.translate.instant('kanban.bulkDeleteError'));
+      }
+    });
+  }
+
+  async applyBulkMove(status: TaskStatus): Promise<void> {
+    if (!status) return;
+    const ids = this.selectedIds();
+    if (ids.length === 0) return;
+    let reason = '';
+    if (status === 'blocked') {
+      reason = await this.dialogs.prompt({
+        label: this.translate.instant('kanban.blockedReasonBulkPrompt'),
+        multiline: true,
+        confirmLabel: this.translate.instant('task.status.blocked'),
+      }) ?? '';
+      if (!reason) return;
+    }
+    this.busy.set(true);
+    this.tasks.bulkMove(ids, status, reason).subscribe({
+      next: () => { this.busy.set(false); this.clearSelection(); },
+      error: (e) => {
+        this.busy.set(false);
+        this.toasts.danger(e?.error?.error ?? this.translate.instant('kanban.moveError'));
+      }
+    });
+  }
+
+  applyBulkPriority(priority: Priority): void {
+    if (!priority) return;
+    const ids = this.selectedIds();
+    if (ids.length === 0) return;
+    this.busy.set(true);
+    this.tasks.bulkPriority(ids, priority).subscribe({
+      next: () => { this.busy.set(false); this.clearSelection(); },
+      error: (e) => {
+        this.busy.set(false);
+        this.toasts.danger(e?.error?.error ?? this.translate.instant('errors.savePriorityFailed'));
+      }
+    });
+  }
+}

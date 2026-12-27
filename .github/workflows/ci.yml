@@ -1,0 +1,178 @@
+name: CI
+
+# On master CI runs inside Deploy (workflow_call), which deploys only after it
+# is green; pull requests and manual runs start it on its own.
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    # A disposable database for the tests that need a real one (OPSCORE_TEST_MONGO_URI).
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    env:
+      OPSCORE_TEST_MONGO_URI: mongodb://localhost:27017
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache-dependency-path: api/go.sum
+      - run: go mod download
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test ./...
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # Lint guards from CLAUDE.md: no Cyrillic in feature templates (all
+      # copy goes through i18n) and no emoji / legacy decorative glyphs.
+      # Both guards use PCRE codepoint ranges under a pinned UTF-8 locale:
+      # the literal class [А-Яа-я…] errors out ("Invalid collation
+      # character") on C.UTF-8 runners, which made grep exit 2 and the
+      # guard pass vacuously. \x{0400}-\x{04FF} covers the full Cyrillic
+      # block (А-я plus ҐґЄєІіЇї).
+      - name: Design-system lint guards
+        working-directory: .
+        env:
+          LC_ALL: C.UTF-8
+        run: |
+          set -e
+          if grep -RInP '[\x{0400}-\x{04FF}]' web/src/app/features; then
+            echo "::error::Cyrillic literal in web/src/app/features — move it into i18n"; exit 1
+          fi
+          # The Marketing section (features/influence) is the one documented
+          # exception (CLAUDE.md, question Z2): it keeps the MVP's look, emoji
+          # included, so the people who used the MVP recognise it. Everything
+          # else in web/src stays on Material Symbols.
+          if grep -RIPn '[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}◆▦◉☰↻⟐]' web/src/ \
+               | grep -v '^web/src/app/features/influence/'; then
+            echo "::error::Emoji / decorative glyph in web/src — use a Material Symbol via ds-icon"; exit 1
+          fi
+          # The Marketing section is the Z2 exception, and its own policy
+          # (docs/INFLUENCE_PULT_DESIGN.md) draws the line it must not drift
+          # back over: the pult has one font, one light theme, and colour
+          # semantics of its own. The only legal mentions of a compact or mono
+          # token there are the host override that points it at --font-sans and
+          # --font-figures, the figures' face (Fira, owner's decision 2026-11-20).
+          INF=web/src/app/features/influence
+          if grep -RIn -e '--status-' -e '--priority-' $INF; then
+            echo "::error::App status/priority token in $INF — the pult reads good as black and bad as #A71F1F (docs/INFLUENCE_PULT_DESIGN.md §3)"; exit 1
+          fi
+          if grep -RIn -e '--font-compact' -e '--font-mono' -e 'ds-mono' -e 'ds-tabular' $INF \
+               | grep -vE -- '--font-(compact|compact-narrow|mono):[[:space:]]+var\(--font-sans\);' \
+               | grep -vE -- '--font-figures:[[:space:]]+var\(--font-compact\);'; then
+            echo "::error::Second font or per-cell tabular class in $INF — the section is one family and .inf-tbl counts its own digits (docs/INFLUENCE_PULT_DESIGN.md §4)"; exit 1
+          fi
+          if grep -RIn 'data-theme' $INF; then
+            echo "::error::Theme selector in $INF — the pult has one light theme (docs/INFLUENCE_PULT_DESIGN.md §7)"; exit 1
+          fi
+          # A font family is named in one place: the --font-* tokens in
+          # ui/tokens.css (docs/DESIGN_POLICY.md §1). Everything else uses a
+          # token, a type-scale class or a Tailwind font-* utility.
+          if grep -RInE --include=*.ts --include=*.css --include=*.scss --include=*.html \
+               "font-family[[:space:]]*:|fontFamily[[:space:]]*:[[:space:]]*[\"']|font:[^;'\"]*(px|rem|em)[^;'\"]*['\"][A-Za-z]" web/src \
+               | grep -v '^web/src/ui/tokens\.css:' \
+               | grep -v '^web/src/styles/fonts/' \
+               | grep -vE 'font-family:[[:space:]]*(var\(--font-|inherit)'; then
+            echo "::error::Font family named outside ui/tokens.css — use var(--font-*), a ds-* type class or a font-* utility"; exit 1
+          fi
+          # Ratchet for the retired role axis (Phase O4). Comment lines are
+          # exempt — the history of *why* it was dropped is worth keeping. The
+          # rolemigration exemption went with the package.
+          if grep -RIn 'ProcessRoles\|process_roles\|OrgRole\|org_role' api/internal web/src               | grep -v ':[0-9]*:[[:space:]]*//'               | grep -v ':[0-9]*:[[:space:]]*\*'; then
+            echo "::error::process_roles / org_role were dropped in Phase O4 — use the org tree (auth.InScope / Can* helpers)"; exit 1
+          fi
+          # Native confirm() / prompt() / alert() are gone from the UI: they
+          # ignore the theme and the type scale, can't be translated past
+          # their message, take over a phone with an OS sheet, and block the
+          # renderer so they can't be screenshotted or automated. Use
+          # ConfirmService (ds-confirm-host). Comment lines are exempt, as are
+          # specs, which feed the markdown renderer hostile strings, and so is
+          # the primitive itself — its own method is called prompt().
+          if grep -RIn --include=*.ts --exclude=*.spec.ts -E '(^|[^.[:alnum:]_$])(confirm|prompt|alert)[[:space:]]*\(' web/src \
+               | grep -v '^web/src/ui/primitives/confirm\.' \
+               | grep -vE ':[0-9]+:[[:space:]]*(\*|//|<!--)'; then
+            echo "::error::native confirm/prompt/alert in web/src — use ConfirmService (ask / prompt)"; exit 1
+          fi
+          # A flex/grid layout written against a content-projecting host
+          # (<ds-card class="x"> + .x { display:flex; gap }) styles the
+          # wrapper, not the children, so the gap silently does nothing.
+          node web/scripts/check-host-layout.mjs web/src
+          # The stage-guidance spec ships twice (Go embed + web asset);
+          # they must stay byte-identical.
+          if ! cmp -s api/internal/tasks/stages/stages.json web/public/assets/stages.json; then
+            echo "::error::stages.json drifted — copy api/internal/tasks/stages/stages.json to web/public/assets/stages.json"; exit 1
+          fi
+          # Every stages.* i18n key referenced by the spec must exist in
+          # BOTH dictionaries (missing keys render as raw key strings).
+          node -e '
+            const fs = require("fs");
+            const spec = JSON.parse(fs.readFileSync("web/public/assets/stages.json", "utf8"));
+            const dicts = ["en", "uk"].map((l) => [l, JSON.parse(fs.readFileSync(`web/public/assets/i18n/${l}.json`, "utf8"))]);
+            const keys = new Set();
+            (function walk(v) {
+              if (typeof v === "string") { if (v.startsWith("stages.")) keys.add(v); return; }
+              if (v && typeof v === "object") Object.values(v).forEach(walk);
+            })(spec);
+            let bad = 0;
+            for (const key of keys) for (const [lang, dict] of dicts) {
+              let cur = dict;
+              for (const part of key.split(".")) { cur = cur?.[part]; }
+              if (typeof cur !== "string") { console.error(`missing ${key} in ${lang}.json`); bad++; }
+            }
+            if (bad) process.exit(1);
+            console.log(`stages i18n keys ok (${keys.size} keys x 2 langs)`);
+          '
+          # The Today screen picks its daily phrase by index, so the pool in
+          # both dictionaries must be 0..MoodCount-1 with no hole — a missing
+          # key renders as a raw key beside the date.
+          node -e '
+            const fs = require("fs");
+            const src = fs.readFileSync("web/src/app/features/today/today.component.ts", "utf8");
+            const n = Number(/export const MoodCount = (\d+)/.exec(src)?.[1]);
+            if (!n) { console.error("MoodCount not found in today.component.ts"); process.exit(1); }
+            let bad = 0;
+            for (const lang of ["en", "uk"]) {
+              const mood = JSON.parse(fs.readFileSync(`web/public/assets/i18n/${lang}.json`, "utf8")).today?.mood ?? {};
+              for (let i = 0; i < n; i++) {
+                if (typeof mood[i] !== "string" || !mood[i].trim()) { console.error(`missing today.mood.${i} in ${lang}.json`); bad++; }
+              }
+              const extra = Object.keys(mood).filter((k) => !(Number(k) >= 0 && Number(k) < n));
+              if (extra.length) { console.error(`today.mood keys outside 0..${n - 1} in ${lang}.json: ${extra.join(", ")}`); bad++; }
+            }
+            if (bad) process.exit(1);
+            console.log(`today.mood ok (${n} phrases x 2 langs)`);
+          '
+          # The task-stages wiki page is generated from the spec; editing
+          # the spec or its strings without regenerating can't merge.
+          node web/scripts/gen-wiki-stages.mjs
+          if ! git diff --exit-code -- web/public/assets/wiki/uk/task-stages.json web/public/assets/wiki/en/task-stages.json; then
+            echo "::error::task-stages wiki is stale — run: cd web && npm run gen:wiki-stages"; exit 1
+          fi
+          echo "guards green"
+      # Pin the Chromium karma drives so the suite is reproducible on the
+      # runner (puppeteer doesn't fetch a browser on npm ci).
+      - run: npx puppeteer browsers install chrome
+      - run: npm run test:ci
+      - run: npx ng build --configuration production

@@ -1,0 +1,65 @@
+# === OS / IDE ===
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# === Env ===
+.env
+.env.*
+!.env.example
+
+# === Go ===
+/api/bin/
+/api/tmp/
+*.test
+*.out
+coverage.out
+coverage.html
+vendor/
+
+# === Node / Angular ===
+/web/node_modules/
+/web/dist/
+/web/.angular/
+/web/coverage/
+/web/tmp/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-store/
+.pnp.*
+
+# === Docker / deploy ===
+/deploy/data/
+/deploy/volumes/
+*.pid
+
+# === Mongo dumps ===
+/dump/
+*.bson
+*.metadata.json
+
+# === Misc ===
+*.log
+/.cache/
+
+# === Knowledge graph ===
+# Service-account keyfile rendered by CI for the Drive pull.
+/api/graph-sa.json
+/api/brain.md
+# Local Claude Code dev-server config
+/.claude/launch.json
+
+# OIDC signing keys are generated on the server, never committed.
+*.pem
+
+# === Local only ===
+# Internal briefs, finished plans, reviews and reference material.
+/local/
+# Tests over the real knowledge-graph build (tag graphlive): they assert
+# internal numbers and need local/docs/wiki/graph.json.
+/api/internal/graph/plan_live_test.go
+/api/internal/wikigraph/live_test.go

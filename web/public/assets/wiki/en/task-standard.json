@@ -1,0 +1,76 @@
+{
+  "slug": "task-standard",
+  "order": 2,
+  "icon": "assignment",
+  "eyebrow": "Management system",
+  "title": "Task setting & unpacking standard",
+  "subtitle": "4 CEO fields + 4 manager fields",
+  "summary": "Unpacking is the core management value of COO and department heads.",
+  "audience": "Internal document for CEO, COO and department heads",
+  "sections": [
+    { "type": "h1", "text": "1. Why this document" },
+    { "type": "p", "text": "The company generates dozens of tasks every week across production, sales, marketing, warehousing, HR, finance, EU export. If every task needs follow-up questions and rework, that’s a systemic loss of time across the chain CEO → COO → executor." },
+    { "type": "p", "text": "This document fixes a single standard: what every task must contain at every level so the executor opens it and can deliver without a single follow-up question." },
+
+    { "type": "h1", "text": "2. What unpacking means" },
+    { "type": "p", "text": "Unpacking turns a short strategic CEO task into a complete, executable instruction. This is the core management value of COO and department heads." },
+    { "type": "callout", "tone": "info", "text": "Analogy. CEO says: “We need to launch a new line for the EU market.” COO does not just forward this to CPO. COO defines: which SKUs, which certification timelines, who handles EU paperwork, what budget, who is responsible for the Polish entity. That is unpacking." },
+
+    { "type": "h1", "text": "3. Two levels of task setting" },
+    { "type": "h2", "text": "3.1. CEO → COO / department head — minimum 4 fields" },
+    { "type": "p", "text": "CEO sets a strategic task. 3–5 sentences max. CEO does not write “who”, “how” and “with what” — that is the COO’s job." },
+    { "type": "list", "items": [
+      "WHAT — a specific task / outcome.",
+      "WHY — the business reason, the context.",
+      "CRITERIA — how we measure that it’s done.",
+      "DEADLINE — an exact date."
+    ]},
+    { "type": "h2", "text": "3.2. COO → executor — 4 CEO fields + 4 unpacking fields" },
+    { "type": "p", "text": "COO takes the CEO task and adds everything an executor needs to start without questions." },
+    { "type": "list", "items": [
+      "WHO — a specific person (not “a department”, not “a team”).",
+      "HOW — a step plan or a script; reference an existing BP if one exists.",
+      "RESOURCES — files, access, sheets, contacts.",
+      "WHERE — where to report results + checkpoints."
+    ]},
+    { "type": "note", "icon": "edit_note", "title": "In OpsCore", "body": "When you create a task, OpsCore takes the four CEO fields. Unpacking adds the manager's four — how to do it, resources, where to report, and checkpoints. The card can't move out of backlog until it's unpacked.", "link": { "route": "/kanban", "label": "Create a task" }},
+
+    { "type": "h1", "text": "4. Key difference between levels" },
+    { "type": "list", "items": [
+      "CEO answers WHAT and WHY — strategy.",
+      "COO / head answers WHO, HOW, WITH WHAT, WHERE — operational delivery.",
+      "Executor answers WHEN and HOW MUCH — concrete numbers and pace."
+    ]},
+
+    { "type": "h1", "text": "5. Case. CustDev with B2B clients for the EU line" },
+    { "type": "h2", "text": "5.1. CEO card (right)" },
+    { "type": "example", "text": "WHAT: Run a CustDev with the top 30 B2B clients. WHY: understand which assortment Polish distributors actually want. CRITERIA: a sheet with answers from 30 clients + top-5 wishes. DEADLINE: 15.05. — 4 fields, 2 minutes of CEO time." },
+    { "type": "h2", "text": "5.2. COO card for the B2B manager" },
+    { "type": "example", "text": "Run a phone survey of 30 active B2B clients using the script (attached). Skip clients with open complaints. Owner: B2B manager (name). Resources: Google Sheet + script. Minimum 10 calls/day. Report each evening to the B2B chat. Deadline: 15.05, 18:00." },
+    { "type": "p", "text": "COO spent 10–15 minutes. The manager opens the card and starts working without a single question. That is the value of unpacking." },
+
+    { "type": "h1", "text": "6. Red flags" },
+    { "type": "h2", "text": "6.1. COO / head as a dispatcher" },
+    { "type": "callout", "tone": "danger", "text": "If a manager simply forwards the CEO task without unpacking — they are working as a dispatcher and not earning their pay." },
+    { "type": "h2", "text": "6.2. CEO doing COO’s job" },
+    { "type": "callout", "tone": "danger", "text": "If the CEO has to fix every unpacked card — there is no COO-grade person in the company." },
+
+    { "type": "h1", "text": "7. Pre-handoff checklist" },
+    { "type": "list", "items": [
+      "Read the CEO task. Make sure WHAT, WHY, CRITERIA, DEADLINE are clear.",
+      "If any of the 4 fields is missing — ask the CEO (this is normal and correct).",
+      "Decide WHO will execute.",
+      "Write HOW: a step plan or a script; link to a BP if one exists.",
+      "Gather RESOURCES: files, access, sheets, contacts.",
+      "Set WHERE to report results.",
+      "Add CHECKPOINTS: intermediate control points.",
+      "Re-read the card through the executor’s eyes: can they start without a single question?"
+    ]},
+    { "type": "note", "icon": "flag", "title": "In OpsCore", "body": "If a task runs longer than a week and has an assignee, OpsCore asks for at least one checkpoint when you unpack it — so long tasks always have an intermediate control point.", "link": { "route": "/kanban", "label": "Unpack on Kanban" }},
+    { "type": "note", "icon": "hub", "title": "Responsibility map", "body": "Picking the process macro on a task ties it to a specific manager's zone through the responsibility map — so it never gets “sent to a department”, it always has a clear owner.", "link": { "route": "/responsibility", "label": "Responsibility map" }},
+
+    { "type": "h1", "text": "8. Bottom line" },
+    { "type": "p", "text": "Each level adds value. If a level just passes the task along unchanged — that level is a dispatcher." },
+    { "type": "p", "text": "Unpacking is not bureaucracy. It’s a 10–15 minute investment from the manager that saves hours of executor time and prevents mistakes across the company." }
+  ]
+}

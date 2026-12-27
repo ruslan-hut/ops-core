@@ -1,0 +1,77 @@
+{
+  "slug": "people-management",
+  "order": 1,
+  "icon": "groups",
+  "eyebrow": "Management system",
+  "title": "People management algorithm",
+  "subtitle": "Task → Control → Consequence → Education",
+  "summary": "A meeting is a checkpoint. Management is what happens BETWEEN meetings.",
+  "audience": "Mandatory for CEO, COO, CPO, CMO, CSO, CFO, HRG and every department head",
+  "sections": [
+    { "type": "h1", "text": "Core principle" },
+    { "type": "p", "text": "A meeting is not management. A meeting is a checkpoint. Management is what happens BETWEEN meetings." },
+    { "type": "p", "text": "If nothing happens between meetings, a meeting is just a conversation that everyone forgets within an hour. This document describes 4 steps that fill the gap between meetings with concrete actions." },
+    { "type": "p", "text": "The algorithm works the same at every level: CEO → COO → department head → employee." },
+
+    { "type": "h1", "text": "Step 1. Task with a number and a date" },
+    { "type": "p", "text": "Every task must contain 4 elements: NUMBER (a concrete metric), DATE (deadline), RESPONSIBLE (who owns it), METHOD (how to achieve it)." },
+    { "type": "h2", "text": "Wrong (a wish)" },
+    { "type": "callout", "tone": "danger", "text": "“Bump up sales”, “Take a look at production”, “Sort out the website.” No number, no date, no method — the person says “got it” and does nothing." },
+    { "type": "h2", "text": "Right (a task)" },
+    { "type": "list", "items": [
+      "CPO: Marina — share of new launches up to 20% by 15.05. Controlled by COO.",
+      "Sales: Andrii — B2B base up to 80 clients by 30.04. Controlled by CSO.",
+      "Production: Oleksii — defect rate ≤1% for May. Controlled by CPO."
+    ]},
+    { "type": "p", "text": "Format after the meeting: 3–5 lines posted to the working chat within 1 hour. Not 3 hours of talk — 3 lines with results." },
+    { "type": "note", "icon": "view_kanban", "title": "In OpsCore", "body": "To create a task, OpsCore requires a title, a deadline and at least one assignee. The why and success criteria can wait, but they must be filled in before the task is unpacked.", "link": { "route": "/kanban", "label": "Open Kanban" }},
+
+    { "type": "h1", "text": "Step 2. Check in after a week" },
+    { "type": "p", "text": "A week after assigning a task — check progress. Don’t wait for the next meeting. Don’t hope they’ll do it themselves. Check." },
+    { "type": "h2", "text": "Key rules" },
+    { "type": "list", "items": [
+      "5–10 minutes: open the dashboard → look at the number → write a message.",
+      "The person knows: someone is watching. Every week. Not every two.",
+      "Progress — praise. No progress — find the cause, don’t accuse.",
+      "Tone: help, not attack. “What’s blocking you? How can I help?” — not “why so little?”"
+    ]},
+    { "type": "note", "icon": "notifications_active", "title": "In OpsCore", "body": "OpsCore nudges you in Telegram every Wednesday at 10:00 to log check-ins, and alerts you when a task has gone seven days without one.", "link": { "route": "/my-tasks", "label": "My tasks" }},
+
+    { "type": "h1", "text": "Step 3. Consequences — 3-level escalation" },
+    { "type": "p", "text": "If a task is not done — there must be consequences. Not fines, not shouting. Escalation is a gradual increase in seriousness of the conversation." },
+    { "type": "list", "items": [
+      "L1 — first miss: a conversation with the direct manager. Find the cause + new deadline.",
+      "L2 — second miss: conversation with manager+1 and the zone managers.",
+      "L3 — third+: COO/CEO. Reassignment, transfer, dismissal as a last resort."
+    ]},
+    { "type": "note", "icon": "trending_up", "title": "In OpsCore", "body": "OpsCore checks every few minutes for tasks past deadline and raises the matching escalation level automatically. Automatic L2 and L3 alerts go in Telegram to the assignees, the owner and the reviewer; a manual L3 also reaches the heads of the unit.", "link": { "route": "/analytics", "label": "Analytics" }},
+
+    { "type": "h1", "text": "Step 4. Education, not just demand" },
+    { "type": "p", "text": "If someone fails a task — before punishing, check whether they actually know how to do it. Often the problem isn’t motivation, it’s that nobody taught the right method." },
+    { "type": "h2", "text": "Method 1. Shadowing — a day side by side" },
+    { "type": "p", "text": "Sit next to them for a day. Watch how they work. Correct mistakes in the moment. Cheaper than a month of training." },
+    { "type": "h2", "text": "Method 2. Bake the right behaviour into the tools" },
+    { "type": "p", "text": "If a manager forgets to log calls in CRM — make the field required. If a head doesn’t unpack a task — the interface refuses to forward it without unpacking. Behaviour follows the tool." },
+    { "type": "h2", "text": "Method 3. Praise those who do it right" },
+    { "type": "p", "text": "Every meeting starts with 3 minutes of positive. Concrete, with numbers, public. People who do well need to hear it." },
+
+    { "type": "h1", "text": "Weekly management rhythm" },
+    { "type": "list", "items": [
+      "Daily 08:30 — morning digest: overdue, due today, in review, blocked; a department head also gets the department counters.",
+      "Wednesday 10:00 — check-in nudge for in-progress tasks.",
+      "Daily 09:30 — alerts: 7d no check-in, post-deadline.",
+      "Weekly — 1:1 with every direct report."
+    ]},
+    { "type": "note", "icon": "dashboard", "title": "In OpsCore", "body": "OpsCore runs the whole weekly rhythm for you in Telegram. The morning digest is skipped when there's nothing to report.", "link": { "route": "/dashboard", "label": "Overview" }},
+
+    { "type": "h1", "text": "Anti-patterns" },
+    { "type": "list", "items": [
+      "A task without a number and a date — equivalent to no task.",
+      "“I said it at the meeting” — not in the tracker = it didn’t happen.",
+      "Control once a month — too late. Weekly is the minimum.",
+      "Repeating the same task without consequences — teaches the team that deadlines are optional.",
+      "Punishing without teaching — preserves discipline, not results."
+    ]},
+    { "type": "p", "text": "Task with a number → check after a week → consequence on miss → education for those who don’t know how. That is management. Everything else is conversation." }
+  ]
+}

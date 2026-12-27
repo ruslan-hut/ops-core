@@ -1,0 +1,22 @@
+[Unit]
+Description=OpsCore MongoDB nightly backup
+After=mongod.service
+Requires=mongod.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/local/bin/opscore-backup.sh
+
+# Logging goes to the journal; view with:
+#   journalctl -u opscore-backup.service -n 50
+StandardOutput=journal
+StandardError=journal
+
+# Hardening — only /var/backups/opscore is writable
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/backups/opscore
+ProtectHome=true
+PrivateTmp=true

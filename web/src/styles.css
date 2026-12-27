@@ -1,0 +1,80 @@
+/* OpsCore global styles
+ * @import rules must precede @tailwind / other rules per CSS spec.
+ * Tokens and typography are imported first so the cascade resolves var(--…)
+ * before any Tailwind base reset depends on them. */
+@import './ui/tokens.css';
+@import './ui/typography.css';
+@import './ui/tooltip.css';
+@import './ui/table.css';
+@import './ui/markdown.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* --- Kanban drag affordance (the only legacy global rule still needed) ---- */
+.kanban-col.drag-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: var(--accent-soft);
+}
+
+/* Native form-control polish — primitive `<ds-input>` covers most of this,
+ * but raw <input>/<select>/<textarea> may still appear during migration. */
+input, select, textarea {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+  caret-color: var(--accent);
+}
+
+/* Scrollbar tuning — subtle, theme-aware */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--surface-canvas);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+/* App boot — match canvas before Angular hydrates so there's no flash */
+html, body {
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  height: 100%;
+}
+body { margin: 0; }
+
+/* The shell is its own scroller (.shell__main), with the mobile top bar and
+ * bottom nav fixed to the viewport — so the document itself must have no
+ * scroll range at all. Leave it any, and an installed PWA on iOS scrolls the
+ * *document* to bring a focused field into view: the whole screen rides up,
+ * the fixed bars go off-screen with it, and nothing scrolls them back,
+ * because there is no scrollbar on a document that is only a few pixels too
+ * tall. Scoped to the shell with :has — the login and password screens sit
+ * outside it, grow past the viewport on a phone, and need the document to
+ * scroll. */
+html:has(.shell), body:has(.shell) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* iOS zooms the page in when a field it focuses carries text under 16px, and
+ * it never zooms back out: the page is left scaled and panned, which is how
+ * the task panel's header — status, edit, close — ends up off-screen with no
+ * way back. Our fields are 13–14px, so every one of them triggers it. Lift
+ * them to 16px where a touch pointer is the input device; the pointer-fine
+ * layouts keep the smaller type. !important because the rule has to beat
+ * component-scoped styles from one place — a field added tomorrow is covered
+ * too. */
+@media (pointer: coarse) {
+  input, textarea, select, [contenteditable="true"] {
+    font-size: max(1rem, 16px) !important;
+  }
+}
+
+/* A custom element is inline until told otherwise, and an inline box around a
+ * 100dvh block leaves a line box under it — which is where those few pixels
+ * of document scroll came from in the first place. */
+op-root, op-shell { display: block; }

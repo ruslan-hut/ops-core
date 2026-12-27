@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>OpsCore</title>
+  <base href="/">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="description" content="OpsCore — operations system. Tasks, business processes, recurring routines.">
+
+  <!-- PWA + theme -->
+  <meta name="theme-color" content="#FAFAF7">
+  <meta name="color-scheme" content="light dark">
+  <link rel="manifest" href="manifest.webmanifest">
+
+  <!-- PWA install -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="OpsCore">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+
+  <!-- Self-hosted fonts (Fira Sans + Material Symbols Outlined) ship through
+       angular.json `styles[]` — sources live in `src/styles/fonts/`. The
+       bundler emits hashed copies into `media/` and inlines the @font-face
+       rules into the global stylesheet, so no runtime preload is needed
+       (and the previous fixed-path preloads would 404 against the hashed
+       output). -->
+</head>
+<body>
+  <op-root></op-root>
+</body>
+</html>

@@ -1,0 +1,16 @@
+[Unit]
+Description=Run OpsCore MongoDB backup daily at 02:15 server time
+
+[Timer]
+# 02:15 server time (UTC on brand): done before the NAS pulls
+# /var/backups at ~03:00–03:25 UTC, between the other dumps there
+# (02:00 OpenCart, 02:30 .ua, 02:40 memoria, 02:45 b2bportal).
+OnCalendar=*-*-* 02:15:00
+# If the server was off at scheduled time, run on next boot.
+Persistent=true
+# A small random delay spreads load across the box.
+RandomizedDelaySec=5m
+Unit=opscore-backup.service
+
+[Install]
+WantedBy=timers.target

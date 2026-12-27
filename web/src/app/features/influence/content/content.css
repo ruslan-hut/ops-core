@@ -1,0 +1,43 @@
+:host {display:block;min-width:0}
+fieldset {border:0;padding:0;margin:0;min-width:0}
+section,.subtabs {margin-bottom:14px}
+.inf-kpis {margin-bottom:12px}
+button.inf-kpi {text-align:left;cursor:pointer}
+.inf-kpi.selected {background:#171717;color:white}
+.inf-kpi.selected .k {color:white}
+.inf-tbl th,.inf-tbl td {padding:6px; font-size:12px}
+input:not([type=checkbox]),select,.type-btn {font:inherit;border:1px solid rgba(0,0,0,.16);border-radius:8px;padding:4px 6px;background:#fff;max-width:100%}
+input[type=date] {width:119px}
+.sum {width:68px;text-align:right}
+.name {min-width:170px}
+.type-btn {cursor:pointer;min-width:92px;text-align:left}
+.icon {border:0;background:transparent;cursor:pointer;padding:2px 4px}
+select {font-weight:700}
+.ordered {color:#1f5fa8}
+.ready,.received {color:#1b6e34}
+.late {color:#a71f1f}
+.popup {position:fixed;inset:auto;margin:0;padding:10px;width:272px;max-height:42vh;overflow:auto;background:white;color:black;border:1px solid #ccc;border-radius:12px;box-shadow:0 6px 24px #0002}
+.popup label,.choice {display:block;padding:5px;width:100%;text-align:left}
+.choice:hover {background:#eee}
+.popup input[type=checkbox],details input[type=checkbox] {margin-right:6px}
+.months {position:relative}
+.months summary {cursor:pointer}
+.months .menu {position:absolute;z-index:3;right:0;width:280px;padding:12px;background:white;border-radius:12px;box-shadow:0 6px 24px #0002}
+.month-grid {display:grid;grid-template-columns:repeat(3,1fr);margin:8px 0}
+.picker {display:inline-flex;cursor:pointer}
+.picker input {width:1px;opacity:0}
+.inf-kpis .inf-kpi {flex-direction:row;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-radius:14px}
+.inf-kpis .v {font-size:20px;flex:none}
+.inf-tbl thead th,.inf-tbl tbody td:first-child {background:#f6f6f6}
+.inf-tbl th + th,.inf-tbl td + td {border-left:1px solid var(--border-subtle)}
+.inf-tbl td {height:46px;font-size:13px}
+.inf-tbl td:nth-child(2) {min-width:230px}
+.inf-tbl tbody tr:last-child td {background:#faf7f5}
+fieldset input:not([type=checkbox]),select {height:32px}
+input[type=date] {width:132px}
+.sum {width:90px}
+.type-btn {width:100%;min-width:150px;min-height:32px;max-width:200px;border-radius:4px}
+.type-btn:not(:disabled)::after {content:' ▾';color:var(--text-secondary)}
+.share {background:none;border:1px solid rgba(0,0,0,.15);border-radius:8px;padding:3px 8px;cursor:pointer}
+.share.on {background:#e1f0e5;border-color:rgba(27,110,52,.35)}
+.inf-filters {margin-bottom:10px}

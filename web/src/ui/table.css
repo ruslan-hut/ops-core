@@ -1,0 +1,78 @@
+/* Dense data table — the administration console's working surface, where a
+ * reader scans many rows and compares columns rather than reads cards.
+ *
+ *   <div class="ds-table-wrap">
+ *     <table class="ds-table"> <thead>…</thead> <tbody>…</tbody> </table>
+ *   </div>
+ *
+ * The wrapper is the raised region (surface + card shadow, no border — E1/E5)
+ * and the scroll container: the header sticks to its top, and a table wider
+ * than the screen scrolls inside it instead of the page. Inside, rows are
+ * separated by a hairline: there is no room for space between them (E4).
+ * Global on purpose, like typography: a table is markup, not a component.
+ */
+.ds-table-wrap {
+  overflow: auto;
+  max-width: 100%;
+  background: var(--surface-raised);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.ds-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--font-compact-narrow);
+  font-size: 0.8125rem;
+  color: var(--text-primary);
+}
+
+.ds-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  text-align: left;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 0.5rem 0.625rem;
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ds-table tbody td {
+  padding: 0.4375rem 0.625rem;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+.ds-table tbody tr:last-child td { border-bottom: none; }
+.ds-table tbody tr:hover td,
+.ds-table tbody tr:hover th[scope="row"] { background: var(--surface-sunken); }
+
+/* A key-value table (settings, a status readout): the key is a row header. */
+.ds-table tbody th[scope="row"] {
+  width: 16rem;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 0.4375rem 0.625rem;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+.ds-table tbody tr:last-child th[scope="row"] { border-bottom: none; }
+
+/* Numbers, counts, dates: right-aligned with tabular digits. */
+.ds-table .ds-table__num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A centred narrow column of marks (a matrix cell). */
+.ds-table .ds-table__mark { text-align: center; width: 1%; white-space: nowrap; }
+/* Secondary text inside a cell: an email under a name, a when under a who. */
+.ds-table .ds-table__sub { display: block; color: var(--text-muted); font-size: 0.75rem; }
+/* The first column stays in view while a wide table scrolls sideways. */
+.ds-table .ds-table__sticky { position: sticky; left: 0; background: var(--surface-raised); }
+.ds-table thead .ds-table__sticky { z-index: 2; background: var(--surface-sunken); }
+.ds-table tbody tr:hover .ds-table__sticky { background: var(--surface-sunken); }
+

@@ -1,0 +1,522 @@
+/* =============================================================================
+ * OpsCore design tokens
+ * Refined editorial — warm neutrals, single accent, theme-aware status palette.
+ * Light theme on :root; dark theme on [data-theme="dark"].
+ * Components must reference these via var(--...) only — never hardcode hex.
+ * =========================================================================== */
+
+:root {
+  /* --- Typography: the only place a font family is named (docs/DESIGN_POLICY.md §1).
+     Theme-independent, so it lives on :root alone. --- */
+  --font-sans:           'Montserrat', system-ui, sans-serif;
+  --font-display:        'Montserrat', system-ui, sans-serif;
+  --font-compact:        'Fira Sans', system-ui, sans-serif;
+  --font-compact-narrow: 'Fira Sans Condensed', 'Fira Sans', system-ui, sans-serif;
+  --font-mono:           'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* --- Surfaces (page → raised → sunken → overlay) --- */
+  --surface-canvas:   #FAFAF7;
+  --surface-raised:   #FFFFFF;
+  --surface-sunken:   #F3F2EE;
+  --surface-overlay:  #FFFFFF;
+  /* A well that holds a column of raised cards (board lane, grouped list).
+     Deeper than --surface-sunken: it has to read as a container without a
+     border, so the step to both the canvas and the card does that work. */
+  --surface-lane:     #EFEDE6;
+  /* Hover lift for a borderless raised card. In light the shadow carries it
+     and the surface stays put; in dark a shadow on a near-black lane is
+     invisible, so the lift is a step in the surface itself. */
+  --surface-raised-hover: #FFFFFF;
+  /* App chrome: sidebar, mobile top bar, bottom nav. It is told apart from
+     the page by value, not by a rule, and the direction is a per-theme
+     decision — in light the chrome recedes below the page, in dark it lifts
+     above it, because that is where the step is visible in each. */
+  --surface-chrome:       #F1F0EB;
+  --surface-chrome-hover: #FAFAF7;
+
+  /* --- Borders --- */
+  --border-subtle:    #E8E6E0;
+  --border-default:   #DCD9D2;
+  --border-strong:    #CFCCC4;
+
+  /* --- Text --- */
+  --text-primary:     #1A1814;
+  --text-secondary:   #5C5852;
+  --text-muted:       #8A857C;
+  --text-inverse:     #FAFAF7;
+
+  /* --- Accent (single warm signal colour) --- */
+  --accent:           #B8541F;
+  --accent-hover:     #A04818;
+  --accent-soft:      rgba(184, 84, 31, 0.10);
+  --accent-fg:        #FFFFFF;
+  --focus-ring:       rgba(184, 84, 31, 0.55);
+
+  /* --- Search highlight: the words a search found, marked inside a passage
+     of text. A wash, not the accent — the accent already means "active". --- */
+  --bg-highlight:     rgba(251, 191, 36, 0.38);
+  --text-highlight:   #1A1814;
+
+  /* --- Workspace domains (logical blocks) ---
+     One hue per nav section, so the menu, page eyebrows, and scope
+     switchers all signal "which part of OpsCore is this". Overview is
+     neutral (it aggregates across all domains); Work reuses the brand
+     accent (it's the heartbeat). --domain-*-soft is the active-state
+     wash. Theme-aware: process/manage/admin carry explicit dark values below. */
+  --domain-overview:  var(--text-primary);  --domain-overview-soft: var(--surface-sunken);
+  --domain-work:      var(--accent);        --domain-work-soft:     var(--accent-soft);
+  --domain-process:   #2C7A6B;              --domain-process-soft:  rgba(44, 122, 107, 0.10);
+  --domain-budget:    #8A6416;              --domain-budget-soft:   rgba(138, 100, 22, 0.10);
+  --domain-marketing: #B0455F;              --domain-marketing-soft: rgba(176, 69, 95, 0.10);
+  --domain-manage:    #3D5A9E;              --domain-manage-soft:   rgba(61, 90, 158, 0.10);
+  --domain-admin:     #6E4E9E;              --domain-admin-soft:    rgba(110, 78, 158, 0.10);
+
+  /* --- Overlay scrim (modal/panel backdrop) --- */
+  --overlay-scrim:    rgba(26, 24, 20, 0.45);
+  /* Lighter wash for a layer inside an already-scrimmed dialog
+     (ds-modal's discard guard) — the dialog behind stays readable. */
+  --overlay-scrim-soft: rgba(26, 24, 20, 0.28);
+
+  /* --- Status palette (chips, badges, signal layer) --- */
+  --status-backlog-bg:     #EEEDE8;  --status-backlog-fg:     #5C5852;  --status-backlog-border:     #DCDAD2;
+  --status-ready-bg:       #DCE7F5;  --status-ready-fg:       #1F4E8C;  --status-ready-border:       #C0D2EA;
+  --status-in-progress-bg: #DDDFEF;  --status-in-progress-fg: #3A3F8C;  --status-in-progress-border: #C2C5DD;
+  --status-blocked-bg:     #F4D9D9;  --status-blocked-fg:     #9C2A2A;  --status-blocked-border:     #E5BCBC;
+  --status-review-bg:      #F5E7C9;  --status-review-fg:      #8A5A12;  --status-review-border:      #E5D2A6;
+  --status-done-bg:        #D2E8DA;  --status-done-fg:        #1F6B43;  --status-done-border:        #B6D5C0;
+  --status-archived-bg:    #EEEDE8;  --status-archived-fg:    #8A857C;  --status-archived-border:    #DCDAD2;
+  /* COO workflow statuses (2026-05) — aliased to the legacy palette. */
+  --status-draft-bg:           var(--status-backlog-bg); --status-draft-fg:           var(--status-backlog-fg); --status-draft-border:           var(--status-backlog-border);
+  --status-awaiting-acceptance-bg: var(--status-review-bg); --status-awaiting-acceptance-fg: var(--status-review-fg); --status-awaiting-acceptance-border: var(--status-review-border);
+  --status-awaiting-start-bg:  var(--status-ready-bg);   --status-awaiting-start-fg:  var(--status-ready-fg);   --status-awaiting-start-border:  var(--status-ready-border);
+  --status-awaiting-review-bg: var(--status-review-bg);  --status-awaiting-review-fg: var(--status-review-fg);  --status-awaiting-review-border: var(--status-review-border);
+  /* A running stopwatch that has gone on long: past 2 hours a warning, past 8
+     an alarm — and a time entry the server cut or stopped (timer pill, time
+     logs). Aliases, so both themes follow the status palette. */
+  --timer-warn-bg:  var(--status-review-bg);  --timer-warn-fg:  var(--status-review-fg);  --timer-warn-border:  var(--status-review-border);
+  --timer-alarm-bg: var(--status-blocked-bg); --timer-alarm-fg: var(--status-blocked-fg); --timer-alarm-border: var(--status-blocked-border);
+  --status-closed-bg:          var(--status-done-bg);    --status-closed-fg:          var(--status-done-fg);    --status-closed-border:          var(--status-done-border);
+
+  /* --- Log levels (admin Logs screen) --- aliases of the status palette:
+     debug = archived, info = ready, warn = review, error = blocked. */
+  --log-debug-bg: var(--status-archived-bg);  --log-debug-fg: var(--status-archived-fg);  --log-debug-border: var(--status-archived-border);
+  --log-info-bg: var(--status-ready-bg);  --log-info-fg: var(--status-ready-fg);  --log-info-border: var(--status-ready-border);
+  --log-warn-bg: var(--status-review-bg);  --log-warn-fg: var(--status-review-fg);  --log-warn-border: var(--status-review-border);
+  --log-error-bg: var(--status-blocked-bg);  --log-error-fg: var(--status-blocked-fg);  --log-error-border: var(--status-blocked-border);
+
+  /* --- Review findings (review screen) --- aliases of the priority palette:
+     bug = critical, risk = high, quality = medium. */
+  --review-bug-bg: var(--priority-critical-bg);  --review-bug-fg: var(--priority-critical-fg);
+  --review-risk-bg: var(--priority-high-bg);  --review-risk-fg: var(--priority-high-fg);
+  --review-quality-bg: var(--priority-medium-bg);  --review-quality-fg: var(--priority-medium-fg);
+
+  /* --- Achievement medals (me/ profile) --- gold reuses the accent. */
+  --medal-bronze-bg: #C97B3A;  --medal-bronze-fg: #FFFFFF;
+  --medal-silver-bg: #8A99A8;  --medal-silver-fg: #FFFFFF;
+
+  --priority-low-bg:       #EEEDE8;  --priority-low-fg:       #5C5852;
+  --priority-medium-bg:    #DCE7F5;  --priority-medium-fg:    #1F4E8C;
+  --priority-high-bg:      #F5DEC4;  --priority-high-fg:      #8C3A12;
+  --priority-critical-bg:  #F4D9D9;  --priority-critical-fg:  #9C2A2A;
+  /* Bare priority marks (<ds-prio-dot>). Shape carries the level, colour
+     only reinforces it: low is a ring, medium draws nothing (it is the
+     norm), high a filled dot, critical a larger dot with a halo. Each mark
+     clears 3:1 on --surface-raised. */
+  --priority-low-dot:      #8A857C;
+  --priority-high-dot:     #C8650A;
+  --priority-critical-dot: #D93636;
+
+  /* Restricted access (the lock on a closed task) — its own meaning, not
+     the "blocked" status that shares the board. */
+  --access-restricted-bg:     #F3DCE6;  --access-restricted-fg:     #8A2453;  --access-restricted-border: #E2B8CB;
+
+  /* --- Avatar palette (decorative, 12-swatch) ---
+     Used by the org-chart, kudos list, and any other surface that
+     renders a coloured initials disc. Identical in light and dark
+     themes because the swatches are intentionally dark backgrounds
+     with --avatar-text on top — they need to read the same on either
+     mode. Picked for readable contrast against white text and
+     reasonable distribution across the colour wheel. */
+  --avatar-text: #FFFFFF;
+  --avatar-1:    #9C2A2A;
+  --avatar-2:    #1F4E8C;
+  --avatar-3:    #1F6B43;
+  --avatar-4:    #8A5A12;
+  --avatar-5:    #3A3F8C;
+  --avatar-6:    #7C2D6E;
+  --avatar-7:    #356B70;
+  --avatar-8:    #7A4B1F;
+  --avatar-9:    #5C5852;
+  --avatar-10:   #414957;
+  --avatar-11:   #6B3A3A;
+  --avatar-12:   #3F6B5C;
+
+  /* --- Label palette (project / task colour mark) ---
+     A bounded set of hues a project — and a task that belongs to none — can
+     be marked with, so a board or a list can be read by eye. Arbitrary
+     colours are deliberately not offered. Light, saturated hues spread
+     round the wheel: eight dark, muted tones of one lightness read as one
+     grey-brown on a 3px stripe. Too light for text — a mark is a stripe, a
+     dot or a swatch, never a text colour. -soft is the wash behind a chip. The brand accent is not among them — a card wearing it would
+     read as selected. Keep the names in step with web/src/ui/colors.ts and
+     tasks.Colors on the server. */
+  --label-slate:  #94A3B8;  --label-slate-soft:  rgba(148, 163, 184, 0.18);
+  --label-blue:   #60A5FA;  --label-blue-soft:   rgba(96, 165, 250, 0.18);
+  --label-teal:   #2DD4BF;  --label-teal-soft:   rgba(45, 212, 191, 0.18);
+  --label-green:  #4ADE80;  --label-green-soft:  rgba(74, 222, 128, 0.18);
+  --label-amber:  #FBBF24;  --label-amber-soft:  rgba(251, 191, 36, 0.18);
+  --label-red:    #F87171;  --label-red-soft:    rgba(248, 113, 113, 0.18);
+  --label-violet: #A78BFA;  --label-violet-soft: rgba(167, 139, 250, 0.18);
+  --label-pink:   #F472B6;  --label-pink-soft:   rgba(244, 114, 182, 0.18);
+  /* Text set on a solid mark (the project band on a card): white on the
+     light canvas, where it reads as a coloured label. */
+  --label-on:     #FFFFFF;
+
+  /* --- Spacing (semantic aliases — Tailwind 4-px scale still available) --- */
+  --space-gutter:     1rem;     /* card padding, list-row inset */
+  --space-section:    1.5rem;   /* between top-level sections */
+  --space-page:       1rem;     /* page padding (mobile baseline) */
+
+  /* --- Density (comfortable default; html[data-density="compact"] tightens) ---
+     Dense work surfaces (task tables, kanban cards, today/inbox rows)
+     take their vertical rhythm from these instead of literal rems, so
+     the shell's density switch reaches every list at once. */
+  --density-row-y:    0.5625rem; /* table/list row vertical padding */
+  --density-card-y:   0.625rem;  /* kanban card vertical padding */
+
+  /* --- Radius --- */
+  --radius-sm:        4px;
+  --radius-md:        8px;
+  --radius-lg:        14px;
+  --radius-pill:      999px;
+
+  /* --- Elevation (shadows for light; outlines for dark) --- */
+  --shadow-1: 0 1px 2px rgba(26, 24, 20, 0.04), 0 1px 3px rgba(26, 24, 20, 0.06);
+  --shadow-2: 0 2px 4px rgba(26, 24, 20, 0.05), 0 4px 8px rgba(26, 24, 20, 0.08);
+  --shadow-3: 0 8px 16px rgba(26, 24, 20, 0.10), 0 4px 8px rgba(26, 24, 20, 0.06);
+  --shadow-4: 0 18px 36px rgba(26, 24, 20, 0.16), 0 8px 16px rgba(26, 24, 20, 0.10);
+
+  /* A card sitting on a tinted well (board lane, grouped list). The surface
+     step already separates it, so it takes lift and no edge — in dark that
+     means no shadow at all, because the dark scale above is a hairline ring,
+     which is exactly the line this token exists to avoid. High contrast puts
+     the ring back. */
+  --shadow-card:       0 1px 2px rgba(26, 24, 20, 0.05);
+  --shadow-card-hover: 0 4px 10px rgba(26, 24, 20, 0.10);
+  /* A flat block told apart by its fill alone (a tinted callout, a sunken
+     strip): no lift and no edge in either theme; the hairline returns only
+     at high contrast. */
+  --edge-contrast:     none;
+
+  /* --- Motion --- */
+  --motion-fast:  120ms;
+  --motion-base:  180ms;
+  --motion-slow:  320ms;
+  --motion-ease:  cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* --- Layers (z-index) ---
+     One scale for everything that floats, lowest to highest. A layer that
+     can be opened from another must sit above it: a drawer raises dialogs
+     (confirm/prompt live at the app root), a dialog raises select panels,
+     anything raises toasts and tooltips. Never write a bare number above
+     10 in a component — pick the layer. Local stacking inside a component
+     (sticky headers, 1–10) stays local. */
+  /* Knowledge graph: one hue per node kind, one per edge class. Edge
+     classes borrow the semantic tones (covering = done, concerns = review,
+     wrong = blocked) so the canvas reads like the rest of the app. */
+  --graph-node-process:    #1F4E8C;
+  --graph-node-subprocess: #3A3F8C;
+  --graph-node-task:       #5C5852;
+  --graph-node-position:   #8A5A12;
+  --graph-node-employee:   #B8541F;
+  --graph-node-document:   #1F6B43;
+  --graph-node-concept:    #7A3E8C;
+  --graph-node-direction:  #2B7A78;
+  --graph-node-defect:     #9C2A2A;
+  --graph-edge-structure:  #CFCCC4;
+  --graph-edge-describes:  var(--status-done-fg);
+  --graph-edge-tool:       #2B7A78;
+  --graph-edge-concerns:   var(--status-review-fg);
+  --graph-edge-wrong:      var(--status-blocked-fg);
+  --graph-edge-req:        var(--accent);
+  --graph-edge-concept:    #7A3E8C;
+  --graph-edge-direction:  #2B7A78;
+  /* The map's open clusters: a faint wash that stacks with nesting, so a
+     subprocess inside a process reads a step deeper than its parent. */
+  --graph-cluster-wash:    rgba(26, 24, 20, 0.035);
+
+  --z-dropdown:     50;   /* in-page menus, the mobile top/bottom bars */
+  --z-sheet:        60;   /* mobile "more" sheet (+1 for the sheet over its scrim) */
+  --z-fab:          90;
+  --z-timer:        95;
+  --z-drawer:      300;   /* task panel, BP form (+1 for the panel over its scrim) */
+  --z-palette:     400;   /* command palette, quick-create (+1 / +20) */
+  --z-modal:       500;   /* ds-modal, confirm host, fullscreen viewers */
+  --z-popover:     600;   /* ds-select panel — must clear a modal */
+  --z-toast:       700;
+  --z-tooltip:     800;
+
+  /* QR codes stay dark-on-light in both themes: plenty of phone
+     scanners still refuse an inverted code. */
+  --qr-bg: #FFFFFF;
+  --qr-fg: #1A1814;
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --graph-node-process:    #8DB4E2;
+  --graph-node-subprocess: #9DA1DD;
+  --graph-node-task:       #A4A099;
+  --graph-node-position:   #E5C58A;
+  --graph-node-employee:   #E8743A;
+  --graph-node-document:   #8FCDA7;
+  --graph-node-concept:    #C79BD6;
+  --graph-node-direction:  #7FC4C1;
+  --graph-node-defect:     #E89A9A;
+  --graph-edge-structure:  #3A3E44;
+  --graph-edge-tool:       #7FC4C1;
+  --graph-edge-concept:    #C79BD6;
+  --graph-edge-direction:  #7FC4C1;
+  --graph-cluster-wash:    rgba(255, 255, 255, 0.035);
+
+  --surface-canvas:   #0E0F11;
+  --surface-raised:   #16181B;
+  --surface-sunken:   #0A0B0D;
+  --surface-overlay:  #1B1E22;
+  --surface-lane:     #07080A;
+  --surface-raised-hover: #1C1F23;
+  --surface-chrome:       #16181B;
+  --surface-chrome-hover: #1F2227;
+
+  --border-subtle:    #26292E;
+  --border-default:   #313539;
+  --border-strong:    #3A3E44;
+
+  --text-primary:     #EDEAE3;
+  --text-secondary:   #A4A099;
+  --text-muted:       #6E6A63;
+  --text-inverse:     #0E0F11;
+
+  --accent:           #E8743A;
+  --accent-hover:     #F18A55;
+  --accent-soft:      rgba(232, 116, 58, 0.16);
+  --accent-fg:        #0E0F11;
+  --focus-ring:       rgba(232, 116, 58, 0.65);
+
+  --bg-highlight:     rgba(251, 191, 36, 0.28);
+  --text-highlight:   #EDEAE3;
+
+  /* Workspace domains — lifted hues for dark surfaces. */
+  --domain-overview:  var(--text-primary);  --domain-overview-soft: var(--surface-sunken);
+  --domain-work:      var(--accent);        --domain-work-soft:     var(--accent-soft);
+  --domain-process:   #4FB3A0;              --domain-process-soft:  rgba(79, 179, 160, 0.16);
+  --domain-budget:    #D9AE5B;              --domain-budget-soft:   rgba(217, 174, 91, 0.16);
+  --domain-marketing: #E58AA0;              --domain-marketing-soft: rgba(229, 138, 160, 0.18);
+  --domain-manage:    #8597E8;              --domain-manage-soft:   rgba(133, 151, 232, 0.18);
+  --domain-admin:     #A98BE0;              --domain-admin-soft:    rgba(169, 139, 224, 0.18);
+
+  --overlay-scrim:    rgba(0, 0, 0, 0.6);
+  --overlay-scrim-soft: rgba(0, 0, 0, 0.4);
+
+  --status-backlog-bg:     #1F2126;  --status-backlog-fg:     #A4A099;  --status-backlog-border:     #2D3036;
+  --status-ready-bg:       #1A2A40;  --status-ready-fg:       #8DB4E2;  --status-ready-border:       #294164;
+  --status-in-progress-bg: #22243F;  --status-in-progress-fg: #9DA1DD;  --status-in-progress-border: #353861;
+  --status-blocked-bg:     #3A1E1E;  --status-blocked-fg:     #E89A9A;  --status-blocked-border:     #5A2D2D;
+  --status-review-bg:      #382A14;  --status-review-fg:      #E5C58A;  --status-review-border:      #5A4322;
+  --status-done-bg:        #1A2E22;  --status-done-fg:        #8FCDA7;  --status-done-border:        #294A37;
+  --status-archived-bg:    #1F2126;  --status-archived-fg:    #6E6A63;  --status-archived-border:    #2D3036;
+  /* COO workflow statuses (2026-05) — aliased to the legacy palette. */
+  --status-draft-bg:           var(--status-backlog-bg); --status-draft-fg:           var(--status-backlog-fg); --status-draft-border:           var(--status-backlog-border);
+  --status-awaiting-acceptance-bg: var(--status-review-bg); --status-awaiting-acceptance-fg: var(--status-review-fg); --status-awaiting-acceptance-border: var(--status-review-border);
+  --status-awaiting-start-bg:  var(--status-ready-bg);   --status-awaiting-start-fg:  var(--status-ready-fg);   --status-awaiting-start-border:  var(--status-ready-border);
+  --status-awaiting-review-bg: var(--status-review-bg);  --status-awaiting-review-fg: var(--status-review-fg);  --status-awaiting-review-border: var(--status-review-border);
+  /* A running stopwatch that has gone on long: past 2 hours a warning, past 8
+     an alarm — and a time entry the server cut or stopped (timer pill, time
+     logs). Aliases, so both themes follow the status palette. */
+  --timer-warn-bg:  var(--status-review-bg);  --timer-warn-fg:  var(--status-review-fg);  --timer-warn-border:  var(--status-review-border);
+  --timer-alarm-bg: var(--status-blocked-bg); --timer-alarm-fg: var(--status-blocked-fg); --timer-alarm-border: var(--status-blocked-border);
+  --status-closed-bg:          var(--status-done-bg);    --status-closed-fg:          var(--status-done-fg);    --status-closed-border:          var(--status-done-border);
+
+  /* --- Log levels (admin Logs screen) --- aliases of the status palette:
+     debug = archived, info = ready, warn = review, error = blocked. */
+  --log-debug-bg: var(--status-archived-bg);  --log-debug-fg: var(--status-archived-fg);  --log-debug-border: var(--status-archived-border);
+  --log-info-bg: var(--status-ready-bg);  --log-info-fg: var(--status-ready-fg);  --log-info-border: var(--status-ready-border);
+  --log-warn-bg: var(--status-review-bg);  --log-warn-fg: var(--status-review-fg);  --log-warn-border: var(--status-review-border);
+  --log-error-bg: var(--status-blocked-bg);  --log-error-fg: var(--status-blocked-fg);  --log-error-border: var(--status-blocked-border);
+
+  /* --- Review findings (review screen) --- aliases of the priority palette:
+     bug = critical, risk = high, quality = medium. */
+  --review-bug-bg: var(--priority-critical-bg);  --review-bug-fg: var(--priority-critical-fg);
+  --review-risk-bg: var(--priority-high-bg);  --review-risk-fg: var(--priority-high-fg);
+  --review-quality-bg: var(--priority-medium-bg);  --review-quality-fg: var(--priority-medium-fg);
+
+  /* --- Achievement medals --- metallic, theme-agnostic; white text. */
+  --medal-bronze-bg: #C97B3A;  --medal-bronze-fg: #FFFFFF;
+  --medal-silver-bg: #9AA7B5;  --medal-silver-fg: #1B1E22;
+
+  --priority-low-bg:       #1F2126;  --priority-low-fg:       #A4A099;
+  --priority-medium-bg:    #1A2A40;  --priority-medium-fg:    #8DB4E2;
+  --priority-high-bg:      #3A2614;  --priority-high-fg:      #E5A678;
+  --priority-critical-bg:  #3A1E1E;  --priority-critical-fg:  #E89A9A;
+  --priority-low-dot:      var(--priority-low-fg);
+  --priority-high-dot:     var(--priority-high-fg);
+  --priority-critical-dot: var(--priority-critical-fg);
+
+  --access-restricted-bg:     #3A1A2A;  --access-restricted-fg:     #E59BBE;  --access-restricted-border: #5C2A42;
+
+  /* Avatar palette — mirror of light theme. Same swatches because
+     they're decorative initials discs on dark backgrounds (read with
+     --avatar-text on top in both themes). */
+  --avatar-text: #FFFFFF;
+  --avatar-1:    #9C2A2A;
+  --avatar-2:    #1F4E8C;
+  --avatar-3:    #1F6B43;
+  --avatar-4:    #8A5A12;
+  --avatar-5:    #3A3F8C;
+  --avatar-6:    #7C2D6E;
+  --avatar-7:    #356B70;
+  --avatar-8:    #7A4B1F;
+  --avatar-9:    #5C5852;
+  --avatar-10:   #414957;
+  --avatar-11:   #6B3A3A;
+  --avatar-12:   #3F6B5C;
+
+  /* Label palette — the same light hues read on dark surfaces too; same
+     names, so a project's colour survives the theme switch. */
+  --label-slate:  #94A3B8;  --label-slate-soft:  rgba(148, 163, 184, 0.18);
+  --label-blue:   #60A5FA;  --label-blue-soft:   rgba(96, 165, 250, 0.18);
+  --label-teal:   #2DD4BF;  --label-teal-soft:   rgba(45, 212, 191, 0.18);
+  --label-green:  #4ADE80;  --label-green-soft:  rgba(74, 222, 128, 0.18);
+  --label-amber:  #FBBF24;  --label-amber-soft:  rgba(251, 191, 36, 0.18);
+  --label-red:    #F87171;  --label-red-soft:    rgba(248, 113, 113, 0.18);
+  --label-violet: #A78BFA;  --label-violet-soft: rgba(167, 139, 250, 0.18);
+  --label-pink:   #F472B6;  --label-pink-soft:   rgba(244, 114, 182, 0.18);
+  /* Text set on a solid mark: the swatches are light, so on dark surfaces
+     the ink is dark. */
+  --label-on:     #1E2127;
+
+  /* In dark mode, shadows fail — fall back to a single hairline outline. */
+  --shadow-1: inset 0 0 0 1px var(--border-subtle);
+  --shadow-2: inset 0 0 0 1px var(--border-strong), 0 4px 12px rgba(0, 0, 0, 0.45);
+  --shadow-3: inset 0 0 0 1px var(--border-strong), 0 12px 24px rgba(0, 0, 0, 0.55);
+  --shadow-4: inset 0 0 0 1px var(--border-strong), 0 24px 48px rgba(0, 0, 0, 0.65);
+
+  --shadow-card:       none;
+  --shadow-card-hover: 0 6px 16px rgba(0, 0, 0, 0.55);
+
+  --qr-bg: #EDEAE3;
+  --qr-fg: #0E0F11;
+
+  color-scheme: dark;
+}
+
+/* OS-preference fallback — only applies when no explicit data-theme is set
+ * (ThemeService writes data-theme as soon as it boots, so this only matters
+ * for the first paint between HTML parse and Angular bootstrap). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --surface-canvas: #0E0F11;
+    --text-primary:   #EDEAE3;
+    color-scheme: dark;
+  }
+}
+
+/* --- Colour marks ---------------------------------------------------------
+ * A project's colour (and a colourless task's own) is applied as a class, so
+ * a component paints its stripe, dot or wash from one pair of variables
+ * rather than binding a custom property per swatch. Set by `markClass()` in
+ * ui/colors.ts; both themes resolve through the --label-* tokens above, so a
+ * mark follows the theme switch without a single override. --mark-on is the
+ * ink for text set on a solid --mark.
+ * -------------------------------------------------------------------------- */
+.ds-mark-slate  { --mark: var(--label-slate);  --mark-soft: var(--label-slate-soft);  --mark-on: var(--label-on); }
+.ds-mark-blue   { --mark: var(--label-blue);   --mark-soft: var(--label-blue-soft);   --mark-on: var(--label-on); }
+.ds-mark-teal   { --mark: var(--label-teal);   --mark-soft: var(--label-teal-soft);   --mark-on: var(--label-on); }
+.ds-mark-green  { --mark: var(--label-green);  --mark-soft: var(--label-green-soft);  --mark-on: var(--label-on); }
+.ds-mark-amber  { --mark: var(--label-amber);  --mark-soft: var(--label-amber-soft);  --mark-on: var(--label-on); }
+.ds-mark-red    { --mark: var(--label-red);    --mark-soft: var(--label-red-soft);    --mark-on: var(--label-on); }
+.ds-mark-violet { --mark: var(--label-violet); --mark-soft: var(--label-violet-soft); --mark-on: var(--label-on); }
+.ds-mark-pink   { --mark: var(--label-pink);   --mark-soft: var(--label-pink-soft);   --mark-on: var(--label-on); }
+
+/* --- Global element baselines --------------------------------------------- */
+html, body {
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+}
+
+/* Fira Sans stylistic alternates — only where Fira is the face (the compact
+   roles); Montserrat has no such sets. */
+.ds-btn, .ds-chip, .ds-kbd, .ds-tooltip, .ds-eyebrow {
+  font-feature-settings: "ss01", "cv11";
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+/* Focus ring — uses :focus-visible so mouse clicks don't show ring */
+*:focus { outline: none; }
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: inherit;
+}
+
+/* Compact density — the manager-in-tables mode. Tightens row rhythm
+   and the semantic gutters; type sizes stay untouched (readability is
+   the point of density, not miniaturisation). */
+[data-density="compact"] {
+  --density-row-y:  0.3125rem;
+  --density-card-y: 0.375rem;
+  --space-gutter:   0.75rem;
+  --space-section:  1rem;
+}
+
+/* High contrast — driven by the OS preference, both themes. Borders
+   and secondary text step up; the soft accent washes gain opacity so
+   active states stay visible. Full LCH-generated contrast theming is
+   deferred to a dedicated design pass. */
+@media (prefers-contrast: more) {
+  :root {
+    --border-subtle:  #C9C5BC;
+    --border-default: #A8A399;
+    --border-strong:  #807A6E;
+    --text-secondary: #3D3A35;
+    --text-muted:     #5C5852;
+    --accent-soft:    rgba(184, 84, 31, 0.18);
+    --focus-ring:     rgba(184, 84, 31, 0.85);
+    --bg-highlight:   rgba(251, 191, 36, 0.62);
+    /* Borderless cards lean on a surface step; at high contrast that step
+       is not enough, so the hairline comes back in both themes. */
+    --shadow-card:       inset 0 0 0 1px var(--border-subtle);
+    --shadow-card-hover: inset 0 0 0 1px var(--border-strong), 0 4px 10px rgba(26, 24, 20, 0.12);
+    --edge-contrast:     inset 0 0 0 1px var(--border-subtle);
+    --surface-lane:      #E5E2D9;
+    --surface-chrome:    #E8E5DC;
+    --graph-cluster-wash: rgba(26, 24, 20, 0.07);
+  }
+  [data-theme="dark"] {
+    --border-subtle:  #4A4E55;
+    --border-default: #5C6168;
+    --border-strong:  #7A8088;
+    --text-secondary: #C9C5BC;
+    --text-muted:     #A4A099;
+    --accent-soft:    rgba(232, 116, 58, 0.26);
+    --focus-ring:     rgba(232, 116, 58, 0.9);
+    --bg-highlight:   rgba(251, 191, 36, 0.45);
+    --surface-lane:   #000000;
+    --surface-chrome: #1F2227;
+    --graph-cluster-wash: rgba(255, 255, 255, 0.07);
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

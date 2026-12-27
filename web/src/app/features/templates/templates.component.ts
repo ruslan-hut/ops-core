@@ -1,0 +1,513 @@
+import { bindQueryParams } from '../../core/list-query';
+import { SegComponent } from '../../../ui/primitives/seg.component';
+import type { DsSegOption } from '../../../ui/primitives/seg.component';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
+
+import { TemplatesStore, PatchTemplatePayload } from '../../state/templates.store';
+import { SessionStore } from '../../state/session.store';
+import { PRIORITIES, Priority, Template } from '../../shared/models';
+
+import { CardComponent } from '../../../ui/primitives/card.component';
+import { ButtonComponent } from '../../../ui/primitives/button.component';
+import { ChipComponent } from '../../../ui/primitives/chip.component';
+import { IconComponent } from '../../../ui/primitives/icon.component';
+import { ModalComponent } from '../../../ui/primitives/modal.component';
+import { ToastService } from '../../../ui/primitives/toast.service';
+
+import { FieldHelpDirective, HelpTipComponent, SearchBoxComponent } from '../../../ui';
+import { matchesQuery } from '../../../ui/search';
+
+import { ownedBy } from '../library/library.view';
+
+@Component({
+  selector: 'op-templates',
+  standalone: true,
+  imports: [SegComponent, 
+    DatePipe, FormsModule, TranslateModule,
+    CardComponent, ButtonComponent, ChipComponent, IconComponent, ModalComponent,
+    FieldHelpDirective, HelpTipComponent, SearchBoxComponent,
+  ],
+  template: `
+    <div class="tpl">
+      <!-- The page header belongs to the Library screen that hosts this view. -->
+
+      <p class="tpl__hint ds-body-sm ds-hide-phone">{{ 'templates.hint' | translate }}</p>
+      <div class="tpl__bar">
+        <ds-search-box class="tpl__search" [(value)]="query"
+                       [placeholder]="'templates.search.placeholder' | translate" />
+        <ds-seg [inline]="true" iconOnly="mobile" [options]="scopeOptions()"
+                [value]="onlyMine() ? 'mine' : 'all'"
+                [ariaLabel]="'library.scope.label' | translate"
+                (change)="onlyMine.set($event === 'mine')" />
+        <ds-help-tip class="ds-hide-phone" [text]="'fieldHelp.templates.onlyMine' | translate" />
+      </div>
+
+      @if (loading()) {
+        <p class="ds-body-sm tpl__loading">{{ 'common.loading' | translate }}</p>
+      } @else if (loadFailed()) {
+        <!-- Not the "no templates yet" card: we never got an answer. -->
+        <ds-card padding="lg">
+          <div class="tpl__empty" role="alert">
+            <ds-icon name="cloud_off" [size]="32" />
+            <span>{{ 'errors.unreachable' | translate }}</span>
+            <ds-button variant="secondary" size="sm" (click)="reload()">
+              <ds-icon ds-button-leading name="refresh" [size]="16" />
+              {{ 'errors.retry' | translate }}
+            </ds-button>
+          </div>
+        </ds-card>
+      } @else {
+      <ds-card class="tpl__desktop" padding="none">
+        @if (visible().length === 0) {
+          <p class="tpl__empty">
+            <ds-icon name="folder_open" [size]="32" />
+            <span>{{ emptyKey() | translate }}</span>
+          </p>
+        } @else {
+          <div class="tpl__scroll">
+          <table class="tpl__table">
+            <thead>
+              <tr>
+                <th>{{ 'templates.fields.name' | translate }}</th>
+                <th>{{ 'templates.fields.process' | translate }}</th>
+                <th>{{ 'templates.fields.priority' | translate }}</th>
+                <th>{{ 'templates.fields.stepsCount' | translate }}</th>
+                <th>{{ 'templates.fields.author' | translate }}</th>
+                <th>{{ 'templates.fields.created' | translate }}</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (t of visible(); track t.id) {
+                <tr>
+                  <td class="tpl__name">{{ t.name }}</td>
+                  <td class="tpl__muted">{{ t.processName || '—' }}</td>
+                  <td>
+                    <ds-chip variant="priority" [token]="t.priority" size="sm">
+                      {{ ('task.priority.' + t.priority) | translate }}
+                    </ds-chip>
+                  </td>
+                  <td class="ds-tabular">{{ t.steps.length }}</td>
+                  <td class="tpl__muted">{{ t.createdBy }}</td>
+                  <td class="tpl__muted">{{ t.createdAt | date:'d MMM, HH:mm' }}</td>
+                  <td>
+                    <div class="tpl__actions">
+                      <ds-button variant="secondary" size="sm" (click)="useTemplate(t)">
+                        <ds-icon ds-button-leading name="add_task" [size]="16" />
+                        {{ 'templates.use' | translate }}
+                      </ds-button>
+                      @if (canManage(t.createdBy)) {
+                        <ds-button variant="ghost" size="sm" (click)="openEdit(t)">
+                          <ds-icon ds-button-leading name="edit" [size]="16" />
+                          {{ 'common.edit' | translate }}
+                        </ds-button>
+                        <ds-button variant="ghost" size="sm" (click)="remove(t)">
+                          <ds-icon ds-button-leading name="delete" [size]="16" />
+                          {{ 'common.delete' | translate }}
+                        </ds-button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          </div>
+        }
+      </ds-card>
+
+      <div class="tpl__mobile">
+        @if (visible().length === 0) {
+          <ds-card padding="lg">
+            <p class="tpl__empty">
+              <ds-icon name="folder_open" [size]="32" />
+              <span>{{ emptyKey() | translate }}</span>
+            </p>
+          </ds-card>
+        } @else {
+          @for (t of visible(); track t.id) {
+            <ds-card padding="md">
+              <div class="tpl__card-head">
+                <div class="tpl__card-name">{{ t.name }}</div>
+                <ds-chip variant="priority" [token]="t.priority" size="sm">
+                  {{ ('task.priority.' + t.priority) | translate }}
+                </ds-chip>
+              </div>
+              @if (t.processName) {
+                <div class="tpl__card-process">{{ t.processName }}</div>
+              }
+              <dl class="tpl__card-grid">
+                <dt>{{ 'templates.fields.stepsCount' | translate }}</dt>
+                <dd class="ds-tabular">{{ t.steps.length }}</dd>
+                <dt>{{ 'templates.fields.author' | translate }}</dt>
+                <dd>{{ t.createdBy }}</dd>
+                <dt>{{ 'templates.fields.created' | translate }}</dt>
+                <dd>{{ t.createdAt | date:'d MMM, HH:mm' }}</dd>
+              </dl>
+              <div class="tpl__card-actions">
+                <ds-button variant="secondary" size="sm" (click)="useTemplate(t)">
+                  <ds-icon ds-button-leading name="add_task" [size]="16" />
+                  {{ 'templates.use' | translate }}
+                </ds-button>
+                @if (canManage(t.createdBy)) {
+                  <ds-button variant="ghost" size="sm" (click)="openEdit(t)">
+                    <ds-icon ds-button-leading name="edit" [size]="16" />
+                    {{ 'common.edit' | translate }}
+                  </ds-button>
+                  <ds-button variant="ghost" size="sm" (click)="remove(t)">
+                    <ds-icon ds-button-leading name="delete" [size]="16" />
+                    {{ 'common.delete' | translate }}
+                  </ds-button>
+                }
+              </div>
+            </ds-card>
+          }
+        }
+      </div>
+      }
+
+      <!-- Edit modal — opens when editing(); contents driven by form{} -->
+      <ds-modal [open]="editing() !== null" size="md" (closed)="closeEdit()"
+                [ariaLabel]="'templates.edit.title' | translate">
+        @if (editing(); as cur) {
+          <div class="tpl__modal">
+            <h2 class="ds-h2 tpl__modal-title">{{ 'templates.edit.title' | translate }}</h2>
+            <form (submit)="submitEdit(cur.id); $event.preventDefault()" class="tpl__form">
+              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.name' | translate">
+                <span class="ds-caption">{{ 'templates.fields.name' | translate }} *<ds-help-tip /></span>
+                <input type="text" class="tpl__form-input" required maxlength="120"
+                       [(ngModel)]="form.name" name="tplName" />
+              </label>
+              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.process' | translate">
+                <span class="ds-caption">{{ 'templates.fields.process' | translate }}<ds-help-tip /></span>
+                <input type="text" class="tpl__form-input" maxlength="120"
+                       [(ngModel)]="form.processName" name="tplProcessName" />
+              </label>
+              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.processMacro' | translate">
+                <span class="ds-caption">{{ 'templates.edit.processMacro' | translate }}<ds-help-tip /></span>
+                <input type="text" class="tpl__form-input" maxlength="60"
+                       [(ngModel)]="form.processMacro" name="tplProcessMacro" />
+              </label>
+              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.ownerRole' | translate">
+                <span class="ds-caption">{{ 'templates.edit.ownerRole' | translate }}<ds-help-tip /></span>
+                <input type="text" class="tpl__form-input" maxlength="40"
+                       [(ngModel)]="form.ownerRole" name="tplOwnerRole" />
+              </label>
+              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.priority' | translate">
+                <span class="ds-caption">{{ 'templates.fields.priority' | translate }}<ds-help-tip /></span>
+                <select class="tpl__form-input" [(ngModel)]="form.priority" name="tplPriority">
+                  @for (p of priorities; track p.key) {
+                    <option [value]="p.key">{{ p.labelKey | translate }}</option>
+                  }
+                </select>
+              </label>
+              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.description' | translate">
+                <span class="ds-caption">{{ 'templates.edit.description' | translate }}<ds-help-tip /></span>
+                <textarea class="tpl__form-input tpl__form-textarea" rows="3" maxlength="1000"
+                          [(ngModel)]="form.description" name="tplDescription"></textarea>
+              </label>
+              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.steps' | translate">
+                <span class="ds-caption">{{ 'templates.edit.steps' | translate }}<ds-help-tip /></span>
+                <textarea class="tpl__form-input tpl__form-textarea" rows="5"
+                          [(ngModel)]="form.stepsText" name="tplSteps"
+                          [placeholder]="'templates.edit.stepsPlaceholder' | translate"></textarea>
+                <span class="ds-hint tpl__form-hint">{{ 'templates.edit.stepsHint' | translate }}</span>
+              </label>
+              <div class="tpl__form-actions">
+                <ds-button type="button" variant="ghost" size="sm" (click)="closeEdit()">
+                  {{ 'common.cancel' | translate }}
+                </ds-button>
+                <ds-button type="submit" variant="primary" size="sm" [loading]="saving()"
+                           [disabled]="!form.name.trim()" [disabledReason]="('disabledReason.nameRequired' | translate)">
+                  <ds-icon ds-button-leading name="save" [size]="16" />
+                  {{ 'common.save' | translate }}
+                </ds-button>
+              </div>
+            </form>
+          </div>
+        }
+      </ds-modal>
+
+      <!-- Delete confirm. Inline rather than via ConfirmService because it
+           owns a busy state: the button spins while the delete is in flight. -->
+      <ds-modal [open]="deleting() !== null" size="sm" (closed)="closeDelete()"
+                [ariaLabel]="'templates.deleteTitle' | translate">
+        @if (deleting(); as cur) {
+          <div class="tpl__confirm">
+            <h2 class="ds-h2 tpl__modal-title">{{ 'templates.deleteTitle' | translate }}</h2>
+            <p class="tpl__confirm-text">
+              {{ 'templates.deleteConfirm' | translate: { name: cur.name } }}
+            </p>
+            <div class="tpl__form-actions">
+              <ds-button type="button" variant="ghost" size="sm" (click)="closeDelete()">
+                {{ 'common.cancel' | translate }}
+              </ds-button>
+              <ds-button type="button" variant="danger" size="sm" [loading]="removing()"
+                         (click)="confirmDelete()">
+                <ds-icon ds-button-leading name="delete" [size]="16" />
+                {{ 'common.delete' | translate }}
+              </ds-button>
+            </div>
+          </div>
+        }
+      </ds-modal>
+    </div>
+  `,
+  styles: [`
+    .tpl { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1200px; width: 100%; margin-inline: auto; }
+    @media (min-width: 768px) { .tpl { padding: 2rem; } }
+    @media (min-width: 768px) { .tpl__search { flex: 0 1 22rem; order: 0; } }
+
+    .tpl__empty {
+      display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+      padding: 2rem 1rem; color: var(--text-muted); font-size: 0.875rem;
+    }
+    .tpl__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    .tpl__table thead th {
+      text-align: left;
+      font-family: var(--font-compact-narrow);
+      font-weight: 600;
+      font-size: 0.6875rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      padding: 0.625rem 0.875rem;
+      background: var(--surface-sunken);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .tpl__table tbody td {
+      padding: 0.625rem 0.875rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .tpl__table tbody tr:last-child td { border-bottom: none; }
+    .tpl__name  { color: var(--text-primary); font-weight: 500; }
+    .tpl__muted { color: var(--text-secondary); font-size: 0.8125rem; }
+    .tpl__actions { display: flex; gap: 0.375rem; justify-content: flex-end; }
+    .tpl__scroll { overflow-x: auto; }
+    .tpl__hint { color: var(--text-muted); max-width: 60ch; margin: 0; }
+    .tpl__bar { display: flex; align-items: center; gap: 0.5rem; }
+    .tpl__search { flex: 1 1 auto; min-width: 0; max-width: 28rem; }
+    .tpl__loading { color: var(--text-muted); }
+
+    .tpl__desktop { display: none; }
+    .tpl__mobile { display: flex; flex-direction: column; gap: 0.625rem; }
+    @media (min-width: 768px) {
+      .tpl__desktop { display: block; }
+      .tpl__mobile { display: none; }
+    }
+    .tpl__card-head {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 0.75rem; margin-bottom: 0.25rem;
+    }
+    .tpl__card-name {
+      font-family: var(--font-display);
+      font-weight: 600; font-size: 1rem; color: var(--text-primary);
+      min-width: 0; overflow-wrap: anywhere;
+    }
+    .tpl__card-process {
+      font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 0.5rem;
+    }
+    .tpl__card-grid {
+      display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.75rem;
+      margin: 0 0 0.5rem; font-size: 0.8125rem;
+    }
+    .tpl__card-grid dt {
+      color: var(--text-muted); font-size: 0.6875rem; text-transform: uppercase;
+      letter-spacing: 0.06em; align-self: center;
+      font-family: var(--font-compact-narrow);
+    }
+    .tpl__card-grid dd { margin: 0; color: var(--text-primary); }
+    .tpl__card-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; justify-content: flex-end; }
+
+    /* Edit modal */
+    .tpl__modal { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; }
+    .tpl__modal-title { margin: 0 0 0.25rem; }
+    .tpl__form { display: flex; flex-direction: column; gap: 0.625rem; }
+    .tpl__form-row { display: flex; flex-direction: column; gap: 0.25rem; }
+    .tpl__form-input {
+      width: 100%;
+      padding: 0.5rem 0.625rem;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary); font: inherit; font-size: 0.875rem;
+    }
+    .tpl__form-input:focus { outline: none; border-color: var(--accent); }
+    .tpl__form-textarea { resize: vertical; min-height: 4rem; }
+    .tpl__form-hint { color: var(--text-muted); font-size: 0.75rem; }
+    .tpl__form-actions {
+      display: flex; gap: 0.5rem; justify-content: flex-end;
+      margin-top: 0.5rem;
+    }
+
+    /* Delete confirm */
+    .tpl__confirm { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; }
+    .tpl__confirm-text { margin: 0; font-size: 0.875rem; color: var(--text-secondary); }
+  `]
+})
+export class TemplatesComponent implements OnInit {
+  readonly templates = inject(TemplatesStore);
+  private readonly session = inject(SessionStore);
+  private readonly translate = inject(TranslateService);
+  private readonly toasts = inject(ToastService);
+  private readonly router = inject(Router);
+
+  readonly priorities = PRIORITIES;
+  readonly editing = signal<Template | null>(null);
+  readonly saving = signal(false);
+  readonly deleting = signal<Template | null>(null);
+  readonly removing = signal(false);
+  /** First-load state — the store keeps only the list, so an empty list
+   *  can't tell "none yet" from "still asking" or "couldn't ask". */
+  readonly loading = signal(false);
+  readonly loadFailed = signal(false);
+
+  /** "Only mine" — on by default: the list you came to act on is your own.
+   *  Local to the view, so it resets on each visit rather than stranding
+   *  someone on a filter they forgot they set. */
+  readonly onlyMine = signal(true);
+
+  constructor() {
+    bindQueryParams([
+      { key: 'q', get: () => this.query(), set: (v) => this.query.set(v) },
+      { key: 'scope', get: () => (this.onlyMine() ? 'mine' : 'all'), set: (v) => this.onlyMine.set(v !== 'all') },
+    ]);
+  }
+
+  protected readonly scopeOptions = computed<DsSegOption<string>[]>(() => [
+    { value: 'mine', icon: 'person', label: this.translate.instant('library.scope.mine') },
+    { value: 'all', icon: 'public', label: this.translate.instant('library.scope.all') },
+  ]);
+  /** Search box: every word must hit the name, process, description or a
+   *  step (the shared rule, ui/search.ts) — a template is found by what it
+   *  is for, not only by its exact name. */
+  readonly query = signal('');
+  readonly visible = computed(() => {
+    const base = this.onlyMine()
+      ? ownedBy(this.templates.list(), this.session.user()?.email)
+      : this.templates.list();
+    const q = this.query();
+    return q.trim()
+      ? base.filter((t) => matchesQuery(q, t.name, t.processName, t.processMacro, t.description, (t.steps ?? []).join(' ')))
+      : base;
+  });
+  /** Filtered to nothing while others exist → say how to see them. */
+  readonly emptyKey = computed(() =>
+    this.query().trim() ? 'templates.search.noMatch'
+      : this.onlyMine() && this.templates.list().length > 0 ? 'library.emptyMine' : 'templates.empty');
+
+  /** Local form state for the edit modal. stepsText is the textarea
+   *  string; split into a string[] on submit. Pre-populated from the
+   *  currently-editing template in openEdit(). */
+  form: {
+    name: string;
+    processName: string;
+    processMacro: string;
+    ownerRole: string;
+    priority: Priority;
+    description: string;
+    stepsText: string;
+  } = {
+    name: '', processName: '', processMacro: '', ownerRole: '',
+    priority: 'medium', description: '', stepsText: '',
+  };
+
+  ngOnInit(): void { this.reload(); }
+
+  reload(): void {
+    // Only a cold list shows the spinner; a revisit keeps the cached rows.
+    this.loading.set(this.templates.list().length === 0);
+    this.loadFailed.set(false);
+    this.templates.load().subscribe({
+      next: () => this.loading.set(false),
+      error: () => {
+        this.loading.set(false);
+        this.loadFailed.set(this.templates.list().length === 0);
+      },
+    });
+  }
+
+  canManage(createdBy: string): boolean {
+    const me = this.session.user();
+    return !!me && (this.session.isSystemAdmin() || me.email === createdBy);
+  }
+
+  /** Open the full new-task form pre-filled from this template. Anyone may —
+   *  using a template is not editing it. */
+  useTemplate(t: Template): void {
+    this.router.navigate(['/tasks/new'], { queryParams: { template: t.id } });
+  }
+
+  openEdit(t: Template): void {
+    this.form = {
+      name: t.name,
+      processName: t.processName ?? '',
+      processMacro: t.processMacro ?? '',
+      ownerRole: t.ownerRole ?? '',
+      priority: t.priority,
+      description: t.description ?? '',
+      stepsText: (t.steps ?? []).join('\n'),
+    };
+    this.editing.set(t);
+  }
+
+  closeEdit(): void {
+    this.editing.set(null);
+  }
+
+  submitEdit(id: string): void {
+    if (!this.form.name.trim()) return;
+    const patch: PatchTemplatePayload = {
+      name: this.form.name.trim(),
+      processName: this.form.processName.trim(),
+      processMacro: this.form.processMacro.trim(),
+      ownerRole: this.form.ownerRole.trim(),
+      priority: this.form.priority,
+      description: this.form.description,
+      steps: this.form.stepsText.split('\n').map((s) => s.trim()).filter((s) => s.length > 0),
+    };
+    this.saving.set(true);
+    this.templates.update(id, patch).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.toasts.success(this.translate.instant('templates.edit.saved'));
+        this.closeEdit();
+      },
+      error: (e) => {
+        this.saving.set(false);
+        this.toasts.danger(e?.error?.error ?? this.translate.instant('templates.edit.saveFailed'));
+      },
+    });
+  }
+
+  /** Opens the delete-confirm modal — the actual delete fires from
+   *  confirmDelete() once the user accepts. */
+  remove(t: Template): void {
+    this.deleting.set(t);
+  }
+
+  closeDelete(): void {
+    if (this.removing()) return;
+    this.deleting.set(null);
+  }
+
+  confirmDelete(): void {
+    const t = this.deleting();
+    if (!t) return;
+    this.removing.set(true);
+    this.templates.delete(t.id).subscribe({
+      next: () => {
+        this.removing.set(false);
+        this.deleting.set(null);
+      },
+      error: (e) => {
+        this.removing.set(false);
+        this.toasts.danger(e?.error?.error ?? this.translate.instant('templates.deleteFailed'));
+      },
+    });
+  }
+}

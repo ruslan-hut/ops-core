@@ -1,0 +1,281 @@
+import { bindQueryParams } from '../../core/list-query';
+import { SegComponent } from '../../../ui/primitives/seg.component';
+import type { DsSegOption } from '../../../ui/primitives/seg.component';
+import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
+import { matchesQuery } from '../../../ui/search';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { ActivatedRoute, Router } from '@angular/router';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
+
+import { BpStore } from '../../state/bp.store';
+import { OrgStore } from '../../state/org.store';
+import { TasksStore } from '../../state/tasks.store';
+import { ApiService } from '../../core/api.service';
+import { BusinessProcess, BP_STATUSES, BpStatus, BpCandidate } from '../../shared/models';
+import { BpFormComponent } from './bp-form.component';
+
+import { CardComponent } from '../../../ui/primitives/card.component';
+import { ButtonComponent } from '../../../ui/primitives/button.component';
+import { IconComponent } from '../../../ui/primitives/icon.component';
+import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+
+@Component({
+  selector: 'op-bp',
+  standalone: true,
+  imports: [SegComponent, SearchBoxComponent, 
+    DatePipe, TranslateModule,
+    BpFormComponent,
+    CardComponent, ButtonComponent, IconComponent, EyebrowComponent
+  ],
+  template: `
+    <div class="bp">
+      <header class="bp__head">
+        <div>
+          <ds-eyebrow class="ds-hide-phone" domain="process" />
+          <h1 class="ds-h1 bp__title">{{ 'bp.title' | translate }}</h1>
+        </div>
+        <ds-button (click)="openCreate()" variant="primary" size="sm">
+          <ds-icon ds-button-leading name="add" [size]="18" />
+          <span class="ds-label-wide">{{ 'bp.createNew' | translate }}</span>
+        </ds-button>
+      </header>
+
+      <div class="bp__toolbar">
+        <ds-seg [inline]="true" iconOnly="mobile" [options]="statusOptions()" [value]="activeStatus()"
+                [ariaLabel]="'bp.statusFilter' | translate"
+                (change)="activeStatus.set($any($event))" />
+        <ds-search-box class="bp__search" [(value)]="query"
+                       [placeholder]="'bp.search.placeholder' | translate" />
+      </div>
+
+      @if (store.byStatus()[activeStatus()].length === 0 && loadState() === 'loading') {
+        <ds-card padding="lg">
+          <p class="bp__empty">{{ 'common.loading' | translate }}</p>
+        </ds-card>
+      } @else if (store.byStatus()[activeStatus()].length === 0 && loadState() === 'error') {
+        <ds-card padding="lg">
+          <p class="bp__empty" role="alert">
+            <ds-icon name="error" [size]="32" />
+            <span>{{ 'common.error' | translate }}</span>
+            <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
+          </p>
+        </ds-card>
+      } @else if (visible().length === 0) {
+        <ds-card padding="lg">
+          <p class="bp__empty">
+            <ds-icon [name]="query().trim() ? 'search_off' : 'account_tree'" [size]="32" />
+            <span>{{ (query().trim() ? 'bp.search.noMatch' : 'bp.empty') | translate }}</span>
+          </p>
+        </ds-card>
+      } @else {
+        <div class="bp__grid">
+          @for (b of visible(); track b.id) {
+            <button (click)="open(b)" class="bp__card">
+              <div class="bp__card-main">
+                <div class="bp__card-title">{{ b.title }}</div>
+                @if (b.macroProcess) {
+                  <div class="bp__card-meta">{{ b.macroProcess }}</div>
+                }
+                @if (b.ownerUnitIds?.length) {
+                  <div class="bp__card-meta">{{ 'bp.fields.owner' | translate }}: {{ ownerNames(b) }}</div>
+                }
+                @if (taskCountByBp()[b.id] > 0) {
+                  <div class="bp__card-meta bp__card-uses">
+                    {{ 'bp.usedByTasks' | translate: { count: taskCountByBp()[b.id] } }}
+                  </div>
+                }
+              </div>
+              <div class="bp__card-end">
+                <div class="bp__score ds-tabular"
+                     [class.bp__score--good]="b.score === 7"
+                     [class.bp__score--warn]="b.score > 0 && b.score < 7"
+                     [class.bp__score--muted]="b.score === 0">
+                  {{ b.score }}/7
+                </div>
+                <div class="bp__bar">
+                  <div class="bp__bar-fill"
+                       [class.bp__bar-fill--good]="b.score === 7"
+                       [class.bp__bar-fill--warn]="b.score > 0 && b.score < 7"
+                       [class.bp__bar-fill--muted]="b.score === 0"
+                       [style.width.%]="(b.score / 7) * 100"></div>
+                </div>
+                <div class="bp__card-date">{{ b.updatedAt | date:'d MMM' }}</div>
+              </div>
+            </button>
+          }
+        </div>
+      }
+
+      @if (editing(); as e) {
+        <op-bp-form [bp]="e" (close)="editing.set(null)" />
+      }
+    </div>
+  `,
+  styles: [`
+    .bp {
+      padding: 1.25rem;
+      display: flex; flex-direction: column;
+      gap: 1rem;
+      max-width: 1200px; width: 100%; margin-inline: auto;
+    }
+    @media (min-width: 768px) { .bp { padding: 2rem; } }
+    .bp__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.75rem 1rem; }
+    @media (max-width: 767.98px) { .bp__head { flex-wrap: nowrap; align-items: center; } }
+    .bp__title { margin: 0.125rem 0 0; }
+    .bp__toolbar { display: flex; align-items: center; gap: 0.5rem; }
+    .bp__search { flex: 1 1 auto; min-width: 0; max-width: 28rem; }
+
+
+    .bp__empty {
+      display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+      color: var(--text-muted); font-size: 0.875rem; padding: 1rem 0;
+    }
+
+    .bp__grid {
+      display: grid; gap: 0.75rem;
+      grid-template-columns: 1fr;
+    }
+    @media (min-width: 768px) { .bp__grid { grid-template-columns: repeat(2, 1fr); } }
+    .bp__card {
+      display: flex; gap: 0.75rem;
+      padding: 0.875rem 1rem;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-1);
+      cursor: pointer;
+      text-align: left;
+      transition: transform var(--motion-fast) var(--motion-ease),
+                  box-shadow var(--motion-base) var(--motion-ease);
+    }
+    .bp__card:hover { transform: translateY(-1px); box-shadow: var(--shadow-2); }
+    .bp__card-main  { flex: 1; min-width: 0; }
+    .bp__card-title { font-size: 0.9375rem; font-weight: 600; color: var(--text-primary); }
+    .bp__card-meta  { font-size: 0.6875rem; color: var(--text-muted); margin-top: 0.125rem; }
+    .bp__card-end   { display: flex; flex-direction: column; align-items: flex-end; gap: 0.25rem; flex-shrink: 0; }
+    .bp__score      { font-size: 0.6875rem; font-weight: 600; }
+    .bp__score--good  { color: var(--status-done-fg); }
+    .bp__score--warn  { color: var(--status-review-fg); }
+    .bp__score--muted { color: var(--text-muted); }
+    .bp__bar        { width: 64px; height: 3px; background: var(--surface-sunken); border-radius: var(--radius-pill); overflow: hidden; }
+    .bp__bar-fill   { height: 100%; transition: width var(--motion-base) var(--motion-ease); }
+    .bp__bar-fill--good  { background: var(--status-done-fg); }
+    .bp__bar-fill--warn  { background: var(--status-review-fg); }
+    .bp__bar-fill--muted { background: var(--border-strong); }
+    .bp__card-date  { font-size: 0.625rem; color: var(--text-muted); }
+    .bp__card-uses  { color: var(--accent); font-weight: 500; }
+  `]
+})
+export class BpComponent implements OnInit {
+  readonly store = inject(BpStore);
+  private readonly org = inject(OrgStore);
+  private readonly tasks = inject(TasksStore);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly api = inject(ApiService);
+  private readonly translate = inject(TranslateService);
+  readonly statuses = BP_STATUSES;
+  readonly activeStatus = signal<BpStatus>('draft');
+  readonly query = signal('');
+
+  constructor() {
+    bindQueryParams([
+      { key: 'status', get: () => this.activeStatus(), set: (v) => {
+        if (this.statuses.some((x) => x.key === v)) this.activeStatus.set(v as BpStatus);
+      } },
+      { key: 'q', get: () => this.query(), set: (v) => this.query.set(v) },
+    ]);
+  }
+
+  readonly visible = computed(() => {
+    const list = this.store.byStatus()[this.activeStatus()];
+    const q = this.query();
+    return q.trim() ? list.filter((b) => matchesQuery(q, b.title, b.macroProcess)) : list;
+  });
+
+  readonly statusOptions = computed<DsSegOption<string>[]>(() => this.statuses.map((s) => ({
+    value: s.key,
+    icon: s.icon,
+    label: `${this.translate.instant(s.labelKey)} · ${this.store.byStatus()[s.key].length}`,
+  })));
+  readonly editing = signal<BusinessProcess | null>(null);
+
+  /** bpId → task count, derived from the global tasks signal so it stays
+   *  reactive when a task is created / patched with linkedBpId. */
+  readonly taskCountByBp = computed<Record<string, number>>(() => {
+    const out: Record<string, number> = {};
+    for (const t of this.tasks.tasks()) {
+      if (t.linkedBpId) out[t.linkedBpId] = (out[t.linkedBpId] ?? 0) + 1;
+    }
+    return out;
+  });
+
+  /** Owning departments, primary first, as one readable line. */
+  ownerNames(b: BusinessProcess): string {
+    return (b.ownerUnitIds ?? []).map((u) => this.org.pathOf(u)).join(', ');
+  }
+
+  /** "No processes" is only true once the list has answered. */
+  protected readonly loadState = signal<'loading' | 'error' | 'ready'>('loading');
+
+  protected load(): void {
+    this.loadState.set('loading');
+    this.store.load().subscribe({
+      next: () => this.loadState.set('ready'),
+      error: () => this.loadState.set('error'),
+    });
+  }
+
+  ngOnInit(): void {
+    this.org.ensureLoaded().subscribe();
+    this.load();
+    if (this.tasks.tasks().length === 0) this.tasks.load().subscribe();
+
+    // Phase L4 — when arriving from a dashboard "Create BP" CTA, prefill the
+    // form with the candidate's hint and strip the query param so a refresh
+    // doesn't re-trigger the prefill.
+    const fromCandidate = this.route.snapshot.queryParamMap.get('fromCandidate');
+    if (fromCandidate) {
+      this.api.get<BpCandidate>(`/bp-candidates/${fromCandidate}`).subscribe({
+        next: (c) => this.openCreateFromCandidate(c),
+        // Candidate dismissed or expired between dashboard render and click —
+        // fall back to an empty create form so the user still gets the
+        // affordance they clicked for, instead of an unexplained no-op.
+        error: () => this.openCreate()
+      });
+      this.router.navigate([], { queryParams: {}, replaceUrl: true });
+    }
+  }
+
+  open(b: BusinessProcess): void { this.editing.set(b); }
+
+  openCreate(): void {
+    this.editing.set({
+      id: '', title: '', description: '', trigger: '', steps: '',
+      ownerUnitIds: [], controlMethod: '', consequences: '', artifactUrl: '',
+      status: 'draft', score: 0, createdBy: '', createdAt: '', updatedAt: ''
+    });
+  }
+
+  private openCreateFromCandidate(c: BpCandidate): void {
+    const titles = c.sampleTitles?.join('; ') ?? '';
+    const trigger = this.translate.instant('bp.candidate.triggerHint', {
+      keywords: c.triggerKeywords.join(', '),
+      count: c.sampleTaskIds.length
+    });
+    this.editing.set({
+      id: '',
+      title: c.triggerKeywords.join(' / '),
+      description: this.translate.instant('bp.candidate.descriptionHint', { titles }),
+      trigger,
+      steps: '',
+      ownerUnitIds: c.suggestedUnitId ? [c.suggestedUnitId] : [],
+      controlMethod: '',
+      consequences: '',
+      artifactUrl: '',
+      status: 'draft', score: 0,
+      createdBy: '', createdAt: '', updatedAt: ''
+    });
+  }
+}

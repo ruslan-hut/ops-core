@@ -1,0 +1,42 @@
+<section class="inf-band">
+  <op-inf-head [mark]="list()==='contentTiktok'?'🎵':'📦'" [label]="prefix+(titleKey() || list())" [sub]="prefix+list()+'Hint'">
+    <details class="months" #menu (toggle)="!menu.open && !s.period.months().length && s.period.months.set([day.slice(0,7)])"><summary class="inf-btn">📅 {{ period() }}</summary>
+      <div class="menu">@for (y of years();track y) {
+        <label><input type="checkbox" [checked]="yearOn(y)" (change)="toggleMonths(months(y))">{{ prefix+'year' | translate }} {{ y }}</label>
+        <div class="month-grid">@for (m of months(y);track m) {
+          <label><input type="checkbox" [checked]="s.period.months().includes(m)" (change)="toggleMonths([m])">{{ monthLabel(m,true) }}{{ m===day.slice(0,7)?' ❗':'' }}</label>
+        }</div>
+      }<button class="inf-opt" (click)="s.period.months.set([day.slice(0,7)])">{{ prefix+'current' | translate }}</button>
+      <button class="inf-opt" (click)="menu.open=false">{{ prefix+'done' | translate }}</button></div>
+    </details>
+  </op-inf-head>
+  <div class="inf-kpis">@for (st of statuses;track st;let i=$index) {
+    <button class="inf-kpi" [class.selected]="s.filters()[list()].includes(st)" [attr.aria-pressed]="s.filters()[list()].includes(st)" (click)="toggleStatus(st)">
+      <span class="k">{{ prefix+st | translate }}</span><b class="v">{{ view().counts[i] }}</b></button>
+  }<div class="inf-kpi"><span class="k">{{ prefix+'spent' | translate }}</span><b class="v">{{ money(view().spent) }}</b></div></div>
+  @if(s.months().length>1 && view().byMonth.length) {
+    <p class="inf-tiny">{{ prefix+'monthly' | translate }} @for (pair of view().byMonth;track pair[0]) {
+      {{ monthLabel(pair[0]) }} — {{ money(round(pair[1])) }} UAH{{ $last?'':' · ' }}
+    }</p>
+  }
+  @if(view().late.length){<p class="late">{{ prefix+'lateOther' | translate:{n:view().late.length} }}
+    @for(r of view().late.slice(0,6);track r.id){ {{ prefix+'due' | translate:{name:r.name,date:fmt(r.date)} }}{{ $last?'':',' }} }{{ view().late.length>6?'…':'' }}</p>}
+  @if(notice()){<p role="status" class="inf-sub">{{ notice() }}</p>}
+  <fieldset [disabled]="s.busy() || !s.ready()"><div class="inf-wrap"><table class="inf-tbl">
+    <thead><tr>@for(h of ['number','product','type','date','status','sum','paidAt','telegram','drive','comment'];track h){<th>{{ prefix+h | translate }}</th>}<th></th></tr></thead>
+    <tbody>@for(r of view().shown;track r.id;let i=$index){
+      <tr><td>{{ i+1 }}</td><td class="name">
+        @if(edit()===r.id){<op-content-product [choices]="s.choices()" (pick)="pick($event,r.id)"/><button class="icon" (click)="edit.set('')">×</button>}
+        @else { {{ r.pos && retired().has(r.pos)?'❌ ':'' }}{{ r.isNew?'🆕 ':'' }}{{ r.name }} <button class="icon" (click)="edit.set(r.id)" [attr.aria-label]="prefix+'editProduct' | translate">✎</button>}
+      </td><td><op-content-types [value]="r.types || []" (save)="save(r,{types:$event})"/></td>
+      <td><input #date type="date" [value]="r.date || ''" (change)="save(r,{date:date.value})"></td>
+      <td><select #st [class]="r.status" (change)="save(r,{status:$any(st.value)})">@for(v of statuses;track v){<option [value]="v" [selected]="(r.status || 'todo')===v">{{ prefix+v | translate }}</option>}</select>
+      @if(overdue(r,day)){<button class="icon" [title]="lateHint(r)" (click)="notice.set(lateHint(r))">❗</button>}</td>
+      <td><input #sum class="sum" inputmode="decimal" placeholder="0" [value]="r.sum ?? ''" (change)="save(r,{sum:amount(sum.value)})"></td>
+      <td><input #paid type="date" [value]="r.paidAt || ''" (change)="save(r,{paidAt:paid.value})"></td>
+      @for(k of ['tgShared','driveShared'];track k){<td><button class="share" [class.on]="$any(r)[k]" [title]="shareHint(r,$any(k))" (click)="share(r,$any(k))">{{ $any(r)[k]?'✅':'❌' }}</button></td>}
+      <td><input #comment [placeholder]="prefix+'commentPh' | translate" [value]="r.comment || ''" (change)="save(r,{comment:comment.value.trim()})"></td>
+      <td><op-content-delete (remove)="s.remove(list(),r.id)"/></td></tr>
+    }<tr><td>{{ view().shown.length+1 }}</td><td><op-content-product [choices]="s.choices()" (pick)="pick($event)"/></td><td colspan="9"></td></tr></tbody>
+  </table></div></fieldset>
+</section>

@@ -1,0 +1,91 @@
+{
+  "v": "test",
+  "built": "01.11.2026",
+  "src_sum": "abc123",
+  "contract": "Контракт індексу графа v1.3",
+  "builder": "test-builder v1",
+  "scope": "mini fixture",
+  "legend": {"r": "exec|does|in_proc|in_sub|sub_of|owner|holds|reg|reg_proc|req|links|defines|assumes|in_dir"},
+  "proc": [
+    {"id": "P001", "n": "Процес А", "owner_role": "CMO", "idx_tasks": 3, "idx_nodoc": 1, "idx_sub": 2, "idx_pos": 2},
+    {"id": "P002", "n": "Процес Б", "owner_role": null, "idx_tasks": 1, "idx_nodoc": 1, "idx_sub": 1, "idx_pos": 1}
+  ],
+  "sub": [
+    {"id": "SP001", "n": "Підпроцес 1", "proc": "P001", "sid": "SN001", "canon": "Підпроцес 1"},
+    {"id": "SP002", "n": "Підпроцес 2", "proc": "P001", "sid": "SN002", "canon": "Підпроцес 2"},
+    {"id": "SP003", "n": "Підпроцес 1", "proc": "P002", "sid": "SN001", "canon": "Підпроцес 1"}
+  ],
+  "role": [
+    {"id": "RL001", "n": "Маркетолог", "idx_tasks": 2, "idx_withdoc": 2, "idx_nodoc": 0},
+    {"id": "RL002", "n": "CMO", "idx_tasks": 1, "idx_withdoc": 0, "idx_nodoc": 1}
+  ],
+  "emp": [
+    {"id": "EM001", "n": "Артеменко Ксенія Андріївна", "roles": ["CMO"]}
+  ],
+  "res": [
+    {"id": "R001", "t": "Форма заявки", "alias": ["Форма Заявки на створення Картки"], "idx_tasks": 1, "idx_pos": 1, "idx_sub": 1, "idx_proc": 1, "prov": "gd", "addr": "https://docs.google.com/spreadsheets/d/AAA111/edit?gid=0", "src": "matrix", "enriched": true, "type": "form", "doc_status": "чинний", "sens": "high", "lang": "uk", "struct": null, "sub_pages": []},
+    {"id": "R002", "t": "Регламент процесу А", "alias": [], "idx_tasks": 1, "idx_pos": 1, "idx_sub": 1, "idx_proc": 1, "prov": "nt", "addr": "https://app.notion.com/p/workspace/Reglament-34f00000a0cc8132acb1d3cce87a6bca", "src": "matrix", "enriched": true, "type": "reg", "doc_status": "чинний", "sens": "low", "lang": "ru", "struct": "read", "sub_pages": ["Чек-лист"], "nid": "34f00000a0cc8132acb1d3cce87a6bca", "in_catalog": true, "cat_pos": 2, "cat_t": "Регламент процесу А (каталог)", "dirs": ["ПРОДУКТ"], "sect": "РЕГЛАМЕНТИ"},
+    {"id": "R003", "t": "Блок-схема процесу", "alias": [], "idx_tasks": 1, "idx_pos": 1, "idx_sub": 1, "idx_proc": 1, "prov": "gd", "addr": "https://drive.google.com/file/d/BBB222/view", "src": "matrix", "enriched": true, "type": "flow", "doc_status": "unknown", "sens": "med", "lang": "uk", "struct": null},
+    {"id": "K001", "t": "База знань", "alias": [], "type": "train", "prov": "nt", "nid": "32200000a0cc8023bf8cee4851bcb2e6", "addr": "https://app.notion.com/p/32200000a0cc8023bf8cee4851bcb2e6", "src": "catalog", "st": "unknown", "sens": null, "enriched": false, "in_matrix": false, "in_catalog": true, "cat_pos": 1, "dirs": ["ПРОДУКТ"], "sect": "БАЗИ ЗНАНЬ"}
+  ],
+  "new_res": [
+    {"id": "NR-01", "t": "Чек-лист партнера", "prov": "nt", "addr": "https://app.notion.com/p/35000000a0cc812f8c06d64956f811c5", "type": "checklist", "st": "unknown", "found_in": "R002", "src": "inbound_link", "in_matrix": false}
+  ],
+  "proc_reg": [
+    {"proc": "P001", "n": "Процес А", "res": "R002", "where": "matrix_read", "how": "name"},
+    {"proc": "P002", "n": "Процес Б", "res": null, "where": null, "how": null}
+  ],
+  "conc": [
+    {"id": "C001", "n": "Форма заявки на створення картки", "kind": "form", "alias": ["Заявка на картку"], "def_by": ["R001", "R002"], "asm_by": ["R003"]},
+    {"id": "C002", "n": "Discovery-дзвінок", "kind": "procedure", "alias": [], "def_by": [], "asm_by": ["R002"]}
+  ],
+  "defects": [
+    {"id": "DFaaaaaa", "ref": "D001", "key": "оунер", "cls": "D3", "obj": "P002", "t": "процес «Процес Б» без призначеного оунера", "eff": "бот не може назвати точку ескалації", "src": "розрахунок", "proc": ["P002"]},
+    {"id": "DFbbbbbb", "ref": "C001", "key": "версії", "cls": "D5", "obj": "каталог №1, №2", "t": "«База знань» — версії без позначки чинної", "eff": "бот не може сказати, яка версія чинна", "src": "каталог", "proc": []},
+    {"id": "DFcccccc", "ref": "D002", "key": "без_посади", "cls": "D1", "obj": "рядок 3", "t": "задача «Задача два» без виконавця в матриці", "eff": "ребро exec не будується", "src": "індекс", "proc": ["P001"]}
+  ],
+  "task": [
+    {"id": "T0001", "row": 2, "t": "Задача один", "pos": "Маркетолог", "emp": null, "sub": "Підпроцес 1", "docs": [["R001", "tool"], ["R002", "reg"]], "procs": ["Процес А"]},
+    {"id": "T0002", "row": 3, "t": "Задача два", "pos": "Маркетолог", "emp": null, "sub": "Підпроцес 2", "docs": [["R003", "flow"]], "procs": ["Процес А"]},
+    {"id": "T0003", "row": 4, "t": "Задача три", "pos": "CMO", "emp": "Артеменко Ксенія Андріївна", "sub": "Підпроцес 1", "docs": [], "procs": ["Процес А", "Процес Б"]}
+  ],
+  "edges": [
+    {"r": "exec", "a": "T0001", "b": "RL001", "s": "matrix", "c": 1.0},
+    {"r": "exec", "a": "T0002", "b": "RL001", "s": "matrix", "c": 1.0},
+    {"r": "exec", "a": "T0003", "b": "RL002", "s": "matrix", "c": 1.0},
+    {"r": "in_proc", "a": "T0001", "b": "P001", "s": "matrix", "c": 1.0},
+    {"r": "in_proc", "a": "T0002", "b": "P001", "s": "matrix", "c": 1.0},
+    {"r": "in_proc", "a": "T0003", "b": "P001", "s": "matrix", "c": 1.0},
+    {"r": "in_proc", "a": "T0003", "b": "P002", "s": "matrix", "c": 1.0},
+    {"r": "in_sub", "a": "T0001", "b": "SP001", "s": "matrix", "c": 1.0},
+    {"r": "in_sub", "a": "T0002", "b": "SP002", "s": "matrix", "c": 1.0},
+    {"r": "in_sub", "a": "T0003", "b": "SP001", "s": "matrix", "c": 1.0},
+    {"r": "in_sub", "a": "T0003", "b": "SP003", "s": "matrix", "c": 1.0},
+    {"r": "does", "a": "T0003", "b": "EM001", "s": "matrix", "c": 1.0},
+    {"r": "owner", "a": "P001", "b": "RL002", "s": "matrix", "c": 1.0},
+    {"r": "sub_of", "a": "SP001", "b": "P001", "s": "struct", "c": 1.0},
+    {"r": "sub_of", "a": "SP002", "b": "P001", "s": "struct", "c": 1.0},
+    {"r": "sub_of", "a": "SP003", "b": "P002", "s": "struct", "c": 1.0},
+    {"r": "holds", "a": "EM001", "b": "RL002", "s": "matrix", "c": 1.0},
+    {"r": "reg", "a": "T0001", "b": "R001", "s": "matrix", "c": 1.0, "k": "tool", "o": "tool", "why": "форма-реєстр"},
+    {"r": "reg", "a": "T0001", "b": "R002", "s": "matrix", "c": 1.0, "k": "describes", "o": "reg", "why": "регламент дає порядок дій"},
+    {"r": "reg", "a": "T0002", "b": "R003", "s": "matrix", "c": 1.0, "k": "wrong", "o": "flow", "why": "предмета задачі у схемі немає"},
+    {"r": "req", "a": "R002", "b": "R001", "s": "derived", "c": 0.65, "status": "підтверджено", "by": "O.K.", "on": "18.09.2026", "e": "регламент посилається на форму", "cand": "E-001"},
+    {"r": "defines", "a": "R001", "b": "C001", "s": "llm", "c": 0.8},
+    {"r": "defines", "a": "R002", "b": "C001", "s": "llm", "c": 0.8},
+    {"r": "assumes", "a": "R003", "b": "C001", "s": "llm", "c": 0.8},
+    {"r": "assumes", "a": "R002", "b": "C002", "s": "llm", "c": 0.8},
+    {"r": "in_dir", "a": "K001", "b": "DIR01", "s": "catalog", "c": 1.0},
+    {"r": "reg_proc", "a": "R002", "b": "P001", "s": "auto:name", "c": 1.0, "k": "concerns", "e": "назва процесу збігається з назвою документа"},
+    {"r": "links", "a": "R002", "b": "https://app.notion.com/p/35000000a0cc812f8c06d64956f811c5", "s": "doc", "c": 1.0, "ctx": "дочірня сторінка"}
+  ],
+  "stats": {
+    "tasks": 3, "processes": 2, "subprocesses": 3, "positions": 2, "employees": 1, "documents": 3,
+    "concepts": 2, "edges": 28, "tasks_with_doc": 2, "tasks_no_doc": 1, "defects": 3,
+    "defects_by_key": {"оунер": 1, "версії": 1, "без_посади": 1},
+    "catalog_positions": 2, "catalog_pages": 2, "docs_unique_total": 5
+  },
+  "dir": [
+    {"id": "DIR01", "n": "ПРОДУКТ", "mat": 1, "pos": 1}
+  ]
+}

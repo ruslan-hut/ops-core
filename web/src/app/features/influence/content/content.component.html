@@ -1,0 +1,43 @@
+<nav class="inf-opts subtabs">@for(t of tabs;track t){
+  <button class="inf-opt" [class.inf-opt--on]="tab()===t" (click)="open(t)">{{ prefix+t | translate }}{{ count(t)?' · '+count(t):'' }}</button>
+}</nav>
+@if(s.error()){<p role="alert" class="inf-msg--err">{{ prefix+'failed' | translate }} <button class="inf-opt" (click)="s.load()">{{ prefix+'retry' | translate }}</button></p>}
+@if(tab()==='have'){
+  <section class="inf-band"><op-inf-head icon="box" [label]="prefix+'have'"/>
+    <div class="inf-block"><p>{{ prefix+'laterDrive' | translate }}</p><p>{{ prefix+'laterSample' | translate }}</p></div>
+  </section>
+} @else if(tab()==='contentNew'){
+  <section class="inf-band"><op-inf-head mark="🆕" [label]="prefix+'contentNew'" [sub]="prefix+'newHint'"/>
+  <div class="inf-kpis">@for(k of ['ready','planned','moved'];track k;let i=$index){
+  <div class="inf-kpi"><span class="k">{{ prefix+k | translate }}</span><b class="v">{{ counts()[i] }}</b></div>}</div>
+  <fieldset [disabled]="s.busy() || !s.ready()">
+    <div class="inf-filters"><label class="inf-btn inf-btn--solid picker">{{ prefix+'upload' | translate }}
+      <input type="file" accept=".xlsx,.csv" #fileInput (change)="file(fileInput)"></label>
+      @if(s.state().file;as f){<span class="inf-sub">{{ prefix+'fileInfo' | translate:f }}</span>}
+      @else{<span class="inf-sub">{{ prefix+'noFile' | translate }}</span>}
+    </div>
+    @if(preview();as p){<div class="inf-card"><b>{{ prefix+'verify' | translate }}</b>
+      <p>{{ prefix+'preview' | translate:{file:p.info.name,n:p.info.count,ready:p.info.ready,added:p.added,upgraded:p.upgraded} }}</p>
+      <div class="inf-wrap"><table class="inf-tbl"><thead><tr>@for(h of ['novelty','sample','inPult'];track h){<th>{{ prefix+h | translate }}</th>}</tr></thead>
+      <tbody>@for(r of p.rows;track $index){<tr><td>{{ r.name }}</td><td>{{ prefix+(r.ready?'ready':'planned') | translate }}</td>
+      <td>{{ prefix+(r.exists?'exists':'newItem') | translate }}</td></tr>}</tbody></table></div>
+      @if(p.info.count>40){<p>{{ prefix+'previewCap' | translate:{n:p.info.count} }}</p>}
+      <div><button class="inf-btn inf-btn--solid" (click)="commit()">{{ prefix+'saveFile' | translate }}</button>
+      <button class="inf-btn" (click)="preview.set(undefined)">{{ prefix+'cancel' | translate }}</button></div></div>}
+    @if(message()){<p role="status">{{ prefix+message() | translate }}</p>}
+    <div class="inf-wrap"><table class="inf-tbl"><thead><tr>@for(h of ['number','novelty','sample','type','nuances','toOrder'];track h){
+      <th>{{ prefix+h | translate }}</th>}<th></th></tr></thead>
+    <tbody>@for(n of novelties();track n.id;let i=$index){
+      <tr><td>{{ i+1 }}</td><td><input #name [value]="n.name" [title]="n.file || ''" [disabled]="rank(n)===2" (change)="save(n,{name:name.value.trim()})"></td>
+      <td><select #st [class]="n.sample" [disabled]="rank(n)===2" [title]="n.sampleAt || ''" (change)="sample(n,st.value)">
+        @for(v of ['planned','ready'];track v){<option [value]="v" [selected]="n.sample===v">{{ prefix+v | translate }}</option>}</select>
+      </td><td><op-content-types [disabled]="rank(n)===2" [value]="n.types || []" (save)="save(n,{types:$event})"/></td>
+      <td><input #nuances [disabled]="rank(n)===2" [value]="n.nuances || ''" [placeholder]="prefix+'nuancesPh' | translate" (change)="save(n,{nuances:nuances.value.trim()})"></td>
+      <td>@if(rank(n)===2){<button class="inf-opt received" (click)="open('contentOrders')">{{ prefix+'inOrder' | translate }}</button>}
+      @else if(confirm()===n.id){ {{ prefix+'confirmMove' | translate }}
+        <button class="inf-opt" (click)="move(n,true)">{{ prefix+'yes' | translate }}</button><button class="inf-opt" (click)="confirm.set('')">{{ prefix+'no' | translate }}</button>}
+      @else{<button class="inf-opt" [title]="prefix+'send' | translate" (click)="move(n)">→</button>}</td>
+      <td><op-content-delete (remove)="s.remove('contentNew',n.id)"/></td></tr>
+    }<tr><td>{{ novelties().length+1 }}</td><td><input #addName [placeholder]="prefix+'newPh' | translate" (keydown.enter)="add(addName)"></td><td colspan="5"></td></tr></tbody></table></div>
+  </fieldset></section>
+} @else {<op-content-orders [list]="tab()==='contentOrders'?'contentOrders':'contentTiktok'"/>}

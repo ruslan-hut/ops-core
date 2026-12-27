@@ -1,0 +1,146 @@
+{
+  "slug": "wiki-editor",
+  "order": 8,
+  "icon": "edit_note",
+  "eyebrow": "Processes and knowledge",
+  "title": "How to keep your own wiki section",
+  "subtitle": "For chiefs with the “Wiki editor” right",
+  "summary": "How to create a section and a subsection, add and edit a document, who it is open to and what you may change.",
+  "audience": "Chiefs with the “Wiki editor” right, and admins",
+  "sections": [
+    {
+      "type": "p",
+      "text": "The wiki is the company's library of documents. Documents sit in sections, and a section may have subsections. Department chiefs keep sections of their own in the wiki: their department's regulations, instructions and references."
+    },
+    {
+      "type": "h1",
+      "text": "Who may keep a section"
+    },
+    {
+      "type": "p",
+      "text": "The “Wiki editor” right is given by an OpsCore admin, on the person's card under Users. A chief's post does not give it: ask an admin for it."
+    },
+    {
+      "type": "list",
+      "items": [
+        "Create sections and subsections.",
+        "Add documents to your sections and edit them.",
+        "Rename, reorder and delete your sections."
+      ]
+    },
+    {
+      "type": "p",
+      "text": "Without the right the wiki is read only. Admins may change everything."
+    },
+    {
+      "type": "h1",
+      "text": "How to create a section and a subsection"
+    },
+    {
+      "type": "list",
+      "items": [
+        "Open Wiki in the menu.",
+        "Press “Section” at the top right, enter a name and press “Create”.",
+        "The new section opens at once. To add a subsection to it, press “Subsection” under the section's name."
+      ]
+    },
+    {
+      "type": "p",
+      "text": "A subsection cannot have subsections of its own: the wiki has two levels, section and subsection. Under your section's name there are also “Settings” (its name and the access of new documents), the up and down arrows (the order of sections in the list) and “Delete”."
+    },
+    {
+      "type": "h1",
+      "text": "How to add a document"
+    },
+    {
+      "type": "list",
+      "items": [
+        "Open your section or subsection and press “Document”.",
+        "Fill in the title and, if needed, a summary (a sentence or two on what the document is) and a category.",
+        "In the Access block, choose who will read the document (see below).",
+        "Write the text in the “Text (Markdown)” field.",
+        "Switch to Preview to see the document as its readers will, then press Save."
+      ]
+    },
+    {
+      "type": "h2",
+      "text": "How to write the text"
+    },
+    {
+      "type": "p",
+      "text": "The text is written in Markdown, a simple markup you see right in the text."
+    },
+    {
+      "type": "example",
+      "text": "# Heading\n## Subheading\n- list item\n1. numbered item\n**bold text**\n[link text](https://address)\n![caption](https://picture-address)"
+    },
+    {
+      "type": "p",
+      "text": "A picture is inserted by a link to it. On save OpsCore copies the picture in, so the document does not depend on whether it stays at that link."
+    },
+    {
+      "type": "h2",
+      "text": "How to edit a document"
+    },
+    {
+      "type": "p",
+      "text": "Open the document and press Edit. Next to it is Delete, if the document is no longer needed. A document can be moved to another section of yours in the editor's “Wiki section” field."
+    },
+    {
+      "type": "h1",
+      "text": "What you may change"
+    },
+    {
+      "type": "p",
+      "text": "You may change only what you created: your sections, your subsections and your documents. Other people's sections and documents you read, but there are no edit buttons there."
+    },
+    {
+      "type": "callout",
+      "tone": "info",
+      "text": "Need to change something in someone else's section or document? Ask its author or an OpsCore admin. The same when a document should go into someone else's section: its author or an admin can create a subsection for you or move the document."
+    },
+    {
+      "type": "h1",
+      "text": "How to delete a section"
+    },
+    {
+      "type": "p",
+      "text": "Only an empty section can be deleted — no documents, no subsections. Move or delete the documents and subsections first, then delete the section."
+    },
+    {
+      "type": "p",
+      "text": "If OpsCore says the section is not empty but you see nothing in it, it holds a document closed to you. Ask an admin."
+    },
+    {
+      "type": "h1",
+      "text": "Who sees a document"
+    },
+    {
+      "type": "list",
+      "items": [
+        "Whole company — everyone reads it.",
+        "Chiefs — only the company's unit heads.",
+        "Department — only the people of the chosen department and its heads. You may pick a department you manage.",
+        "Chosen people — only the people you name."
+      ]
+    },
+    {
+      "type": "p",
+      "text": "The author and admins always read the document. Under the Access block you see “Who has access” at once — who will read the document and who may change it. On the document's page the “Who has access” button opens that list (only those who may edit the document see it)."
+    },
+    {
+      "type": "p",
+      "text": "In a section's Settings you choose who sees the section's new documents: it is filled into every new document, and the author may change it. Documents already in the section stay as they are. An empty section is seen only by you and admins — others see it once a document lands in it."
+    },
+    {
+      "type": "note",
+      "icon": "menu_book",
+      "title": "Open the wiki",
+      "body": "Create your section or add a document to one you have.",
+      "link": {
+        "route": "/wiki",
+        "label": "Wiki"
+      }
+    }
+  ]
+}

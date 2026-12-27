@@ -1,0 +1,217 @@
+# Production config TEMPLATE.
+#
+# CI (.github/workflows/deploy.yml) substitutes the dollar-brace placeholders
+# below from GitHub Actions secrets/vars, then scp's the rendered file to
+# /etc/conf/opscore.yml on the server.
+#
+# DO NOT fill in real values here — they belong in GitHub repo secrets.
+# String values are quoted so YAML stays parse-clean even when secrets contain
+# base64 plus/slash/equals or other special chars.
+
+env: prod
+time_zone: "${TIME_ZONE}"
+# Daily files: /var/log/opscore/api-YYYY-MM-DD.log (JSONL), pruned after
+# log_retention_days. log_buffer = records kept in memory for the admin Logs screen.
+log_path: /var/log/opscore/api.log
+log_retention_days: 14
+log_buffer: 5000
+public_url: "${PUBLIC_URL}"
+# Short-link domain; redirects to public_url keeping the path.
+short_url: "${SHORT_URL}"
+
+listen:
+  bind_ip: 127.0.0.1
+  port: "${PORT}"
+  cors_origins: "${CORS_ORIGINS}"
+
+jwt:
+  secret: "${JWT_SECRET}"
+  access_ttl: ${JWT_ACCESS_TTL}
+  refresh_ttl: ${JWT_REFRESH_TTL}
+
+# Sign-in to the company's services through OpsCore (OpenID Connect). The
+# signing key is generated ON THE SERVER, never in CI or git:
+#   openssl ecparam -name prime256v1 -genkey -noout -out /etc/conf/opscore-oidc-1.pem
+#   chown opscore: /etc/conf/opscore-oidc-1.pem && chmod 600 /etc/conf/opscore-oidc-1.pem
+# The first file signs, every file is published at /api/v1/oauth/jwks:
+# rotate by putting the new key first and keeping the old one until its
+# tokens have expired (access_ttl). A missing file switches OIDC off with an
+# error in the log; the rest of OpsCore runs on.
+oidc:
+  key_files: ["/etc/conf/opscore-oidc-1.pem"]
+  access_ttl: 15m
+  refresh_ttl: 720h
+
+mongo:
+  uri: "${MONGO_URI}"
+  database: ${MONGO_DB}
+
+seed:
+  on_boot: ${SEED_ON_BOOT}
+  admin_email: "${ADMIN_EMAIL}"
+  admin_name: "${ADMIN_NAME}"
+
+# The bot's mention copy and quiet hours default from here (built-in defaults
+# when absent); an admin overrides them on the Telegram page at runtime. The
+# token is read only here.
+telegram:
+  bot_token: "${TELEGRAM_BOT_TOKEN}"
+
+# The defaults for outgoing mail. An admin can override every field on the
+# Mail page (app_settings.mail), the Brevo key included (write-only); a reset
+# there returns to these values.
+mailer:
+  enabled: ${MAILER_ENABLED}
+  provider: brevo
+  api_key: "${BREVO_API_KEY}"
+  sender_email: "${MAIL_FROM}"
+  sender_name: "${MAIL_FROM_NAME}"
+  reply_to: "${MAIL_REPLY_TO}"
+
+# notion_import holds the workspace integration secret, read by the document
+# portal's page fetch (POST /api/v1/documents/fetch-preview on a notion.so
+# URL). The key keeps its name from the removed task importer. Leave it empty
+# to disable Notion fetches (they return notion_not_configured). The
+# integration must be shared with each source page in Notion, otherwise the
+# API sees zero pages despite workspace-owner access.
+notion_import:
+  token: "${NOTION_TOKEN}"
+
+# miro powers the document portal's board-preview fetch (admin/chief,
+# POST /api/v1/documents/fetch-preview on a miro.com URL). token is a Miro
+# REST API token; leave it empty to disable board fetching (the endpoint
+# returns miro_not_configured — link-only registration still works).
+miro:
+  token: "${MIRO_TOKEN}"
+
+# 1C integration.
+#
+# The API key 1C sends as X-API-Key is NOT here — it lives in the
+# app_settings Mongo document and is generated/rotated from the admin UI
+# (POST /api/v1/admin/settings/onec-key), because rotating a credential
+# shouldn't need a deploy. An empty key means the push endpoints are closed;
+# there is no separate "enabled" flag.
+#
+# allow_cidrs is the exception that stays in config: it can lock 1C out, so
+# a typo entered through the admin UI would leave no UI path back. Empty
+# means any source may call (guarded by the API key alone). Set it to the
+# 1C server's egress address once that's known — comma-separated CIDRs or
+# bare addresses, e.g. "203.0.113.7/32".
+#
+# encoding applies only to the older loopback CSV importer
+# (POST /admin/onec/import), not to the push endpoints.
+onec:
+  encoding: "${ONEC_ENCODING}"
+  allow_cidrs: "${ONEC_ALLOW_CIDRS}"
+
+# MCP endpoint (/api/v1/mcp) — the responsibility-graph toolset for the
+# external "Мозок" agent. Enabled by default (CI renders MCP_ENABLED with
+# a true fallback; no other config needed — callers authenticate with
+# per-user JWTs). Set the MCP_ENABLED repo var to false to unmount it.
+# work_tasks adds list_work_tasks / get_work_task (MCP_WORK_TASKS repo var,
+# false by default); work_tasks_write adds create/update/move/comment on top
+# (MCP_WORK_TASKS_WRITE, false by default, needs work_tasks).
+# materials adds list_materials / get_material (MCP_MATERIALS, false by
+# default); materials_write adds create/update/link_material on top
+# (MCP_MATERIALS_WRITE, false by default, needs materials).
+# get_document_content is always on, gated by each document's sensitivity
+# card (only "low" is served); graph_write registers the knowledge-
+# graph write tools (MCP_GRAPH_WRITE, false by default; the handlers still
+# require the graph_editor grant). graph.drive_folder_id lets the import
+# wizard pull graph.json from the architect's Drive folder with the service
+# account in graph.credentials_file (rendered from the GRAPH_SA_JSON secret).
+# enabled mounts the endpoint at start and is read only here; the tool-group
+# switches below are defaults an admin overrides on the MCP page at runtime.
+mcp:
+  enabled: ${MCP_ENABLED}
+  work_tasks: ${MCP_WORK_TASKS}
+  work_tasks_write: ${MCP_WORK_TASKS_WRITE}
+  materials: ${MCP_MATERIALS}
+  materials_write: ${MCP_MATERIALS_WRITE}
+  graph_write: ${MCP_GRAPH_WRITE}
+  graph:
+    drive_folder_id: "${GRAPH_DRIVE_FOLDER_ID}"
+    credentials_file: "${GRAPH_CREDENTIALS_FILE}"
+
+# Bot-guide «Мозок» (Telegram /guide). The instruction file is
+# not in the repository: it is put on the server by hand, or an admin writes
+# the text in the admin UI.
+# The on/off switch, the Anthropic key, the model and the limits are NOT
+# here: an admin sets them on the Integrations screen (app_settings).
+guide:
+  prompt_path: /etc/conf/brain.md
+
+# Encrypts card numbers in the payment request mirror: base64 of 32 random bytes
+# (PAYMENT_CARD_KEY secret). Empty: card numbers are not stored.
+payment_requests:
+  card_key: "${PAYMENT_CARD_KEY}"
+  # 1C's HTTP service PaymentRequests for the request form (vars
+  # PAYMENT_ONEC_URL, PAYMENT_ONEC_USER; secret PAYMENT_ONEC_PASSWORD).
+  # Empty URL: the form is off.
+  onec_url: "${PAYMENT_ONEC_URL}"
+  onec_user: "${PAYMENT_ONEC_USER}"
+  onec_password: "${PAYMENT_ONEC_PASSWORD}"
+  # The automatic check of accepted requests (T22fd2e41): invoice against
+  # request, return to Доработка, payment prepared in monobank through
+  # the bank gateway. Var PAYMENT_CHECK (true to switch on; needs onec_url), var
+  # PAYMENT_BANK_URL (e.g. https://bank.example.com), secret PAYMENT_BANK_KEY
+  # (the bank gateway's API key). Empty bank URL: checked requests wait before the bank.
+  check: ${PAYMENT_CHECK}
+  # Var PAYMENT_CHECK_MODE: "observe" (default) — the check only records
+  # remarks in OpsCore, no return to 1C, nothing to the bank; "act" — returns
+  # mismatches to Доработка and prepares payments in monobank (T6e22eacf).
+  check_mode: "${PAYMENT_CHECK_MODE}"
+  bank_url: "${PAYMENT_BANK_URL}"
+  bank_key: "${PAYMENT_BANK_KEY}"
+
+# «Аудит 1С»: names for the references in the agent's records come from
+# onec-mcp's REST resolve endpoint (var ONEC_AUDIT_RESOLVER_URL;
+# secret ONEC_AUDIT_RESOLVER_KEY — OpsCore's MCP key, scope mcp:resolve:refs;
+# URL = onec-mcp's address + /refs/resolve).
+# Empty URL: the web shows the UUIDs.
+onec_audit:
+  resolver_url: "${ONEC_AUDIT_RESOLVER_URL}"
+  resolver_key: "${ONEC_AUDIT_RESOLVER_KEY}"
+  # Source allowlist for the run wrapper's machine route
+  # (/api/v1/integrations/onec-audit/runs): comma-separated CIDRs or bare
+  # addresses; empty = the key alone. Key and account: admin console,
+  # /admin/integrations/onec-audit.
+  runner_allow_cidrs: ""
+
+# Marketing section (influence): encrypts bloggers' delivery details —
+# address, phone, e-mail (INFLUENCE_PERSONAL_KEY secret, base64 of 32 random
+# bytes). Empty: the details are not stored.
+influence:
+  personal_key: "${INFLUENCE_PERSONAL_KEY}"
+  # The product team's sheet with «Є зразок для контенту» (read-only, via the
+  # service account the sheet is shared with). Empty: the sync stays off.
+  samples:
+    spreadsheet_id: "${INFLUENCE_SAMPLES_SHEET_ID}"
+    sheet_title: "${INFLUENCE_SAMPLES_SHEET_TITLE}"
+    credentials_file: "" # falls back to sheets.credentials_file
+    interval: 24h
+  # The brand's own Instagram pages, without the @ (INFLUENCE_PAGE_MAIN,
+  # INFLUENCE_PAGE_WORLD). Ads store the page, so set them before the first ad.
+  brand_pages:
+    main: "${INFLUENCE_PAGE_MAIN}"
+    world: "${INFLUENCE_PAGE_WORLD}"
+
+# Working hours of the time report's automatic count («В роботі (авто)»),
+# in time_zone. work_days: ISO weekdays, 1 = Monday … 7 = Sunday.
+time_report:
+  work_start: "09:00"
+  work_end: "18:00"
+  work_days: [1, 2, 3, 4, 5]
+  # A stopwatch entry longer than this is cut to it (and marked truncated);
+  # clocks started on a working day stop at work_end.
+  timer_cap_hours: 10
+
+# Office PCs' cleanup reports (package workstations). The key the script
+# sends is in app_settings (Administration → Робочі ПК), not here. The daily
+# check runs on time_report.work_days at check_at (time_zone) and flags an
+# active PC with no run for silent_workdays working days. allow_cidrs, like
+# onec.allow_cidrs, optionally limits where reports may come from.
+workstations:
+  silent_workdays: 2
+  check_at: "09:00"
+  allow_cidrs: ""

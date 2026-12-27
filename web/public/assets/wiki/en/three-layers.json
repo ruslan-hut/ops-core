@@ -1,0 +1,78 @@
+{
+  "slug": "three-layers",
+  "order": 3,
+  "icon": "layers",
+  "eyebrow": "Management system",
+  "title": "Three layers of management work",
+  "subtitle": "Unpacking · Control · Generation",
+  "summary": "All three layers are built on one skill — turning a problem into a concrete task with a number, a deadline and an owner.",
+  "audience": "Companion to the task setting & unpacking standard",
+  "sections": [
+    { "type": "h1", "text": "1. Why this document" },
+    { "type": "p", "text": "The “task setting & unpacking standard” describes how to unpack CEO tasks for executors. But unpacking is only one of three layers of a manager’s work. This document explains all three, why they’re connected, and how to grow each." },
+    { "type": "p", "text": "Each layer is harder than the last. But all three are built on the same skill — turning a problem into a concrete, executable task with a number, a deadline and an owner." },
+
+    { "type": "h1", "text": "2. Layer 1. Unpacking CEO tasks" },
+    { "type": "h2", "text": "What it is" },
+    { "type": "p", "text": "CEO sets a strategic task in 3–5 sentences (WHAT + WHY + CRITERIA + DEADLINE). COO/head adds operational details (WHO + HOW + WITH WHAT + WHERE) and hands it to the executor. About 10–15% of a manager’s time." },
+    { "type": "h2", "text": "Why it ties to layer 2" },
+    { "type": "p", "text": "Unpacking is the skill of turning a short task into a full instruction. Controlling subordinates is the same skill, only the source of the task is different. Instead of “the CEO wrote it”, it’s “I saw the deviation in the numbers myself.”" },
+    { "type": "callout", "tone": "info", "text": "If a manager hasn’t learned to unpack CEO tasks, they will set tasks for their own subordinates just as poorly. It’s the same skill." },
+    { "type": "note", "icon": "view_kanban", "title": "In OpsCore", "body": "Layer 1 lives on the unpack tab inside every task: how to do it, what resources to use, who to report to, and the checkpoints. A task can't leave the backlog until it's been unpacked.", "link": { "route": "/kanban", "label": "Unpack on Kanban" }},
+
+    { "type": "h1", "text": "3. Layer 2. Controlling subordinates" },
+    { "type": "h2", "text": "What it is" },
+    { "type": "p", "text": "COO controls department heads. Heads control their staff. Control is not “I looked and stayed quiet”. Control is a cycle: look at the numbers → find a deviation → set a task for the subordinate → verify the result." },
+    { "type": "h2", "text": "Case. B2B conversion drop" },
+    { "type": "callout", "tone": "danger", "text": "Control without unpacking (wrong). COO sees: B2B new-client conversion dropped from 18% to 11%. Writes: “Andrii, conversion is down, pull it up.” What does the manager do? Nothing. A week later — same thing." },
+    { "type": "callout", "tone": "info", "text": "Control with unpacking (right). “Andrii, April conversion 11%, target 18%. Cause: too few first calls on the cold base — you have 15 contacts/week, target is 25. Task: 5 first calls daily, log in CRM. Goal: 17% conversion by 31.05. Send me the number every Friday.”" },
+    { "type": "h2", "text": "Control vs monitoring" },
+    { "type": "list", "items": [
+      "Monitoring — looking at the dashboard.",
+      "Control — every deviation produces a task that gets verified a week later.",
+      "Dashboard without tasks = monitoring = zero effect."
+    ]},
+    { "type": "note", "icon": "insights", "title": "In OpsCore", "body": "Analytics shows the company picture — completion rate, average time to close, top blockers, overdue by role — and a management-health view per manager: how often they unpack, how many check-ins they do a week, what they leave overdue, and how many BPs they've designed.", "link": { "route": "/analytics", "label": "Analytics" }},
+
+    { "type": "h1", "text": "4. Layer 3. Generating tasks and creating BPs" },
+    { "type": "h2", "text": "What it is" },
+    { "type": "p", "text": "The hardest layer. Layers 1 and 2 are reactive: a task arrived → unpack it; a deviation appeared → fix it. Layer 3 is proactive: I see a pattern → design a systemic solution → build a process → roll it out." },
+    { "type": "h2", "text": "Case. From a one-off task to a BP — client complaints" },
+    { "type": "list", "items": [
+      "Step 1. CSO reports: one B2B complaint open for 12 days. CPO handled it manually. Layer 2 — fine.",
+      "Step 2. Two weeks later COO sees: 4 more open complaints, 3 of them >7 days. That’s a pattern.",
+      "Step 3. COO asks: “Why aren’t complaints closing on time?” — no process, no SLA.",
+      "Step 4. COO files a BP task: design a process with SLA ≤5 days. Deadline 2 weeks.",
+      "Step 5. PM writes the process in Notion, pilots it on one complaint, presents to the team.",
+      "Step 6. A month later COO checks the average closing time."
+    ]},
+    { "type": "p", "text": "Result: instead of an endless “sort out the complaint” by hand, there’s a BP that works for the whole company." },
+    { "type": "note", "icon": "account_tree", "title": "In OpsCore", "body": "Business processes use a 7-point gate — done only when all seven are in place — and a mandatory liveness check every 30 days. The dashboard surfaces the ones waiting for your confirmation.", "link": { "route": "/bp", "label": "Business processes" }},
+
+    { "type": "h1", "text": "5. How to grow each layer" },
+    { "type": "h2", "text": "Layer 1. Unpacking — 2–4 weeks" },
+    { "type": "list", "items": [
+      "CEO sets the task as usual.",
+      "Before forwarding to the executor, the manager shows the unpacked card to the CEO.",
+      "CEO reviews in 30 seconds: WHO + HOW + WITH WHAT + WHERE present?",
+      "After 5–7 iterations the manager fills it out automatically."
+    ]},
+    { "type": "h2", "text": "Layer 2. Control — 1–2 months" },
+    { "type": "list", "items": [
+      "Weekly checklist: 5 metrics per direct report.",
+      "Every Monday — Power BI / dashboard: find deviations.",
+      "Every deviation → a task to the report with a number and a deadline.",
+      "On the 1:1 the CEO asks: “How many deviations did you find? How many tasks did you set? Show me.”"
+    ]},
+    { "type": "h2", "text": "Layer 3. Generation — 3–6 months" },
+    { "type": "list", "items": [
+      "Tool 1. CEO asks every week: “Which problem repeated in 2+ places this month?”",
+      "Tool 2. “Task on a task”: every 2 weeks the manager brings one self-generated task.",
+      "Tool 3. Pipeline “problem → BP”: take a one-off solved task and walk it through to a systemic solution."
+    ]},
+
+    { "type": "h1", "text": "6. Bottom line" },
+    { "type": "p", "text": "Unpacking CEO tasks is not a separate function — it’s the base skill all three layers are built on. Whoever can’t unpack someone else’s task can’t set their own well. Whoever can’t set their own won’t see the pattern and won’t build the process." },
+    { "type": "p", "text": "The company scales only if managers operate on all three layers. Otherwise the company is bottlenecked by one CEO." }
+  ]
+}

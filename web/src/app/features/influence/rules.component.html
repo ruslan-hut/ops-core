@@ -1,0 +1,71 @@
+<section class="inf-band inf-rules">
+  <op-inf-head mark="📋" label="influenceRules.title" sub="influenceRules.subtitle" />
+  @if (error()) {
+    <p role="alert">{{ 'influenceRules.failed' | translate }}</p>
+    <ds-button (click)="load()">{{ 'influenceRules.retry' | translate }}</ds-button>
+  }
+  @if (data(); as rules) {
+    <div class="rules">
+      @for (section of sections; track section[0]) {
+        <details class="racc">
+          <summary><span class="remo">{{ section[1] }}</span><span class="rtitle">{{ 'influenceRules.' + section[0] + '.title' | translate }}</span><span class="chev">▾</span></summary>
+          <div class="rbody">
+            @if (section[0] !== 'cells') {
+              <div [innerHTML]="'influenceRules.' + section[0] + '.body' | translate:args()"></div>
+            }
+            @switch (section[0]) {
+              @case ('cells') {
+                <p class="sub">{{ 'influenceRules.intro' | translate }}</p>
+                <ds-input class="ciq" type="search" [placeholder]="'influenceRules.search' | translate" [ngModel]="query()" (ngModelChange)="query.set($event)" />
+                @for (group of matches(); track group.title) {
+                  <h4 class="rsub">{{ group.title }}</h4>
+                  @for (table of group.tables; track table.name) {
+                    <details class="ciacc" #accordion [open]="!!query().trim() || expanded.has(group.title + table.name)" (toggle)="toggleTable(group.title + table.name, accordion.open)">
+                      <summary>{{ table.name }} <span class="sub"> · {{ table.count }}</span></summary>
+                      <div class="tablewrap"><table class="citbl"><thead><tr>
+                        @for (col of ['cell','meaning','owner','formula']; track col) { <th>{{ 'influenceRules.' + col | translate }}</th> }
+                      </tr></thead><tbody>
+                        @for (row of table.rows; track row) { <tr><td><b>{{ row[0] }}</b></td><td>{{ row[1] }}</td><td class="sub">{{ row[2] }}</td><td>{{ row[3] }}</td></tr> }
+                      </tbody></table></div>
+                    </details>
+                  }
+                }
+              }
+              @case ('content') {
+                <details class="stylebox">
+                  <summary><b>🎨 {{ 'influenceRules.styleTitle' | translate }}</b> <small>{{ 'influenceRules.styleHint' | translate }} · {{ rules.examples.length }}</small></summary>
+                  @for (item of rules.examples; track item.id) {
+                    <div class="sxi"><a [href]="item.url" target="_blank" rel="noopener">{{ label(item.url) }} ↗</a>
+                      @if (item.note) { <span class="sub"> — {{ item.note }}</span> }
+                      <button type="button" [disabled]="busy()" (click)="remove(item.id)" [attr.aria-label]="'influenceRules.remove' | translate">×</button></div>
+                  } @empty { <p class="sub">{{ 'influenceRules.noExamples' | translate }}</p> }
+                  <div class="sxadd"><ds-input [placeholder]="'influenceRules.url' | translate" [ngModel]="link()" (ngModelChange)="link.set($event)" /><ds-input [placeholder]="'influenceRules.note' | translate" [ngModel]="note()" (ngModelChange)="note.set($event)" /><ds-button size="sm" [disabled]="busy()" (click)="add()">{{ 'influenceRules.add' | translate }}</ds-button></div>
+                </details>
+                <div [innerHTML]="'influenceRules.content.after' | translate"></div>
+              }
+              @case ('fx') {
+                <fieldset class="setbox" [disabled]="busy()">
+                  <label>{{ 'influenceRules.base' | translate }} <select #base [value]="rules.settings.base" (change)="save({base: base.value}); base.value = rules.settings.base">
+                    @for (code of currencies; track code) { <option [value]="code" [selected]="code === rules.settings.base">{{ code }}</option> }
+                  </select></label>
+                  <p class="sub">{{ 'influenceRules.rateDate' | translate:args() }}</p>
+                  <div class="rates">@for (code of currencies; track code) {
+                    @if (code !== 'UAH') { <label>{{ code }}<input #rate inputmode="decimal" [value]="rules.settings.rates[code].toString().replace('.', ',')" (change)="numeric(rate, 'rate', rules.settings.rates[code], code)" /></label> }
+                  }</div>
+                </fieldset>
+              }
+              @case ('set') {
+                <fieldset class="setbox form" [disabled]="busy()">@for (key of fields; track key) {
+                  <label>{{ 'influenceRules.fields.' + key | translate }}
+                    <input #num [type]="key === 'defaultCpv' ? 'text' : 'number'" inputmode="decimal" [attr.min]="bounds[key][0]" [attr.max]="key === 'defaultCpv' ? null : bounds[key][1]" [value]="rules.settings[key].toString().replace('.', ',')" (change)="numeric(num, key, rules.settings[key])" />
+                    <small>{{ 'influenceRules.hints.' + key | translate }}</small>
+                  </label>
+                }</fieldset>
+              }
+            }
+          </div>
+        </details>
+      }
+    </div>
+  }
+</section>

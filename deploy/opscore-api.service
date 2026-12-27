@@ -1,0 +1,36 @@
+[Unit]
+Description=OpsCore API (Go)
+Documentation=https://github.com/ruslan-hut/ops-core
+After=network-online.target mongod.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opscore
+Group=opscore
+
+ExecStart=/usr/local/bin/opscore-api -conf=/etc/conf/opscore.yml
+
+Restart=on-failure
+RestartSec=3s
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=opscore-api
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/log/opscore
+AmbientCapabilities=
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+
+[Install]
+WantedBy=multi-user.target

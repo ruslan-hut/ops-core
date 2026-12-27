@@ -1,0 +1,69 @@
+{
+  "slug": "working-bp",
+  "order": 4,
+  "icon": "fact_check",
+  "eyebrow": "Management system",
+  "title": "How to build a working business process",
+  "subtitle": "7-point checklist + self-review",
+  "summary": "Without a standard, everyone closes a task their own way. This document is the standard. Missing point — missing task.",
+  "audience": "For CEO, COO and every department head",
+  "sections": [
+    { "type": "h1", "text": "Why this document" },
+    { "type": "p", "text": "The problem isn’t the person. The problem is there is no standard for what a DONE business process actually looks like. Without one, everyone closes a task their own way: talked to the team — done; tweaked something in BAF — done; wrote a Notion page — done." },
+    { "type": "p", "text": "This document is the standard. After this, you can no longer say “I did it.” You can only show the 7 points. Missing point — missing task." },
+
+    { "type": "h1", "text": "What a working BP is" },
+    { "type": "p", "text": "A business process is not “I talked to people and we agreed.” A business process is a system that:" },
+    { "type": "list", "items": [
+      "runs without the person who created it;",
+      "produces the same result across departments and people;",
+      "is controlled by concrete data, not feelings;",
+      "has consequences for those who don’t follow it;",
+      "lives on after everyone forgot about it."
+    ]},
+
+    { "type": "h1", "text": "7 points of a working BP" },
+    { "type": "h2", "text": "1. Description" },
+    { "type": "p", "text": "Format: 2–3 sentences. The problem the process solves. The result it delivers. Without this, every participant has their own interpretation." },
+    { "type": "h2", "text": "2. Trigger (when it fires)" },
+    { "type": "p", "text": "A specific event: time (every Monday), action (CPO approved a new SKU), metric (SKU stock <20 units), external event (1st of the month)." },
+    { "type": "h2", "text": "3. Steps (step-by-step)" },
+    { "type": "p", "text": "Step 1 → CPO does X → Step 2 → warehouse head does Y → Step 3 → result Z. Not “sort it out”, but “open this sheet, fill this field, send a message here.”" },
+    { "type": "h2", "text": "4. Owner" },
+    { "type": "p", "text": "One name/role. Not “a department”, not “a team”, not “everyone”. A specific person. There must be 1 main owner of the process + an owner per step." },
+    { "type": "h2", "text": "5. Control (metric + data source)" },
+    { "type": "p", "text": "A specific data source: which sheet to open, which metric to read, who looks at it and when." },
+    { "type": "h2", "text": "6. Consequences" },
+    { "type": "p", "text": "Specific. For the executor: a step delay → escalation to CPO. Repeated → conversation with COO. Without consequences a process = a recommendation = an option = ignored." },
+    { "type": "h2", "text": "7. Artefact" },
+    { "type": "p", "text": "A link to a document (Notion), a sheet (Google / BAF), an instruction in the knowledge base. Not “in my head”, not “in DMs”, not “I told them at the meeting.”" },
+    { "type": "note", "icon": "account_tree", "title": "In OpsCore", "body": "Each business process is scored on 7 points. OpsCore lets you mark it “done” only when all seven are covered — miss any one and the card stays in progress.", "link": { "route": "/bp", "label": "Business processes" }},
+
+    { "type": "h1", "text": "Example: broken vs working BP" },
+    { "type": "h2", "text": "Real situation: B2B complaint handling" },
+    { "type": "callout", "tone": "danger", "text": "Without a standard (in “Done”). “We agreed on how to handle complaints.” No description, no trigger, no SLA, no owner, no artefact. A month later the process is dead — nobody remembers what was agreed." },
+    { "type": "callout", "tone": "info", "text": "Working BP. 1) Description: complaint closes ≤5 days under SLA. 2) Trigger: CSO receives a complaint → logs in tracker immediately. 3) Steps: CSO → CPO → production → client. 4) Owner: CSO (overall) + CPO (decision) + B2B manager (comms). 5) Control: complaint tracker, weekly COO review. 6) Consequences: >5 days — COO escalation; >10 days — CEO review. 7) Artefact: Notion page + Google tracking sheet." },
+
+    { "type": "h1", "text": "Self-review form" },
+    { "type": "p", "text": "Take every card from the “Done” column. Fill in this form. If even one point is “no” — the card moves back to “In progress”." },
+    { "type": "list", "items": [
+      "Are there 2–3 sentences of description with problem and result?",
+      "Is there a concrete trigger (time / action / metric)?",
+      "Are all steps written out?",
+      "Is there 1 main owner + an owner per step?",
+      "Is the control metric and its source defined?",
+      "Are consequences for non-compliance written down?",
+      "Is there a link to an artefact (Notion / sheet)?"
+    ]},
+    { "type": "note", "icon": "event_repeat", "title": "In OpsCore", "body": "30 days after a BP is marked done, OpsCore asks the creator to confirm it's still alive — extend the cycle or send it back for revision. Pending confirmations show up on the dashboard.", "link": { "route": "/dashboard", "label": "Overview" }},
+
+    { "type": "h1", "text": "How to use this document" },
+    { "type": "list", "items": [
+      "Once a week — run every “Done” card through the 7-point checklist.",
+      "Even one “no” — card returns to “In progress” with an owner for the gap.",
+      "Once a month — re-check: is the process alive? Are the steps followed? Did the control trigger?",
+      "A Notion artefact is mandatory. Without it the process doesn’t exist."
+    ]},
+    { "type": "p", "text": "A business process without 7 points is not a process — it’s an agreement. Agreements are forgotten. Processes — survive." }
+  ]
+}

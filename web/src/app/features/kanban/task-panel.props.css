@@ -1,0 +1,212 @@
+/* ── Inline editing (title / priority / deadline) ─────────────── */
+.tp__chip-btn {
+  display: inline-flex; align-items: center; gap: 0.125rem;
+  background: transparent; border: none; padding: 0;
+  cursor: pointer; color: var(--text-muted);
+}
+.tp__chip-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.tp__head-project { text-decoration: none; max-width: 100%; min-width: 0; }
+.tp__prio-menu {
+  display: flex; flex-wrap: wrap; gap: 0.375rem;
+  padding: 0.375rem 0.5rem;
+  margin: 0.25rem 0;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+  animation: tp-menu-in var(--motion-fast) var(--motion-ease);
+}
+@keyframes tp-menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.tp__title--editable { cursor: text; border-radius: var(--radius-sm); }
+.tp__title--editable:hover { background: var(--surface-sunken); }
+.tp__title-edit {
+  width: 100%;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 0.25rem 0.4375rem;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.125rem; font-weight: 600;
+  color: var(--text-primary);
+  outline: none;
+}
+.tp__title-edit:focus { border-color: var(--accent); }
+.tp__field-value--editable { cursor: pointer; }
+.tp__dl-edit {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem;
+  margin-top: 0.25rem;
+}
+.tp__dim { color: var(--text-muted); }
+
+.tp__grid-2 { display: grid; grid-template-columns: 1fr; gap: 0.75rem; }
+/* Properties card: label column (icon + caption, edit pencil) and value
+   column; an open editor takes the whole row. */
+/* The clock bar on Overview: an accent-tinted strip so starting work is
+   the obvious thing to do; a live clock turns it the in-progress hue. */
+.tp__timebar {
+  display: flex; flex-direction: column; gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--accent-soft);
+  border-radius: var(--radius-md);
+}
+.tp__timebar--live { background: var(--status-in-progress-bg); }
+.tp__timebar-row { display: flex; align-items: center; gap: 0.5rem; min-height: 32px; }
+.tp__timebar-total {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  margin-left: auto; color: var(--text-secondary); font-size: 0.8125rem;
+}
+.tp__timebar-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; flex-shrink: 0;
+  border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-secondary); cursor: pointer;
+}
+.tp__timebar-btn:hover, .tp__timebar-btn--on { background: var(--surface-raised); color: var(--text-primary); }
+.tp__props {
+  display: flex; flex-direction: column; gap: 0.125rem;
+  padding: 0.375rem 0.75rem;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+}
+.tp__props > .tp__editable {
+  display: grid; grid-template-columns: 7.5rem minmax(0, 1fr);
+  /* The first row sets the rhythm: caption and value share a 34px line,
+     and anything a row adds below (a suggestion, a picker) leaves it alone. */
+  grid-template-rows: minmax(34px, auto);
+  align-items: center; column-gap: 0.75rem; row-gap: 0.375rem;
+}
+/* The caption holds icon, label, help tip and pencil. Wider than its
+   column, the pencil was squeezed and slid under the value, which then
+   took the tap. On a phone no column leaves room for both, so while
+   editing the caption gets its own line, the pencil at its far end. */
+@media (min-width: 480px) { .tp__props > .tp__editable { grid-template-columns: 11rem minmax(0, 1fr); } }
+@media (max-width: 479px) {
+  .tp:not(.tp--view) .tp__props > .tp__editable { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .tp:not(.tp--view) .tp__props > .tp__editable .tp__caption-btn { margin-left: auto; }
+}
+.tp__props > .tp__editable > .tp__caption-row { color: var(--text-muted); }
+.tp__props > .tp__editable > .tp__caption-row ds-icon { flex-shrink: 0; }
+.tp__props > .tp__editable > :not(.tp__caption-row) { min-width: 0; }
+.tp__props .tp__chips, .tp__props .tp__field-value { margin-top: 0; }
+/* One text size and one left edge for every value in the card. */
+.tp__props .tp__field-value, .tp__props .tp__person, .tp__props .tp__dim { font-size: 0.875rem; }
+.tp__props .tp__person { padding-left: 0; padding-right: 0.5rem; }
+/* The snooze note is what to come back and do — a sentence, so it takes the
+   whole row rather than being squeezed into the value column beside a date. */
+.tp__props .tp__snooze-note { grid-column: 1 / -1; margin: 0; }
+.tp__props .tp__dl-edit,
+.tp__props ds-person-picker,
+.tp__props ds-select { grid-column: 1 / -1; }
+.tp__prop-value { display: flex; align-items: center; gap: 0.25rem; min-width: 0; }
+.tp__props ds-access-block, .tp__props .tp__who { grid-column: 1 / -1; }
+.tp__editable .tp__caption-btn.tp__who-btn { opacity: 1; }
+@media (min-width: 400px) { .tp__grid-2 { grid-template-columns: 1fr 1fr; } }
+.tp__chips  { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.25rem; }
+.tp__person {
+  padding: 0.125rem 0.5rem;
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+}
+.tp__link {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  color: var(--accent); text-decoration: none; font-size: 0.8125rem;
+}
+.tp__link:hover { text-decoration: underline; }
+
+/* Checklist (Notion-style — interactive when canManage). */
+.tp__steps-wrap { display: flex; flex-direction: column; gap: 0.25rem; }
+.tp__steps-head {
+  display: inline-flex; align-items: center; gap: 0.375rem;
+  color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+.tp__steps-count { margin-left: 0.25rem; }
+.tp__steps-empty { margin: 0.125rem 0 0; color: var(--text-muted); }
+.tp__steps { list-style: none; margin: 0.25rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.0625rem; }
+.tp__step {
+  display: flex; align-items: center; gap: 0.375rem;
+  padding: 0.25rem 0.375rem;
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+.tp__step:hover { background: var(--surface-sunken); }
+/* The grip hangs in the gutter left of the row (it renders only in edit
+   mode): switching modes must not shift the steps sideways. */
+.tp__step { position: relative; }
+.tp__step-grip {
+  position: absolute; left: -0.75rem; top: 50%; transform: translateY(-50%);
+  display: inline-flex;
+  cursor: grab; color: var(--text-muted);
+  opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease);
+}
+.tp__step:hover .tp__step-grip { opacity: 1; }
+@media (hover: none) { .tp__step-grip { opacity: 1; } }
+.tp__step-grip:active { cursor: grabbing; }
+.tp__step-check {
+  background: transparent; border: none; cursor: pointer;
+  padding: 0.0625rem;
+  color: var(--text-muted);
+  display: inline-flex; align-items: center;
+  transition: color var(--motion-fast) var(--motion-ease);
+}
+.tp__step-check:disabled { cursor: not-allowed; opacity: 0.5; }
+.tp__step-check--on { color: var(--status-done-fg); }
+.tp__step-text {
+  flex: 1; min-width: 0;
+  font-size: 0.875rem; color: var(--text-primary);
+  word-break: break-word;
+}
+.tp__step-text--editable { cursor: text; }
+.tp__step-text--done { color: var(--text-muted); text-decoration: line-through; }
+.tp__step-edit {
+  flex: 1; min-width: 0;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 0.25rem 0.4375rem;
+  font: inherit; font-size: 0.875rem;
+  color: var(--text-primary);
+  outline: none;
+}
+.tp__step-del {
+  background: transparent; border: none; cursor: pointer;
+  padding: 0.125rem;
+  color: var(--text-muted);
+  opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease),
+                          color var(--motion-fast) var(--motion-ease);
+  border-radius: var(--radius-sm);
+  display: inline-flex; align-items: center;
+}
+.tp__step:hover .tp__step-del { opacity: 1; }
+.tp__step-del:hover { color: var(--status-blocked-fg); }
+.tp__step-add {
+  display: inline-flex; align-items: center; gap: 0.375rem;
+  padding: 0.3125rem 0.4375rem;
+  margin-top: 0.125rem;
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+.tp__step-add:hover { background: var(--surface-sunken); }
+.tp__step-add-input {
+  flex: 1; min-width: 0;
+  background: transparent; border: none; outline: none;
+  font: inherit; font-size: 0.875rem;
+  color: var(--text-primary);
+}
+.tp__step-add-input::placeholder { color: var(--text-muted); }
+/* CDK drag preview / placeholder polish so a dragged step looks
+   like a step, not a flying card. */
+.tp__step.cdk-drag-preview {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-2);
+  border-radius: var(--radius-sm);
+}
+.tp__step.cdk-drag-placeholder { opacity: 0.4; }
+.cdk-drop-list-dragging .tp__step:not(.cdk-drag-placeholder) {
+  transition: transform var(--motion-fast) var(--motion-ease);
+}

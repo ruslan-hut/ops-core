@@ -1,0 +1,405 @@
+import { DOCUMENT, DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
+
+import { ButtonComponent } from '../../../ui/primitives/button.component';
+import { CardComponent } from '../../../ui/primitives/card.component';
+import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { IconComponent } from '../../../ui/primitives/icon.component';
+import { ModalComponent } from '../../../ui/primitives/modal.component';
+import { PaymentRequestCard, PaymentRequestDetails, PaymentRequestHistory } from '../../shared/models';
+import { PaymentRequestsStore } from '../../state/payment-requests.store';
+import { formatAmount, isDeletedRequest, paymentDisplayStatus, recipientKindKey } from '../../shared/payment-request-format';
+import { PAYMENT_CHECK_ID, PaymentRequestCheckComponent } from './payment-request-check.component';
+import { PaymentRequestDocComponent } from './payment-request-doc.component';
+import { PaymentRequestArchiveComponent } from './payment-request-archive.component';
+import { ArchiveView, FilePick, hasArchive } from '../../shared/payment-request-archive';
+import { paymentHref } from '../../shared/payment-request-draft';
+import { PaymentRequestHistoryComponent } from './payment-request-history.component';
+import { PaymentBankBadgeComponent } from './payment-bank-badge.component';
+import { PaymentStatusChipComponent } from './payment-status-chip.component';
+
+/**
+ * One payment request, read-only: approval and payment stay in 1C. Its
+ * fields, the automatic check field by field, its history; from 1024px the
+ * invoice's file in a column beside them, below that behind a button.
+ *
+ * The account and card arrive masked, which is enough for a quick check against a
+ * document. The full numbers come only when the person asks for them, and each
+ * such request is logged on the server.
+ */
+@Component({
+  selector: 'op-payment-request-detail',
+  standalone: true,
+  imports: [
+    DatePipe, RouterLink, TranslateModule, ButtonComponent, CardComponent,
+    EyebrowComponent, IconComponent, ModalComponent, PaymentRequestCheckComponent, PaymentRequestDocComponent, PaymentRequestHistoryComponent,
+    PaymentRequestArchiveComponent,
+    PaymentBankBadgeComponent, PaymentStatusChipComponent,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="prd">
+      <ds-button class="prd__back" variant="ghost" size="sm" routerLink="/payment-requests" [queryParams]="listQuery()">
+        <ds-icon ds-button-leading name="arrow_back" [size]="18" />
+        {{ 'paymentRequests.back' | translate }}
+      </ds-button>
+
+      @if (loading()) {
+        <p class="prd__state">{{ 'common.loading' | translate }}</p>
+      } @else if (missing()) {
+        <ds-card padding="lg">
+          <div class="prd__state">
+            <ds-icon name="search_off" [size]="32" />
+            <span>{{ 'paymentRequests.notFound' | translate }}</span>
+            <span class="prd__hint">{{ 'paymentRequests.notFoundRecent' | translate }}</span>
+            <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
+          </div>
+        </ds-card>
+      } @else if (failed()) {
+        <ds-card padding="lg">
+          <div class="prd__state">
+            <ds-icon name="cloud_off" [size]="32" />
+            <span>{{ 'paymentRequests.loadFailed' | translate }}</span>
+            <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
+          </div>
+        </ds-card>
+      }
+
+      @if (shown(); as q) {
+        <header class="prd__head">
+          <div>
+            <ds-eyebrow domain="budget" />
+            <h1 class="ds-h1 prd__title">{{ 'paymentRequests.cardTitle' | translate: { number: q.number } }}</h1>
+            <div class="prd__date ds-tabular">{{ q.date | date: 'd MMM y' }}</div>
+          </div>
+          <div class="prd__amount ds-tabular" [class.prd__amount--deleted]="deleted(q)">{{ amount(q) }} {{ q.currency }}</div>
+        </header>
+
+        <div class="prd__layout">
+          <div class="prd__main">
+            <ds-card padding="md">
+              <div class="prd__status">
+                <div class="prd__chips">
+                  <op-payment-status-chip [status]="status(q)" />
+                  <op-payment-bank-badge [access]="q.bankAccess" />
+                </div>
+                @if (deleted(q)) {
+                  <p class="prd__deleted">
+                    <span>
+                      @if (q.deletedAt) { {{ 'paymentRequests.deletedAt' | translate: { date: (q.deletedAt | date: 'd MMM y, HH:mm') } }} }
+                      {{ 'paymentRequests.lastStatus' | translate }}
+                    </span>
+                    <op-payment-status-chip [status]="q.status" />
+                  </p>
+                }
+                @if (q.statusComment) { <p class="prd__comment">{{ q.statusComment }}</p> }
+                @if (!wide()) {
+                  <ds-button variant="secondary" size="sm" (click)="docOpen.set(true)">
+                    <ds-icon ds-button-leading name="description" [size]="18" />
+                    {{ 'paymentRequests.doc.title' | translate }}
+                  </ds-button>
+                }
+              </div>
+            </ds-card>
+
+            <ds-card padding="md">
+              <dl class="prd__fields">
+                @if (q.recipient) { <div><dt>{{ recipientLabel(q) | translate }}</dt><dd>{{ q.recipient }}</dd></div> }
+                @if (q.firm) { <div><dt>{{ 'paymentRequests.field.firm' | translate }}</dt><dd>{{ q.firm }}</dd></div> }
+                <div><dt>{{ 'paymentRequests.field.applicant' | translate }}</dt><dd>{{ q.applicantName || '—' }}</dd></div>
+                @if (q.unitName) { <div><dt>{{ 'paymentRequests.field.unit' | translate }}</dt><dd>{{ q.unitName }}</dd></div> }
+                @if (q.approverName) { <div><dt>{{ 'paymentRequests.field.approver' | translate }}</dt><dd>{{ q.approverName }}</dd></div> }
+                @if (q.operationKind) { <div><dt>{{ 'paymentRequests.field.operationKind' | translate }}</dt><dd>{{ q.operationKind }}</dd></div> }
+                @if (q.payMethod) { <div><dt>{{ 'paymentRequests.field.payMethod' | translate }}</dt><dd>{{ q.payMethod }}</dd></div> }
+                @if (q.paymentUrl) {
+                  <div class="prd__wide"><dt>{{ 'paymentRequests.field.paymentUrl' | translate }}</dt>
+                    <dd>
+                      @if (linkHref(q.paymentUrl); as href) {
+                        <a class="prd__url" [href]="href" target="_blank" rel="noopener noreferrer">{{ href }}</a>
+                      } @else {
+                        {{ q.paymentUrl }}
+                      }
+                    </dd></div>
+                }
+                @if (q.cash) { <div><dt>{{ 'paymentRequests.field.cash' | translate }}</dt><dd>{{ q.cash }}</dd></div> }
+                @if (q.cashIban) { <div><dt>{{ 'paymentRequests.field.cashIban' | translate }}</dt><dd class="ds-tabular">{{ q.cashIban }}</dd></div> }
+                @if (q.purpose) { <div class="prd__wide"><dt>{{ 'paymentRequests.field.purpose' | translate }}</dt><dd class="prd__purpose">{{ q.purpose }}</dd></div> }
+              </dl>
+            </ds-card>
+
+            @if (q.paymentMask; as mask) {
+              <ds-card padding="md">
+                <h2 class="ds-h3 prd__section">{{ 'paymentRequests.details.title' | translate }}</h2>
+                @if (details() ?? mask; as d) {
+                  <dl class="prd__fields">
+                    @if (d.account) { <div><dt>{{ 'paymentRequests.details.account' | translate }}</dt><dd class="ds-tabular">{{ d.account }}</dd></div> }
+                    @if (d.bankName) { <div><dt>{{ 'paymentRequests.details.bank' | translate }}</dt><dd>{{ d.bankName }}</dd></div> }
+                    @if (d.cardNumber) { <div><dt>{{ 'paymentRequests.details.card' | translate }}</dt><dd class="ds-tabular">{{ d.cardNumber }}</dd></div> }
+                  </dl>
+                  @if (d.cardUnreadable) { <p class="prd__warn">{{ 'paymentRequests.details.cardUnreadable' | translate }}</p> }
+                }
+                @if (!details() && (mask.account || mask.cardNumber)) {
+                  <div class="prd__reveal">
+                    <ds-button variant="secondary" size="sm" [loading]="detailsLoading()" (click)="showDetails(q.ref)">
+                      <ds-icon ds-button-leading name="visibility" [size]="16" />
+                      {{ 'paymentRequests.details.show' | translate }}
+                    </ds-button>
+                    <span class="ds-hint">{{ 'paymentRequests.details.notice' | translate }}</span>
+                  </div>
+                  @if (detailsFailed()) { <p class="prd__warn">{{ 'paymentRequests.loadFailed' | translate }}</p> }
+                }
+              </ds-card>
+            }
+
+            @if (archive(); as a) {
+              <ds-card padding="md">
+                <op-payment-request-archive [view]="a" [fileUrl]="archiveFileUrl" [external]="true"
+                                            (itemSelected)="showFile($event)" />
+              </ds-card>
+            }
+
+            <op-payment-request-check [ref]="q.ref" [flow]="history()?.flow" [loaded]="!!history() || historyFailed()" [failed]="historyFailed()"
+              (checked)="loadHistory()" />
+
+            <op-payment-request-history [history]="history()" [failed]="historyFailed()"
+              (retry)="loadHistory()" (toCheck)="showCheck()" />
+
+            <p class="prd__synced ds-tabular">
+              {{ 'paymentRequests.syncedAt' | translate }} {{ q.syncedAt | date: 'd MMM y, HH:mm' }}
+              @if (hasChangedAt(q)) {
+                · {{ 'paymentRequests.changedAt' | translate }} {{ q.changedAt | date: 'd MMM y, HH:mm' }}
+              }
+            </p>
+          </div>
+
+          @if (wide()) {
+            <aside class="prd__doc" [attr.aria-label]="'paymentRequests.doc.title' | translate">
+              <ds-card padding="md">
+                <op-payment-request-doc class="prd__docbox" [ref]="q.ref" [selected]="picked()" />
+              </ds-card>
+            </aside>
+          }
+        </div>
+
+        @if (!wide()) {
+          <ds-modal [open]="docOpen()" size="full" [ariaLabel]="'paymentRequests.doc.title' | translate" (closed)="docOpen.set(false)">
+            @if (docOpen()) {
+              <op-payment-request-doc class="prd__docmodal" [ref]="q.ref" [selected]="picked()" [closable]="true" (closed)="docOpen.set(false)" />
+            }
+          </ds-modal>
+        }
+      }
+    </div>
+  `,
+  styles: [`
+    .prd { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1600px; width: 100%; margin-inline: auto; }
+    @media (min-width: 768px) { .prd { padding: 2rem; } }
+    .prd__layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+    .prd__main { min-width: 0; display: flex; flex-direction: column; gap: 1rem; }
+    .prd__doc { display: none; }
+    @media (min-width: 1024px) {
+      .prd__layout { grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); }
+      .prd__doc { display: block; position: sticky; top: 1rem; }
+    }
+    @media (min-width: 1280px) {
+      .prd__layout { grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem); }
+    }
+    @media (min-width: 1440px) {
+      .prd__layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+    }
+    .prd__docbox { height: calc(100dvh - 6rem); }
+    .prd__docmodal { height: calc(100dvh - 2rem - 2px); padding: 0.75rem; box-sizing: border-box; }
+    .prd__back { align-self: flex-start; }
+    .prd__state {
+      display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
+      margin: 0; padding: 1.5rem 0; text-align: center; color: var(--text-secondary);
+    }
+    .prd__hint { font-size: 0.8125rem; color: var(--text-muted); max-width: 32rem; }
+    .prd__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.5rem 1.5rem; }
+    .prd__title { margin: 0.125rem 0 0; overflow-wrap: anywhere; }
+    .prd__date { font-size: 0.8125rem; color: var(--text-secondary); }
+    .prd__amount { font-size: 1.25rem; font-weight: 600; }
+    .prd__amount--deleted { color: var(--status-blocked-fg); }
+    .prd__deleted { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin: 0; font-size: 0.8125rem; color: var(--text-secondary); }
+    .prd__status { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+    .prd__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+    .prd__comment { margin: 0; font-size: 0.875rem; white-space: pre-line; overflow-wrap: anywhere; }
+    .prd__section { margin: 0 0 0.625rem; }
+    .prd__fields {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.75rem 1.5rem;
+      margin: 0; font-size: 0.875rem;
+    }
+    .prd__fields dt { font-size: 0.75rem; color: var(--text-secondary); }
+    .prd__fields dd { margin: 0.125rem 0 0; overflow-wrap: anywhere; }
+    .prd__url { color: var(--accent); }
+    .prd__wide { grid-column: 1 / -1; }
+    .prd__purpose { white-space: pre-line; }
+    .prd__reveal { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-top: 0.75rem; }
+    .prd__warn { margin: 0.625rem 0 0; font-size: 0.8125rem; color: var(--status-blocked-fg); }
+    .prd__synced { margin: 0; font-size: 0.75rem; color: var(--text-secondary); }
+  `],
+})
+export class PaymentRequestDetailComponent {
+  private readonly store = inject(PaymentRequestsStore);
+  /** The list as it was left, so going back keeps its filters. */
+  protected readonly listQuery = this.store.listQuery;
+  private readonly translate = inject(TranslateService);
+  private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
+  /** Numbers the history reads: only the latest one's answer lands. */
+  private historyRead = 0;
+
+  /** Bound from the route. */
+  readonly ref = input.required<string>();
+
+  protected readonly request = signal<PaymentRequestCard | null>(null);
+  protected readonly loading = signal(true);
+  protected readonly missing = signal(false);
+  protected readonly failed = signal(false);
+
+  /** The request, once nothing else is taking its place on the page. */
+  protected readonly shown = computed(() =>
+    this.loading() || this.missing() || this.failed() ? null : this.request());
+
+  protected readonly history = signal<PaymentRequestHistory | null>(null);
+  /** What OpsCore read off the request's files; null when it read none. */
+  protected readonly archive = signal<ArchiveView | null>(null);
+  protected readonly archiveFileUrl = (sha: string): string => this.store.archiveFileUrl(this.ref(), sha);
+  private archiveRead = 0;
+  protected readonly historyFailed = signal(false);
+
+  /** From 1024px the invoice has a column; below, a button opens it. */
+  protected readonly wide = (() => {
+    const mq = typeof matchMedia === 'function' ? matchMedia('(min-width: 1024px)') : null;
+    const sig = signal(!!mq?.matches);
+    if (mq) {
+      const on = (e: MediaQueryListEvent) => sig.set(e.matches);
+      mq.addEventListener('change', on);
+      inject(DestroyRef).onDestroy(() => mq.removeEventListener('change', on));
+    }
+    return sig.asReadonly();
+  })();
+  protected readonly docOpen = signal(false);
+  /** The file of the goods line pressed last. */
+  protected readonly picked = signal<FilePick | null>(null);
+
+  protected readonly details = signal<PaymentRequestDetails | null>(null);
+  protected readonly detailsLoading = signal(false);
+  protected readonly detailsFailed = signal(false);
+
+  constructor() {
+    // The route may reuse the page for another request: everything is read again.
+    effect(() => {
+      this.ref();
+      untracked(() => {
+        this.details.set(null);
+        this.history.set(null);
+        this.archive.set(null);
+        this.picked.set(null);
+        this.load();
+        this.loadHistory();
+        this.loadArchive();
+      });
+    });
+  }
+
+  /** The history and the flow the check block reads. */
+  protected loadHistory(): void {
+    const read = ++this.historyRead;
+    this.historyFailed.set(false);
+    this.store.history(this.ref()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (h) => {
+        if (read === this.historyRead) this.history.set(h);
+      },
+      error: () => {
+        if (read === this.historyRead) this.historyFailed.set(true);
+      },
+    });
+  }
+
+  private loadArchive(): void {
+    const read = ++this.archiveRead;
+    this.store.archive(this.ref()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (a) => {
+        if (read === this.archiveRead) this.archive.set(hasArchive(a) ? a : null);
+      },
+      error: () => undefined,
+    });
+  }
+
+  /** From a line of goods to its file: in the column, or in the modal where there is none. */
+  protected showFile(sha256: string): void {
+    const f = this.archive()?.files.find((x) => x.sha256 === sha256);
+    this.picked.set({ sha256, name: f?.name ?? '', origin: f?.origin });
+    if (!this.wide()) this.docOpen.set(true);
+  }
+
+  /** From the history's check line to the check block. */
+  protected showCheck(): void {
+    const el = this.document.getElementById(PAYMENT_CHECK_ID);
+    const reduced = this.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    el?.focus({ preventScroll: true });
+  }
+
+  protected load(): void {
+    this.loading.set(true);
+    this.failed.set(false);
+    this.missing.set(false);
+    this.store.get(this.ref()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (q) => {
+        this.request.set(q);
+        this.loading.set(false);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.missing.set(err.status === 404);
+        this.failed.set(err.status !== 404);
+        this.loading.set(false);
+      },
+    });
+  }
+
+  protected showDetails(ref: string): void {
+    this.detailsLoading.set(true);
+    this.detailsFailed.set(false);
+    this.store.paymentDetails(ref).subscribe({
+      next: (d) => {
+        this.details.set(d);
+        this.detailsLoading.set(false);
+      },
+      error: () => {
+        this.detailsFailed.set(true);
+        this.detailsLoading.set(false);
+      },
+    });
+  }
+
+  protected deleted(q: PaymentRequestCard): boolean {
+    return isDeletedRequest(q);
+  }
+
+  protected status(q: PaymentRequestCard): string {
+    return paymentDisplayStatus(q);
+  }
+
+  protected linkHref(url: string | undefined): string {
+    return paymentHref(url);
+  }
+
+  protected recipientLabel(q: PaymentRequestCard): string {
+    return recipientKindKey(q.recipientKind) ?? 'paymentRequests.field.recipient';
+  }
+
+  protected amount(q: PaymentRequestCard): string {
+    return formatAmount(q.amount, this.translate.currentLang || 'uk');
+  }
+
+  /** The API sends Go's zero time when 1C did not say when it changed. */
+  protected hasChangedAt(q: PaymentRequestCard): boolean {
+    return !!q.changedAt && !q.changedAt.startsWith('0001-');
+  }
+}
