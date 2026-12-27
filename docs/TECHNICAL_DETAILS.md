@@ -91,6 +91,7 @@ Important config values:
 | `OPSCORE_MAILER_ENABLED` | `true`/`false`. Disabled by default in dev so the API boots without SMTP. |
 | `OPSCORE_BREVO_API_KEY` | Brevo transactional-only API key. Required when the mailer is enabled. |
 | `OPSCORE_MAIL_FROM` | Verified Brevo sender (e.g. `ops@example.com`). |
+| `OPSCORE_COMPANY_NAME` | Company name on the sign-in pages, in the sidebar and in mail (`company_name`). Empty = a neutral tagline. CI: `COMPANY_NAME`. |
 | `OPSCORE_MAIL_FROM_NAME` | Display name for the From: header. Defaults to `OpsCore`. |
 | `OPSCORE_MAIL_REPLY_TO` | Optional Reply-To address. |
 | `OPSCORE_MCP_ENABLED` | `true`/`false`. Mounts the MCP endpoint (`/api/v1/mcp`) plus its OAuth authorization server, serving the responsibility graph to external AI agents. Enabled by default everywhere (CI var `MCP_ENABLED` defaults to `true`); set to `false` to unmount both and skip the index. |

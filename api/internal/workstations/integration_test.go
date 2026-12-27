@@ -60,7 +60,7 @@ func (f *fakeNotifier) Deliver(_ context.Context, evs []notices.Event, _ bool) (
 	return out, nil
 }
 
-const backupReport = `{"runId":"b526907f","computer":"WIN-OFFICE00001","user":"SYSTEM","scope":"AllProfiles","mode":"DryRun","trigger":"Manual","startedAt":"2026-12-04T12:25:55.2215392Z","finishedAt":"2026-12-04T12:25:56.9987099Z","bootTime":"2026-11-17T06:02:48.5000000Z","profiles":12,"deleted":0,"wouldDelete":2875,"errors":0,"skipped":0,"bytes":24218645710,"scriptVersion":"2026-12-04","osVersion":"10.0.17763.0"}`
+const backupReport = `{"runId":"b526907f","computer":"WIN-PC00000001","user":"SYSTEM","scope":"AllProfiles","mode":"DryRun","trigger":"Manual","startedAt":"2026-12-04T12:25:55.2215392Z","finishedAt":"2026-12-04T12:25:56.9987099Z","bootTime":"2026-11-17T06:02:48.5000000Z","profiles":12,"deleted":0,"wouldDelete":2875,"errors":0,"skipped":0,"bytes":24218645710,"scriptVersion":"2026-12-04","osVersion":"10.0.17763.0"}`
 
 func post(t *testing.T, h *Handler, body string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -84,11 +84,11 @@ func TestIngestIdempotent(t *testing.T) {
 		t.Fatalf("repeat: %d %s", rec.Code, rec.Body)
 	}
 	// The same run id from another PC is another run.
-	other := strings.Replace(backupReport, "WIN-OFFICE00001", "win-other", 1)
+	other := strings.Replace(backupReport, "WIN-PC00000001", "win-other", 1)
 	if rec := post(t, h, other); rec.Code != http.StatusCreated {
 		t.Fatalf("other PC: %d %s", rec.Code, rec.Body)
 	}
-	runs, err := repo.History(ctx, "WIN-OFFICE00001", 10)
+	runs, err := repo.History(ctx, "WIN-PC00000001", 10)
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("history = %d runs, %v", len(runs), err)
 	}

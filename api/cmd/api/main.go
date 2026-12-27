@@ -249,7 +249,7 @@ func main() {
 		SenderName:  cfg.Mailer.SenderName,
 		ReplyTo:     cfg.Mailer.ReplyTo,
 	}
-	mail, err := mailer.NewSwitchable()
+	mail, err := mailer.NewSwitchable(cfg.CompanyName)
 	if err != nil {
 		slog.Error("mailer init", "err", err)
 		os.Exit(1)
@@ -1237,6 +1237,10 @@ func main() {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/health", httpx.Health(db.Ping))
+		// Public: the sign-in page shows it.
+		r.Get("/branding", func(w http.ResponseWriter, _ *http.Request) {
+			httpx.JSON(w, http.StatusOK, map[string]string{"companyName": cfg.CompanyName})
+		})
 		// Public, but rate-limited to blunt brute-force.
 		r.Group(func(r chi.Router) {
 			r.Use(authLimit)

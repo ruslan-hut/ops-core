@@ -4,6 +4,13 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Added — company name in the config
+
+- `company_name` (`OPSCORE_COMPANY_NAME`, CI `COMPANY_NAME`) is shown under the
+  OpsCore name on both sign-in pages, in the sidebar and in outgoing mail. Empty
+  keeps the neutral tagline. The web app reads it from the public
+  `GET /branding`.
+
 ### Added — the command palette finds a task by number and link (T37ca85d5)
 
 - Cmd/Ctrl+K takes a task number (with or without the T, whole or its first six

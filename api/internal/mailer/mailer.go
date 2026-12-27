@@ -88,7 +88,7 @@ func New(cfg Config) (*Client, error) {
 		slog.Info("mailer disabled (no api key)")
 		return nil, nil
 	}
-	c, err := NewSwitchable()
+	c, err := NewSwitchable("")
 	if err != nil {
 		return nil, err
 	}
@@ -101,8 +101,8 @@ func New(cfg Config) (*Client, error) {
 // NewSwitchable builds a Client that sends nothing until Configure is called,
 // and whose configuration can change while it is in use — the one the API
 // wires, since an admin sets mail up at runtime.
-func NewSwitchable() (*Client, error) {
-	r, err := NewRenderer()
+func NewSwitchable(company string) (*Client, error) {
+	r, err := NewRenderer(company)
 	if err != nil {
 		return nil, fmt.Errorf("mailer: load templates: %w", err)
 	}

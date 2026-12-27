@@ -85,6 +85,13 @@ While `user.mustChangePassword` is true, every authenticated endpoint except `/a
 Current authenticated user, in the same shape as `login.user` — including the
 derived `unitId` / `scope`.
 
+### `GET /branding` — public
+The company name shown under the OpsCore name on the sign-in page and in the sidebar: `company_name` (`OPSCORE_COMPANY_NAME`); empty = the client shows its neutral tagline. Outgoing mail and the OAuth sign-in page print the same value.
+
+```json
+{ "companyName": "Acme" }
+```
+
 ### `GET /app-config` — authenticated
 What the web app needs from the server config:
 
@@ -2295,7 +2302,7 @@ back from being offline flushes up to 50 reports in a row, and the office is
 one address. One report per request, ≤ 16 KiB:
 
 ```json
-{"runId":"b526907f","computer":"WIN-OFFICE00001","user":"SYSTEM","scope":"AllProfiles",
+{"runId":"b526907f","computer":"WIN-PC00000001","user":"SYSTEM","scope":"AllProfiles",
  "mode":"DryRun","trigger":"Manual","startedAt":"2026-12-04T12:25:55.2215392Z",
  "finishedAt":"2026-12-04T12:25:56.9987099Z","bootTime":"2026-11-17T06:02:48.5000000Z",
  "profiles":12,"deleted":0,"wouldDelete":2875,"errors":0,"skipped":0,

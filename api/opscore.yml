@@ -18,6 +18,9 @@ log_buffer: 5000
 public_url: "${PUBLIC_URL}"
 # Short-link domain; redirects to public_url keeping the path.
 short_url: "${SHORT_URL}"
+# Shown under the OpsCore name on sign-in pages, in the sidebar and in mail
+# (COMPANY_NAME, no quotes, |, & or \); empty = a neutral tagline.
+company_name: "${COMPANY_NAME}"
 
 listen:
   bind_ip: 127.0.0.1

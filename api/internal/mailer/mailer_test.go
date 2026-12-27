@@ -44,7 +44,7 @@ func TestNewRequiresSender(t *testing.T) {
 // Configure switches mail on and off in place, and keeps the working
 // configuration when the new one has no sender.
 func TestConfigureSwitchesInPlace(t *testing.T) {
-	c, err := NewSwitchable()
+	c, err := NewSwitchable("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestBrevoTransportSurfacesErrorBody(t *testing.T) {
 }
 
 func TestRendererLoadsPing(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := NewRenderer("")
 	if err != nil {
 		t.Fatalf("renderer: %v", err)
 	}
@@ -168,6 +168,22 @@ func TestRendererLoadsPing(t *testing.T) {
 	}
 	if got.Subject == "" || !strings.Contains(got.HTML, "Ada") || !strings.Contains(got.Text, "Ada") {
 		t.Fatalf("unexpected render: %+v", got)
+	}
+}
+
+func TestRendererPrintsCompany(t *testing.T) {
+	for company, want := range map[string]string{"": defaultTagline, "Acme & Co": "Acme &amp; Co"} {
+		r, err := NewRenderer(company)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := r.Render("welcome", map[string]any{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got.HTML, ">"+want+"<") {
+			t.Errorf("company %q: %q is not in the mail", company, want)
+		}
 	}
 }
 

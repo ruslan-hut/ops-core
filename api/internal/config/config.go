@@ -21,6 +21,10 @@ type Config struct {
 	// short links on its own origin.
 	ShortURL string `yaml:"short_url" env:"OPSCORE_SHORT_URL"`
 
+	// CompanyName is shown under the OpsCore name on the sign-in pages, in
+	// the app's sidebar and in outgoing mail. Empty: a neutral tagline.
+	CompanyName string `yaml:"company_name" env:"OPSCORE_COMPANY_NAME"`
+
 	// LogPath is the base name of the daily log file (api.log →
 	// api-YYYY-MM-DD.log, dated in TimeZone); "stdout" disables the file.
 	// The in-memory ring behind the admin Logs screen runs either way.

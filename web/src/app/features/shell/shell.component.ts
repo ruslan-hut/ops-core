@@ -16,6 +16,7 @@ import { TimerStore } from '../../state/timer.store';
 import { timerLevel, timerTabText } from '../../shared/timer-level';
 import { ViewsStore } from '../../state/views.store';
 import { AuthService } from '../../core/auth.service';
+import { BrandingService } from '../../core/branding.service';
 import { ThemeService, ThemeMode, DensityMode } from '../../core/theme.service';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { Language, LANGUAGE_SHORT, SUPPORTED_LANGUAGES } from '../../core/i18n/language';
@@ -76,7 +77,7 @@ const IS_MAC = typeof navigator !== 'undefined'
           <img src="apple-touch-icon.png" alt="" class="shell__brand-mark" aria-hidden="true" />
           <div class="shell__brand-text">
             <div class="ds-h2 shell__brand-name">{{ 'app.name' | translate }}</div>
-            <div class="ds-caption shell__brand-tag">{{ 'app.tagline' | translate }}</div>
+            <div class="ds-caption shell__brand-tag">{{ company() === null ? '' : company() || ('app.tagline' | translate) }}</div>
           </div>
           <!-- One bell, mounted where it can be seen: two copies meant two
                cold loads and two document listeners for a single inbox. -->
@@ -883,6 +884,7 @@ export class ShellComponent {
   private readonly auth    = inject(AuthService);
   protected readonly views = inject(ViewsStore);
   protected readonly theme = inject(ThemeService);
+  protected readonly company = inject(BrandingService).companyName;
   protected readonly fieldHelp = inject(FieldHelpService);
   protected readonly i18n  = inject(TranslationService);
 

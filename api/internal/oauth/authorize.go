@@ -251,6 +251,7 @@ func (h *Handler) accessText() string {
 }
 
 type formData struct {
+	Company    string // the company name under the logo; empty = a neutral tagline
 	ClientName string
 	// ReturnHost is where the access actually goes. The name above is whatever
 	// the client registered itself as, anyone can call themselves "Claude"; the
@@ -290,7 +291,7 @@ func (h *Handler) renderForm(w http.ResponseWriter, client Client, service bool,
 			"nonce":                 p.Nonce,
 		},
 	}
-	writeLoginPage(w, http.StatusOK, data)
+	h.writeLoginPage(w, http.StatusOK, data)
 }
 
 // returnHost names where a redirect URI leads, for a person to read. The URI has
@@ -305,10 +306,10 @@ func returnHost(redirectURI string) string {
 }
 
 func (h *Handler) renderFatal(w http.ResponseWriter, msg string) {
-	writeLoginPage(w, http.StatusBadRequest, formData{Error: msg, Fatal: true})
+	h.writeLoginPage(w, http.StatusBadRequest, formData{Error: msg, Fatal: true})
 }
 
-func writeLoginPage(w http.ResponseWriter, status int, data formData) {
+func (h *Handler) writeLoginPage(w http.ResponseWriter, status int, data formData) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	// A password form must not sit in someone's frame. No form-action here: it
@@ -318,6 +319,7 @@ func writeLoginPage(w http.ResponseWriter, status int, data formData) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(status)
+	data.Company = h.cfg.CompanyName
 	_ = loginTmpl.Execute(w, data)
 }
 
@@ -426,7 +428,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 <div class="grain" aria-hidden="true"></div>
 <header class="brand">
 <img src="{{logo}}" alt="">
-<div><div class="wordmark">OpsCore</div><div class="tagline">Задачі та процеси</div></div>
+<div><div class="wordmark">OpsCore</div><div class="tagline">{{or .Company "Задачі та процеси"}}</div></div>
 </header>
 <main>
 {{if .Fatal}}

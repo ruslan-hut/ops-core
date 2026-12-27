@@ -103,6 +103,7 @@ jobs:
           cd api
           sed -i 's|${TIME_ZONE}|'"$TIME_ZONE"'|g' opscore.yml
           sed -i 's|${PUBLIC_URL}|'"$PUBLIC_URL"'|g' opscore.yml
+          sed -i 's|${COMPANY_NAME}|'"$COMPANY_NAME"'|g' opscore.yml
           sed -i 's|${SHORT_URL}|'"$SHORT_URL"'|g' opscore.yml
           sed -i 's|${PORT}|'"$PORT"'|g' opscore.yml
           sed -i 's|${CORS_ORIGINS}|'"$CORS_ORIGINS"'|g' opscore.yml
@@ -176,6 +177,7 @@ jobs:
         env:
           TIME_ZONE:          ${{ vars.TIME_ZONE }}
           PUBLIC_URL:         ${{ secrets.PUBLIC_URL || vars.PUBLIC_URL }}
+          COMPANY_NAME:       ${{ secrets.COMPANY_NAME || vars.COMPANY_NAME }}
           SHORT_URL:          ${{ secrets.SHORT_URL || vars.SHORT_URL }}
           PORT:               ${{ vars.PORT }}
           CORS_ORIGINS:       ${{ secrets.CORS_ORIGINS || vars.CORS_ORIGINS }}

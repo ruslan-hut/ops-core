@@ -11,6 +11,9 @@ log_buffer: 5000
 # Origin used to build absolute URLs in outbound email (password reset links).
 public_url: "http://localhost:4200"
 short_url: ""
+# Shown under the OpsCore name on sign-in pages, in the sidebar and in mail;
+# empty = a neutral tagline.
+company_name: ""
 
 listen:
   bind_ip: 0.0.0.0

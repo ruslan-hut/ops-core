@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { AuthService } from '../../core/auth.service';
+import { BrandingService } from '../../core/branding.service';
 import { ThemeService, ThemeMode } from '../../core/theme.service';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { Language, LANGUAGE_SHORT, SUPPORTED_LANGUAGES } from '../../core/i18n/language';
@@ -71,7 +72,7 @@ import { IconComponent } from '../../../ui/primitives/icon.component';
           <img src="apple-touch-icon.png" alt="" class="login__brand-mark" aria-hidden="true" />
           <div>
             <div class="ds-display login__wordmark">{{ 'app.name' | translate }}</div>
-            <div class="ds-caption login__tag">{{ 'app.tagline' | translate }}</div>
+            <div class="ds-caption login__tag">{{ company() === null ? '' : company() || ('app.tagline' | translate) }}</div>
           </div>
         </div>
         <p class="login__lede ds-body">{{ 'auth.login.subtitle' | translate }}</p>
@@ -307,6 +308,7 @@ export class LoginComponent {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   protected readonly theme = inject(ThemeService);
+  protected readonly company = inject(BrandingService).companyName;
   protected readonly i18n = inject(TranslationService);
 
   email = '';

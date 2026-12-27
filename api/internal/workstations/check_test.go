@@ -214,7 +214,7 @@ func TestEvaluateModeAndErrors(t *testing.T) {
 
 func TestReportRun(t *testing.T) {
 	// The report the script sent from backup on 04.12.
-	const real = `{"runId":"b526907f","computer":"WIN-OFFICE00001","user":"SYSTEM","scope":"AllProfiles","mode":"DryRun","trigger":"Manual","startedAt":"2026-12-04T12:25:55.2215392Z","finishedAt":"2026-12-04T12:25:56.9987099Z","bootTime":"2026-11-17T06:02:48.5000000Z","profiles":12,"deleted":0,"wouldDelete":2875,"errors":0,"skipped":0,"bytes":24218645710,"scriptVersion":"2026-12-04","osVersion":"10.0.17763.0"}`
+	const real = `{"runId":"b526907f","computer":"WIN-PC00000001","user":"SYSTEM","scope":"AllProfiles","mode":"DryRun","trigger":"Manual","startedAt":"2026-12-04T12:25:55.2215392Z","finishedAt":"2026-12-04T12:25:56.9987099Z","bootTime":"2026-11-17T06:02:48.5000000Z","profiles":12,"deleted":0,"wouldDelete":2875,"errors":0,"skipped":0,"bytes":24218645710,"scriptVersion":"2026-12-04","osVersion":"10.0.17763.0"}`
 	var rep Report
 	if err := json.Unmarshal([]byte(real), &rep); err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func TestReportRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.ID != "cleanup_run|WIN-OFFICE00001|b526907f" || r.Bytes != 24218645710 || r.WouldDelete != 2875 || r.BootTime == nil {
+	if r.ID != "cleanup_run|WIN-PC00000001|b526907f" || r.Bytes != 24218645710 || r.WouldDelete != 2875 || r.BootTime == nil {
 		t.Fatalf("run = %+v", r)
 	}
 
@@ -234,7 +234,7 @@ func TestReportRun(t *testing.T) {
 		{"bad trigger", `"trigger":"Manual"`, `"trigger":"Cron"`, "trigger"},
 		{"no run id", `"runId":"b526907f"`, `"runId":""`, "runId"},
 		{"run id with a slash", `"runId":"b526907f"`, `"runId":"a/b"`, "runId"},
-		{"no computer", `"computer":"WIN-OFFICE00001"`, `"computer":" "`, "computer"},
+		{"no computer", `"computer":"WIN-PC00000001"`, `"computer":" "`, "computer"},
 		{"no start", `"startedAt":"2026-12-04T12:25:55.2215392Z",`, ``, "startedAt"},
 		{"finished before started", `"finishedAt":"2026-12-04T12:25:56.9987099Z"`, `"finishedAt":"2026-12-04T12:25:54Z"`, "finishedAt"},
 		{"negative errors", `"errors":0`, `"errors":-1`, "errors"},

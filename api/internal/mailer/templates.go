@@ -22,6 +22,8 @@ import (
 //
 // All three are required.
 
+const defaultTagline = "Задачі та процеси"
+
 //go:embed templates/*.tmpl
 var templateFS embed.FS
 
@@ -39,7 +41,13 @@ type Renderer struct {
 	text     map[string]*texttemplate.Template
 }
 
-func NewRenderer() (*Renderer, error) {
+// NewRenderer parses the embedded templates. company is what they print under
+// the OpsCore name ({{company}}); empty means a neutral tagline.
+func NewRenderer(company string) (*Renderer, error) {
+	if company = strings.TrimSpace(company); company == "" {
+		company = defaultTagline
+	}
+	funcs := map[string]any{"company": func() string { return company }}
 	r := &Renderer{
 		subjects: map[string]*texttemplate.Template{},
 		html:     map[string]*template.Template{},
@@ -68,19 +76,19 @@ func NewRenderer() (*Renderer, error) {
 		}
 		switch kind {
 		case "subject":
-			t, err := texttemplate.New(base + ".subject").Parse(string(body))
+			t, err := texttemplate.New(base + ".subject").Funcs(funcs).Parse(string(body))
 			if err != nil {
 				return nil, fmt.Errorf("parse %s: %w", name, err)
 			}
 			r.subjects[base] = t
 		case "html":
-			t, err := template.New(base + ".html").Parse(string(body))
+			t, err := template.New(base + ".html").Funcs(funcs).Parse(string(body))
 			if err != nil {
 				return nil, fmt.Errorf("parse %s: %w", name, err)
 			}
 			r.html[base] = t
 		case "txt":
-			t, err := texttemplate.New(base + ".txt").Parse(string(body))
+			t, err := texttemplate.New(base + ".txt").Funcs(funcs).Parse(string(body))
 			if err != nil {
 				return nil, fmt.Errorf("parse %s: %w", name, err)
 			}
