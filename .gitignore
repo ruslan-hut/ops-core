@@ -50,8 +50,8 @@ yarn-error.log*
 # Service-account keyfile rendered by CI for the Drive pull.
 /api/graph-sa.json
 /api/brain.md
-# Local Claude Code dev-server config
-/.claude/launch.json
+# Local Claude Code settings, launch configs and worktrees
+.claude/
 
 # OIDC signing keys are generated on the server, never committed.
 *.pem
