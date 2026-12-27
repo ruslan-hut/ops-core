@@ -42,15 +42,17 @@
   /* --- Text --- */
   --text-primary:     #1A1814;
   --text-secondary:   #5C5852;
-  --text-muted:       #8A857C;
+  --text-muted:       #6E6960;
   --text-inverse:     #FAFAF7;
 
   /* --- Accent (single warm signal colour) --- */
   --accent:           #B8541F;
   --accent-hover:     #A04818;
   --accent-soft:      rgba(184, 84, 31, 0.10);
+  /* Text and icons set on --accent-soft: the accent itself is 4.1:1 there. */
+  --accent-soft-fg:   #A04818;
   --accent-fg:        #FFFFFF;
-  --focus-ring:       rgba(184, 84, 31, 0.55);
+  --focus-ring:       rgba(184, 84, 31, 0.85);
 
   /* --- Search highlight: the words a search found, marked inside a passage
      of text. A wash, not the accent — the accent already means "active". --- */
@@ -295,12 +297,13 @@
 
   --text-primary:     #EDEAE3;
   --text-secondary:   #A4A099;
-  --text-muted:       #6E6A63;
+  --text-muted:       #918C83;
   --text-inverse:     #0E0F11;
 
   --accent:           #E8743A;
   --accent-hover:     #F18A55;
   --accent-soft:      rgba(232, 116, 58, 0.16);
+  --accent-soft-fg:   #E8743A;
   --accent-fg:        #0E0F11;
   --focus-ring:       rgba(232, 116, 58, 0.65);
 
@@ -486,7 +489,8 @@ html, body {
     --text-secondary: #3D3A35;
     --text-muted:     #5C5852;
     --accent-soft:    rgba(184, 84, 31, 0.18);
-    --focus-ring:     rgba(184, 84, 31, 0.85);
+    --accent-soft-fg: #8C3D12;
+    --focus-ring:     #B8541F;
     --bg-highlight:   rgba(251, 191, 36, 0.62);
     /* Borderless cards lean on a surface step; at high contrast that step
        is not enough, so the hairline comes back in both themes. */
@@ -504,6 +508,7 @@ html, body {
     --text-secondary: #C9C5BC;
     --text-muted:     #A4A099;
     --accent-soft:    rgba(232, 116, 58, 0.26);
+    --accent-soft-fg: #F18A55;
     --focus-ring:     rgba(232, 116, 58, 0.9);
     --bg-highlight:   rgba(251, 191, 36, 0.45);
     --surface-lane:   #000000;

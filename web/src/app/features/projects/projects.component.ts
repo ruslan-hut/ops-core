@@ -94,7 +94,7 @@ function readProjectsScope(): 'mine' | 'all' {
           <ds-eyebrow class="ds-hide-phone" domain="work" scope="org" />
           <h1 class="ds-h1 pj__title">{{ 'projects.title' | translate }}</h1>
         </div>
-        <ds-seg class="pj__views" [inline]="true" iconOnly="mobile"
+        <ds-seg [manual]="true" class="pj__views" [inline]="true" iconOnly="mobile"
                 [options]="viewOptions()" [value]="'projects'"
                 [ariaLabel]="'projects.views.label' | translate"
                 [style.--seg-accent]="'var(--domain-work)'"

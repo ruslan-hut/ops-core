@@ -1,6 +1,6 @@
 import {
   ChangeDetectionStrategy, Component, ViewEncapsulation,
-  input, output
+  computed, input, output
 } from '@angular/core';
 import { IconComponent } from './icon.component';
 
@@ -27,12 +27,13 @@ export interface DsSegOption<T = string> {
   template: `
     <div class="ds-seg" [class.ds-seg--inline]="inline()"
          [class.ds-seg--icon-mobile]="iconOnly() === 'mobile'"
-         role="radiogroup" [attr.aria-label]="ariaLabel() || null">
+         role="radiogroup" [attr.aria-label]="ariaLabel() || null" (keydown)="onKeydown($event)">
       @for (o of options(); track o.value) {
         <button
           type="button"
           role="radio"
           [attr.aria-checked]="value() === o.value"
+          [attr.tabindex]="$index === tabStop() ? 0 : -1"
           [attr.aria-label]="o.ariaLabel || (iconOnly() && o.icon ? o.label : null)"
           [attr.title]="iconOnly() === true && o.icon ? o.label : null"
           class="ds-seg__btn"
@@ -130,5 +131,35 @@ export class SegComponent<T = string> {
    *  aria-label + title — for tracks too narrow for words. `'mobile'` does
    *  that only below 768px and keeps the words on wider screens. */
   readonly iconOnly = input<boolean | 'mobile'>(false);
+  /** Arrows only move the focus; Enter or Space chooses. For a choice that
+   *  saves, discards what was entered or leaves the screen. */
+  readonly manual = input(false);
   readonly change = output<T>();
+
+  /** A radio group is one tab stop: the chosen option, or the first when the
+   *  value names none. Arrows move and choose within it. */
+  protected readonly tabStop = computed(() =>
+    Math.max(0, this.options().findIndex((o) => o.value === this.value())));
+
+  protected onKeydown(e: KeyboardEvent): void {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const radios = Array.from((e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]'));
+    const at = radios.indexOf(e.target as HTMLElement);
+    if (at < 0) return;
+    const last = radios.length - 1;
+    let to: number;
+    switch (e.key) {
+      case 'ArrowRight': case 'ArrowDown': to = at === last ? 0 : at + 1; break;
+      case 'ArrowLeft': case 'ArrowUp': to = at === 0 ? last : at - 1; break;
+      case 'Home': to = 0; break;
+      case 'End': to = last; break;
+      default: return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    radios[to].focus();
+    if (this.manual()) return;
+    const next = this.options()[to];
+    if (next.value !== this.value()) this.change.emit(next.value);
+  }
 }

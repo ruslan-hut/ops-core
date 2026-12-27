@@ -44,7 +44,7 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
           <ds-eyebrow class="ds-hide-phone" domain="work" scope="org" />
           <h1 class="ds-h1 mt__title">{{ 'projects.title' | translate }}</h1>
         </div>
-        <ds-seg class="mt__views" [inline]="true" iconOnly="mobile"
+        <ds-seg [manual]="true" class="mt__views" [inline]="true" iconOnly="mobile"
                 [options]="viewOptions()" [value]="'materials'"
                 [ariaLabel]="'projects.views.label' | translate"
                 [style.--seg-accent]="'var(--domain-work)'"

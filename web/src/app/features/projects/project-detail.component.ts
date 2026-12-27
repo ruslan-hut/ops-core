@@ -419,7 +419,7 @@ import { copyText } from '../../shared/clipboard';
               </label>
               <div class="pd__form-row" [dsFieldHelp]="'fieldHelp.projects.kind' | translate">
                 <span class="ds-caption">{{ 'projects.create.kind' | translate }}<ds-help-tip /></span>
-                <ds-seg [options]="kindOptions()" [value]="edit.kind"
+                <ds-seg [manual]="true" [options]="kindOptions()" [value]="edit.kind"
                         [ariaLabel]="'projects.create.kind' | translate"
                         (change)="setEditKind($any($event))" />
               </div>

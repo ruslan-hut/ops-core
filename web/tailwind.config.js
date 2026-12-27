@@ -42,6 +42,7 @@ module.exports = {
           DEFAULT: 'var(--accent)',
           hover:   'var(--accent-hover)',
           soft:    'var(--accent-soft)',
+          'soft-fg': 'var(--accent-soft-fg)',
           fg:      'var(--accent-fg)'
         },
         highlight: {

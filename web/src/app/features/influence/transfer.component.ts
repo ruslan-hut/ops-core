@@ -33,7 +33,7 @@ import { TRANSFER_LABEL, TRANSFER_ORDER, transferReasonKey } from './transfer-bu
       <p class="inf-sub inf-onpage tr__hint">{{ 'influence.transfer.hint' | translate }}</p>
 
       <div class="inf-filters tr__bar">
-        <ds-seg [options]="entities()" [value]="entity()" (change)="setEntity($event)"
+        <ds-seg [manual]="true" [options]="entities()" [value]="entity()" (change)="setEntity($event)"
                 [inline]="true" [ariaLabel]="'influence.transfer.entity' | translate" />
         <label class="tr__file">
           <input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values"

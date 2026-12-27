@@ -1,4 +1,7 @@
-import { ChangeDetectionStrategy, Component, OnInit, Signal, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, Signal,
+  afterNextRender, computed, inject, linkedSignal,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -7,6 +10,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { TasksStore, queryTasks } from '../../state/tasks.store';
 import { taskPanelUrlState } from '../../core/task-panel-url';
+import { PermissionService } from '../../core/permissions.service';
 import { SessionStore } from '../../state/session.store';
 import { NotificationsStore } from '../../state/notifications.store';
 import { ResponsibilityStore } from '../../state/responsibility.store';
@@ -16,6 +20,7 @@ import { taskSnoozeDue, taskSnoozed } from '../../shared/task-snooze';
 import { deadlineOnDoer, overdueForDoer, reviewOverdue } from '../../shared/task-overdue';
 import { TaskPanelComponent } from '../kanban/task-panel.component';
 import { TriageBucket, buildTriageBuckets } from './triage.buckets';
+import { liveNow } from './today.clock';
 import { TodayLens, lensFromParam, lensQueryParams } from './today.lens';
 import { MORE_LIMIT, blockExpansion, toggleBlock, visibleRows } from './today.more';
 
@@ -218,19 +223,19 @@ export function moodKeyFor(now: number): string {
     <div class="td">
       <header class="td__head">
         <div>
-          <ds-eyebrow [domain]="lens() === 'team' ? 'manage' : 'overview'" />
-          <h1 class="ds-h1 td__title">{{ 'today.title' | translate }}</h1>
+          <ds-eyebrow class="ds-hide-phone" [domain]="lens() === 'team' ? 'manage' : 'overview'" />
+          <h1 class="ds-h1 td__title" tabindex="-1">{{ 'today.title' | translate }}</h1>
           <p class="ds-hint td__date">
             @if (lens() === 'team') {
               {{ 'triage.subtitle' | translate }}
             } @else {
-              {{ now | date:'EEEE, d MMMM' }}
-              <span class="td__mood">· {{ moodKey | translate }}</span>
+              {{ now() | date:'EEEE, d MMMM' }}
+              <span class="td__mood">· {{ moodKey() | translate }}</span>
             }
           </p>
         </div>
         @if (notif.unread() > 0) {
-          <a routerLink="/notifications" class="td__inbox">
+          <a routerLink="/notifications" class="td__inbox ds-hide-phone">
             <ds-icon name="notifications" [size]="18" />
             <span>{{ 'today.inbox' | translate: { count: notif.unread() } }}</span>
             <ds-icon name="arrow_forward" [size]="16" />
@@ -266,26 +271,27 @@ export function moodKeyFor(now: number): string {
         }
       </div>
 
-      @if (tasks.loading() && tasks.tasks().length === 0) {
-        <p class="ds-body-sm td__loading">{{ 'common.loading' | translate }}</p>
-      } @else if (tasks.loadFailed() && tasks.tasks().length === 0) {
+      @if (tasks.loadFailed() && tasks.tasks().length === 0) {
 
         <!-- Checked before either lens, because both of them end in an
              "all clear" card. With nothing loaded those cards state the
              opposite of the truth: this screen is the one people trust to
-             tell them whether anything needs them today. -->
+             tell them whether anything needs them today. Before loading too:
+             the card stays through a retry, its button showing the wait. -->
         <ds-card padding="lg">
-          <div class="td__failed">
+          <div class="td__failed" role="alert">
             <ds-icon name="cloud_off" [size]="40" />
-            <div class="ds-h3">{{ 'today.loadFailed' | translate }}</div>
+            <h2 class="ds-h3">{{ 'today.loadFailed' | translate }}</h2>
             <p class="ds-hint">{{ 'today.loadFailedHint' | translate }}</p>
-            <ds-button variant="secondary" size="sm" (click)="retryLoad()">
+            <ds-button variant="secondary" size="sm" [loading]="tasks.loading()" (click)="retryLoad()">
               <ds-icon ds-button-leading name="refresh" [size]="16" />
               {{ 'errors.retry' | translate }}
             </ds-button>
           </div>
         </ds-card>
 
+      } @else if (tasks.loading() && tasks.tasks().length === 0) {
+        <p class="ds-body-sm td__loading" role="status">{{ 'common.loading' | translate }}</p>
       } @else if (lens() === 'team') {
 
         <!-- Team lens: work that exists but nobody has routed. Same bucket
@@ -295,7 +301,7 @@ export function moodKeyFor(now: number): string {
           <ds-card padding="lg">
             <div class="td__clear">
               <ds-icon name="task_alt" [size]="40" />
-              <div class="ds-h3">{{ 'triage.allClear' | translate }}</div>
+              <h2 class="ds-h3">{{ 'triage.allClear' | translate }}</h2>
               <p class="ds-hint">{{ 'triage.allClearHint' | translate }}</p>
             </div>
           </ds-card>
@@ -306,12 +312,12 @@ export function moodKeyFor(now: number): string {
                    [style.animation-delay]="(bi * 40) + 'ms'">
             <header class="td__bucket-head">
               <ds-icon [name]="b.icon" [size]="18" />
-              <span class="td__bucket-title">
+              <h2 class="td__bucket-title">
                 {{ ('triage.buckets.' + b.kind) | translate }}
-              </span>
+              </h2>
               <span class="td__bucket-count ds-tabular">{{ b.tasks.length }}</span>
             </header>
-            <p class="ds-hint td__bucket-hint">
+            <p class="ds-hint td__bucket-hint ds-hide-phone">
               {{ ('triage.hints.' + b.kind) | translate }}
             </p>
             <ul class="td__list">
@@ -354,7 +360,7 @@ export function moodKeyFor(now: number): string {
           <ds-card padding="lg">
             <div class="td__clear">
               <ds-icon name="event_available" [size]="40" />
-              <div class="ds-h3">{{ 'today.plan.tomorrowFree' | translate }}</div>
+              <h2 class="ds-h3">{{ 'today.plan.tomorrowFree' | translate }}</h2>
               <p class="ds-hint">{{ 'today.plan.tomorrowFreeHint' | translate }}</p>
             </div>
           </ds-card>
@@ -364,10 +370,10 @@ export function moodKeyFor(now: number): string {
             <ds-card padding="none" class="td__bucket" [attr.data-tone]="g.kind === 'due' ? 'warn' : 'info'">
               <header class="td__bucket-head">
                 <ds-icon [name]="g.kind === 'due' ? 'flag' : 'play_circle'" [size]="18" />
-                <span class="td__bucket-title">{{ ('today.plan.' + g.kind + 'Tomorrow') | translate }}</span>
+                <h2 class="td__bucket-title">{{ ('today.plan.' + g.kind + 'Tomorrow') | translate }}</h2>
                 <span class="td__bucket-count ds-tabular">{{ g.list.length }}</span>
               </header>
-              <p class="ds-hint td__bucket-hint">{{ ('today.hints.' + g.kind + 'Tomorrow') | translate }}</p>
+              <p class="ds-hint td__bucket-hint ds-hide-phone">{{ ('today.hints.' + g.kind + 'Tomorrow') | translate }}</p>
               <ul class="td__list">
                 @for (t of g.list; track t.id) {
                   <ng-container *ngTemplateOutlet="planRow; context: { $implicit: t, kind: g.kind }" />
@@ -386,11 +392,11 @@ export function moodKeyFor(now: number): string {
           <ds-card padding="none" class="td__bucket td__day" [class.td__day--today]="i === 0">
             <header class="td__bucket-head">
               <ds-icon [name]="i === 0 ? 'today' : 'calendar_today'" [size]="18" />
-              <span class="td__bucket-title">
+              <h2 class="td__bucket-title">
                 {{ d.day | date:'EEEE, dd.MM' }}
                 @if (i === 0) { · {{ 'today.day.today' | translate }} }
                 @if (i === 1) { · {{ 'today.day.tomorrow' | translate }} }
-              </span>
+              </h2>
               <span class="td__bucket-count ds-tabular">{{ planCount(d) }}</span>
             </header>
             @if (planCount(d) === 0) {
@@ -413,7 +419,7 @@ export function moodKeyFor(now: number): string {
           <ds-card padding="lg">
             <div class="td__clear">
               <ds-icon name="task_alt" [size]="40" />
-              <div class="ds-h3">{{ 'today.allClear' | translate }}</div>
+              <h2 class="ds-h3">{{ 'today.allClear' | translate }}</h2>
               <p class="ds-hint">{{ 'today.allClearHint' | translate }}</p>
             </div>
           </ds-card>
@@ -423,12 +429,12 @@ export function moodKeyFor(now: number): string {
           <ds-card padding="none" class="td__bucket td__bucket--focus">
             <header class="td__bucket-head">
               <ds-icon name="target" [size]="18" />
-              <span class="td__bucket-title">{{ 'today.focus.title' | translate }}</span>
+              <h2 class="td__bucket-title">{{ 'today.focus.title' | translate }}</h2>
               <span class="td__bucket-count ds-tabular">{{ focusTasks().length }}/5</span>
             </header>
-            <p class="ds-hint td__bucket-hint">{{ 'today.hints.focus' | translate }}</p>
+            <p class="ds-hint td__bucket-hint ds-hide-phone">{{ 'today.hints.focus' | translate }}</p>
             <ul class="td__list">
-              @for (t of focusTasks(); track t.id) {
+              @for (t of focusTasks(); track t.id; let fi = $index) {
                 <li class="td__li">
                   <button type="button" class="td__row" (click)="panel.open(t.id)">
                     <ds-chip variant="status" [token]="t.status" size="sm">
@@ -440,7 +446,7 @@ export function moodKeyFor(now: number): string {
                     }
                   </button>
                   <button type="button" class="td__focus-btn td__focus-btn--on"
-                          (click)="toggleFocus(t.id)"
+                          (click)="removeFocus(t.id, fi)"
                           [attr.aria-label]="'today.focus.remove' | translate"
                           [title]="'today.focus.remove' | translate">
                     <ds-icon name="close" [size]="14" />
@@ -455,10 +461,10 @@ export function moodKeyFor(now: number): string {
           <ds-card padding="none" class="td__bucket" data-tone="info">
             <header class="td__bucket-head">
               <ds-icon name="play_circle" [size]="18" />
-              <span class="td__bucket-title">{{ 'today.plan.startToday' | translate }}</span>
+              <h2 class="td__bucket-title">{{ 'today.plan.startToday' | translate }}</h2>
               <span class="td__bucket-count ds-tabular">{{ startToday().length }}</span>
             </header>
-            <p class="ds-hint td__bucket-hint">{{ 'today.hints.startToday' | translate }}</p>
+            <p class="ds-hint td__bucket-hint ds-hide-phone">{{ 'today.hints.startToday' | translate }}</p>
             <ul class="td__list">
               @for (t of startToday(); track t.id) {
                 <ng-container *ngTemplateOutlet="planRow; context: { $implicit: t, kind: 'start' }" />
@@ -473,12 +479,12 @@ export function moodKeyFor(now: number): string {
                    [style.animation-delay]="(bi * 40) + 'ms'">
             <header class="td__bucket-head">
               <ds-icon [name]="b.icon" [size]="18" />
-              <span class="td__bucket-title">
+              <h2 class="td__bucket-title">
                 {{ ('today.buckets.' + b.kind) | translate }}
-              </span>
+              </h2>
               <span class="td__bucket-count ds-tabular">{{ b.tasks.length }}</span>
             </header>
-            <p class="ds-hint td__bucket-hint">{{ ('today.hints.' + b.kind) | translate }}</p>
+            <p class="ds-hint td__bucket-hint ds-hide-phone">{{ ('today.hints.' + b.kind) | translate }}</p>
             <ul class="td__list">
               @for (t of visibleRows(b.tasks, moreLimit.mine, openBlocks().has(b.kind)); track t.id) {
                 <li class="td__li">
@@ -511,7 +517,7 @@ export function moodKeyFor(now: number): string {
                       </span>
                     }
                   </button>
-                  <button type="button" class="td__focus-btn"
+                  <button type="button" class="td__focus-btn" [attr.data-task]="t.id"
                           [class.td__focus-btn--on]="isFocused(t.id)"
                           [disabled]="!isFocused(t.id) && focusFull()"
                           [dsTooltip]="!isFocused(t.id) && focusFull() ? ('disabledReason.focusFull' | translate: { max: focusMax }) : null"
@@ -575,10 +581,10 @@ export function moodKeyFor(now: number): string {
           <ds-card padding="none" class="td__bucket" data-tone="warn">
             <header class="td__bucket-head">
               <ds-icon name="help" [size]="18" />
-              <span class="td__bucket-title">{{ 'today.plan.noStart' | translate }}</span>
+              <h2 class="td__bucket-title">{{ 'today.plan.noStart' | translate }}</h2>
               <span class="td__bucket-count ds-tabular">{{ noStart().length }}</span>
             </header>
-            <p class="ds-hint td__bucket-hint">{{ 'today.hints.noStart' | translate }}</p>
+            <p class="ds-hint td__bucket-hint ds-hide-phone">{{ 'today.hints.noStart' | translate }}</p>
             <ul class="td__list">
               @for (t of noStart(); track t.id) {
                 <ng-container *ngTemplateOutlet="planRow; context: { $implicit: t, kind: 'due' }" />
@@ -607,13 +613,13 @@ export function moodKeyFor(now: number): string {
       justify-content: space-between; gap: 0.75rem;
     }
     .td__title { margin: 0.125rem 0 0; }
-    .td__date { color: var(--text-muted); margin: 0.25rem 0 0; text-transform: capitalize; }
-    /* The date is capitalised per word; the phrase is a sentence and must not be. */
-    .td__mood { text-transform: none; }
+    .td__date { color: var(--text-muted); margin: 0.25rem 0 0; }
+    /* The locale writes the weekday in lower case; it opens the line here. */
+    .td__date::first-letter { text-transform: uppercase; }
     .td__inbox {
       display: inline-flex; align-items: center; gap: 0.375rem;
       padding: 0.375rem 0.75rem;
-      background: var(--accent-soft); color: var(--accent);
+      background: var(--accent-soft); color: var(--accent-soft-fg);
       border-radius: var(--radius-pill);
       font-size: 0.8125rem; font-weight: 500;
       text-decoration: none;
@@ -650,18 +656,14 @@ export function moodKeyFor(now: number): string {
 
     /* Reviews waiting on me get the heaviest visual weight — someone
        else is blocked on this decision. */
-    .td__bucket[data-kind="reviewMine"] {
-      border-left: 3px solid var(--status-review-fg);
-    }
     .td__bucket[data-kind="reviewMine"] .td__bucket-head {
       background: var(--status-review-bg);
     }
 
     /* Focus card — the 3-5 things I chose for today. */
-    .td__bucket--focus { border-left: 3px solid var(--accent); }
-    .td__bucket--focus .td__bucket-head {
+    .td__bucket--focus .td__bucket-head, .td__day--today .td__bucket-head {
       background: var(--accent-soft);
-      color: var(--accent);
+      color: var(--accent-soft-fg);
     }
 
     .td__li {
@@ -692,10 +694,15 @@ export function moodKeyFor(now: number): string {
       .td__focus-btn { opacity: 1; }
       .td__focus-btn:disabled { opacity: 0.4; }
     }
+    @media (pointer: coarse) {
+      .td__focus-btn { width: 40px; height: 40px; margin-right: 0.25rem; }
+      .td__more-toggle, .td__more-link { min-height: 32px; }
+    }
 
     .td__bucket-head {
       display: flex; align-items: center; gap: 0.5rem;
       padding: 0.625rem 0.875rem;
+      border-radius: var(--radius-md) var(--radius-md) 0 0;
       background: var(--surface-sunken);
       border-bottom: 1px solid var(--border-subtle);
       color: var(--text-secondary);
@@ -703,7 +710,7 @@ export function moodKeyFor(now: number): string {
     .td__bucket[data-tone="danger"] .td__bucket-head { color: var(--status-blocked-fg); }
     .td__bucket[data-tone="warn"]   .td__bucket-head { color: var(--status-review-fg); }
     .td__bucket-title {
-      flex: 1;
+      flex: 1; margin: 0;
       font-family: var(--font-display);
       font-weight: 600; font-size: 0.8125rem;
       letter-spacing: 0.04em; text-transform: uppercase;
@@ -712,8 +719,8 @@ export function moodKeyFor(now: number): string {
 
     .td__list { list-style: none; margin: 0; padding: 0; }
     .td__row {
-      display: grid; grid-template-columns: auto 1fr auto;
-      gap: 0.625rem; align-items: center;
+      display: flex; flex-wrap: wrap;
+      gap: 0.25rem 0.625rem; align-items: center;
       flex: 1; min-width: 0;
       padding: var(--density-row-y) 0.875rem;
       background: transparent; border: none;
@@ -721,9 +728,19 @@ export function moodKeyFor(now: number): string {
       transition: background var(--motion-fast) var(--motion-ease);
     }
     .td__row:hover { background: var(--surface-sunken); }
+    /* On a phone the title takes the full width, above its chip and date. */
     .td__row-title {
+      order: -1; flex: 1 1 100%; min-width: 0;
       font-size: 0.875rem; color: var(--text-primary);
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      overflow-wrap: anywhere;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+    }
+    @media (min-width: 768px) {
+      .td__row { flex-wrap: nowrap; }
+      .td__row-title {
+        order: 0; flex: 1 1 0; display: block;
+        white-space: nowrap; text-overflow: ellipsis;
+      }
     }
     .td__row-deadline { font-size: 0.75rem; color: var(--text-muted); }
     .td__row-deadline--bad { color: var(--status-blocked-fg); font-weight: 600; }
@@ -731,7 +748,7 @@ export function moodKeyFor(now: number): string {
       display: flex; justify-content: space-between; align-items: center;
       padding: 0.5rem 0.875rem; color: var(--text-muted);
     }
-    .td__more-toggle .ds-btn { font-size: inherit; }
+    .td__more-toggle, .td__more-link { display: inline-flex; align-items: center; }
     .td__more-link { color: var(--accent); text-decoration: none; }
     .td__more-link:hover { text-decoration: underline; }
 
@@ -741,7 +758,6 @@ export function moodKeyFor(now: number): string {
     .td__lens { min-width: 0; max-width: 100%; overflow-x: auto; }
     .td__switch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
     .td__bucket[data-tone="info"] .td__bucket-head { color: var(--status-in-progress-fg); }
-    .td__day--today { border-color: var(--accent); }
     .td__day-free { border-bottom: none; font-style: italic; }
     .td__plan-li {
       display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
@@ -751,13 +767,15 @@ export function moodKeyFor(now: number): string {
     .td__plan-title {
       border: none; background: none; padding: 0; text-align: left; cursor: pointer;
       font: inherit; font-size: 0.875rem; color: var(--text-primary); min-width: 0;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      overflow-wrap: anywhere;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
     }
     .td__plan-title:hover { color: var(--accent); }
     .td__plan-meta { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
     @media (min-width: 768px) {
       .td__plan-li { grid-template-columns: 6rem minmax(0, 1fr) auto; }
       .td__plan-meta { grid-column: auto; justify-content: flex-end; }
+      .td__plan-title { display: block; white-space: nowrap; text-overflow: ellipsis; }
     }
     .td__tag {
       display: inline-flex; align-items: center; gap: 0.1875rem; justify-self: start;
@@ -786,14 +804,19 @@ export class TodayComponent implements OnInit {
   protected readonly tasks = inject(TasksStore);
   protected readonly notif = inject(NotificationsStore);
   private readonly session = inject(SessionStore);
+  private readonly perms = inject(PermissionService);
   private readonly resp = inject(ResponsibilityStore);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly translate = inject(TranslateService);
   private readonly i18n = inject(TranslationService);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  protected readonly now = Date.now();
-  protected readonly moodKey = moodKeyFor(this.now);
+  protected readonly now = liveNow();
+  /** The local calendar day, so what belongs to a day changes with it. */
+  private readonly today = computed(() => dateKey(new Date(this.now())));
+  protected readonly moodKey = computed(() => moodKeyFor(this.now()));
   protected readonly panel = taskPanelUrlState();
   protected readonly openTaskId = this.panel.openTaskId;
 
@@ -877,7 +900,7 @@ export class TodayComponent implements OnInit {
       this.list(),
       this.zoneMacros(),
       this.session.isSystemAdmin(),
-      this.now,
+      this.now(),
       // The work the caller manages: units they head, and those they lead.
       new Set([...this.session.scope(), ...this.session.lead()]),
     );
@@ -891,14 +914,17 @@ export class TodayComponent implements OnInit {
   protected readonly day = computed<PlanDay>(() => dayFromParam(this.dayParam()));
   private readonly me = computed(() => this.session.user()?.email ?? '');
   protected readonly planCount = planCount;
-  protected readonly todayPlan = computed(() => planFor(this.list(), this.me(), new Date(this.now)));
+  protected readonly todayPlan = computed(() => planFor(this.list(), this.me(), new Date(this.now())));
   protected readonly tomorrowPlan = computed(() => {
-    const d = new Date(this.now); d.setDate(d.getDate() + 1);
+    const d = new Date(this.now()); d.setDate(d.getDate() + 1);
     return planFor(this.list(), this.me(), d);
   });
-  protected readonly weekPlan = computed(() => planWeek(this.list(), this.me(), new Date(this.now)));
+  protected readonly weekPlan = computed(() => planWeek(this.list(), this.me(), new Date(this.now())));
   protected readonly weekCount = computed(() => planCount(this.weekPlan()));
-  protected readonly noStart = computed(() => noStartThisWeek(this.list(), this.me(), new Date(this.now)));
+  /** Only what the caller may date: the card asks for a start date, and a task
+   *  they can't edit has no control to give it one. */
+  protected readonly noStart = computed(() =>
+    noStartThisWeek(this.list(), this.me(), new Date(this.now())).filter((t) => this.perms.canEditTask(t)));
   /** Starting today, and not already in an attention bucket below. */
   protected readonly startToday = computed(() => {
     const claimed = new Set<string>();
@@ -931,7 +957,7 @@ export class TodayComponent implements OnInit {
   }
 
   protected readonly buckets = computed<TodayBucket[]>(() =>
-    buildTodayBuckets(this.list(), this.session.user()?.email ?? '', this.now));
+    buildTodayBuckets(this.list(), this.session.user()?.email ?? '', this.now()));
 
 
   // ── Daily focus (Sunsama ritual, scoped to one device + one day) ────
@@ -943,7 +969,7 @@ export class TodayComponent implements OnInit {
   private static readonly FOCUS_KEY = 'today.focus';
   private static readonly FOCUS_MAX = 5;
 
-  protected readonly focusIds = signal<string[]>(loadFocusIds(new Date(this.now)));
+  protected readonly focusIds = linkedSignal<string[]>(() => loadFocusIds(this.today()));
 
   protected readonly focusTasks = computed<TaskSummary[]>(() => {
     const byId = new Map(this.list().map((t) => [t.id, t]));
@@ -967,19 +993,43 @@ export class TodayComponent implements OnInit {
     });
     try {
       localStorage.setItem(TodayComponent.FOCUS_KEY,
-        JSON.stringify({ date: dateKey(new Date(this.now)), ids: this.focusIds() }));
+        JSON.stringify({ date: this.today(), ids: this.focusIds() }));
     } catch { /* private mode — focus just won't survive reload */ }
   }
 
-  /** The store records the failure; the error arm here only stops the
-   *  unhandled-rejection noise. `loadFailed()` is what the template reads. */
-  retryLoad(): void {
-    this.tasks.load().subscribe({ error: () => {/* rendered via loadFailed() */} });
+  /** Takes a task off the focus card. Its button goes with it, so the keyboard
+   *  moves to the next one there, else to the task's own row, else to the title. */
+  protected removeFocus(id: string, index: number): void {
+    this.toggleFocus(id);
+    afterNextRender(() => {
+      const root = this.host.nativeElement;
+      const left = root.querySelectorAll<HTMLElement>('.td__bucket--focus .td__focus-btn');
+      const target = left[Math.min(index, left.length - 1)]
+        ?? root.querySelector<HTMLElement>(`.td__focus-btn[data-task="${CSS.escape(id)}"]`)
+        ?? root.querySelector<HTMLElement>('.td__title');
+      target?.focus({ preventScroll: true });
+    }, { injector: this.injector });
+  }
+
+  /** The store records the failure; `loadFailed()` is what the template reads.
+   *  Retry is disabled while it waits, which drops the keyboard to the page: a
+   *  pressed retry that failed hands it back. */
+  retryLoad(pressed = true): void {
+    this.tasks.load().subscribe({ error: () => { if (pressed) this.refocusRetry(); } });
+  }
+
+  private refocusRetry(): void {
+    const root = this.host.nativeElement;
+    afterNextRender(() => {
+      if (root.ownerDocument.activeElement === root.ownerDocument.body) {
+        root.querySelector<HTMLElement>('.td__failed button')?.focus({ preventScroll: true });
+      }
+    }, { injector: this.injector });
   }
 
   ngOnInit(): void {
     if (this.tasks.tasks().length === 0) {
-      this.retryLoad();
+      this.retryLoad(false);
     }
     // Only a chief can act on the team lens, so only a chief pays for the
     // map it needs. On failure the zone stays empty and the org tree carries
@@ -996,12 +1046,12 @@ function dateKey(d: Date): string {
 }
 
 /** Yesterday's plan doesn't carry over — the ritual is picking anew. */
-function loadFocusIds(today: Date): string[] {
+function loadFocusIds(today: string): string[] {
   try {
     const raw = localStorage.getItem('today.focus');
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (parsed?.date !== dateKey(today) || !Array.isArray(parsed.ids)) return [];
+    if (parsed?.date !== today || !Array.isArray(parsed.ids)) return [];
     return parsed.ids.filter((x: unknown): x is string => typeof x === 'string').slice(0, 5);
   } catch {
     return [];

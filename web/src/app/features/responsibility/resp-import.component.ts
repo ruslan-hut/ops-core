@@ -83,7 +83,7 @@ interface CommitSummary {
         <ds-card padding="lg">
           <div class="ri__form">
             <div class="ri__entity">
-              <ds-seg [options]="entityOptions()" [value]="entity()" (change)="setEntity($event)" />
+              <ds-seg [manual]="true" [options]="entityOptions()" [value]="entity()" (change)="setEntity($event)" />
               <ds-help-tip [text]="'fieldHelp.respImport.entity' | translate" />
             </div>
             @if (entity() === 'matrix' && catalog.nodes().length === 0) {

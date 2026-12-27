@@ -177,7 +177,7 @@ type GuideView = 'dialog' | 'suite';
                     </div>
                   </div>
                   <div class="gd__judge">
-                    <ds-seg [inline]="true" [options]="verdictOptions()" [value]="r.verdict || ''"
+                    <ds-seg [manual]="true" [inline]="true" [options]="verdictOptions()" [value]="r.verdict || ''"
                             [ariaLabel]="'guideBot.verdict.label' | translate"
                             (change)="judge(t, $any($event))" />
                     <input class="gd__comment" type="text" [ngModel]="r.comment || ''" #c

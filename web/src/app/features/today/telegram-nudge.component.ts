@@ -53,8 +53,8 @@ const SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
     .tgn__icon { color: var(--accent); flex: none; }
     .tgn__text { margin: 0; flex: 1 1 14rem; color: var(--text-primary); font-size: 0.875rem; }
     .tgn__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-    .tgn__how { color: var(--accent); font-size: 0.875rem; }
-    .tgn__how:hover { color: var(--accent-hover); }
+    .tgn__how { color: var(--accent-soft-fg); font-size: 0.875rem; }
+    .tgn__how:hover { text-decoration: underline; }
   `]
 })
 export class TelegramNudgeComponent implements OnInit {

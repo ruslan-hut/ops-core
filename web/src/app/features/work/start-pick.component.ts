@@ -62,9 +62,9 @@ export function startOn(preset: StartPreset, now: Date): Date {
     }
   `,
   styles: [`
-    :host { display: inline-flex; }
+    :host { display: inline-flex; min-width: 0; max-width: 100%; }
     .sp {
-      position: relative; display: inline-flex; align-items: center; gap: 0.25rem;
+      position: relative; display: inline-flex; align-items: center; gap: 0.25rem; min-width: 0;
       padding: 0 0.25rem 0 0.375rem; border-radius: var(--radius-pill);
       border: 1px solid var(--border-subtle); background: var(--surface-raised);
       font-size: 0.75rem; color: var(--status-in-progress-fg);
@@ -76,6 +76,7 @@ export function startOn(preset: StartPreset, now: Date): Date {
     .sp__select {
       appearance: none; -webkit-appearance: none; border: none; background: transparent;
       color: inherit; font: inherit; height: 28px; padding: 0 0.25rem 0 0; cursor: pointer;
+      min-width: 0; text-overflow: ellipsis;
     }
     .sp__select:focus { outline: none; }
     .sp__select option { color: var(--text-primary); background: var(--surface-overlay); }

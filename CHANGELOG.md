@@ -4,6 +4,21 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — Today on a phone, by keyboard and past midnight
+
+- On a phone a task's title takes the full width, up to two lines, above its
+  priority and deadline; the bucket hints and the notifications pill (the bell
+  carries the count) are hidden there, so the first task sits in the top third.
+- Fixed: a Today left open overnight kept yesterday's date, buckets and focus.
+- `<ds-seg>` is one tab stop everywhere it is used; arrows, Home and End move
+  and choose, or only move (`manual`) where a choice saves, discards or leaves. Buckets are headings, a failed load is announced, and the keyboard
+  keeps its place when a task leaves the focus card or a retry fails.
+- Muted text and the light focus ring meet WCAG AA contrast in both themes
+  (`--text-muted`, `--focus-ring`); `--accent-soft-fg` is the text colour on
+  `--accent-soft`.
+- "No start date" lists only the tasks the viewer may date. The screen's
+  Ukrainian copy uses «ви» throughout.
+
 ### Added — company name in the config
 
 - `company_name` (`OPSCORE_COMPANY_NAME`, CI `COMPANY_NAME`) is shown under the

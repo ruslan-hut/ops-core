@@ -470,7 +470,7 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
             <div class="prf__field" [dsFieldHelp]="'fieldHelp.paymentRequest.operation' | translate">
               <span class="prf__label">{{ 'paymentRequests.form.field.operation' | translate }}<ds-help-tip /></span>
               @if (editable()) {
-                <ds-seg [options]="operationOptions()" [value]="operation()" [inline]="true"
+                <ds-seg [manual]="true" [options]="operationOptions()" [value]="operation()" [inline]="true"
                         [ariaLabel]="'paymentRequests.form.field.operation' | translate"
                         (change)="pickOperation($event)" />
               } @else {
