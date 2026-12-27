@@ -129,6 +129,10 @@ Frontend layout:
 
 The design system is the contract. Treat it like the server-side invariants — extend it, do not bypass it.
 
+Two companions, both read by the impeccable skill: `PRODUCT.md` (users, purpose, constraints, the WCAG 2.2 AA bar) and `DESIGN.md` with `.impeccable/design.json` (a snapshot of `web/src/ui/` for design tools). `DESIGN.md` sets no rules: where it differs, this section and `docs/DESIGN_POLICY.md` are right, and it is the snapshot that gets corrected. After changing tokens or a primitive, refresh it with `/impeccable:impeccable document`.
+
+Edit UI files (`.ts`, `.html`, `.css`) with the Edit / Write tools, not through Bash (`sed`, heredocs, scripts): impeccable's design hook runs only on Edit / Write, so a change made through Bash goes unchecked.
+
 **Colour, spacing, elevation, motion**
 
 1. Use design tokens via Tailwind aliases (`bg-surface-canvas`, `text-text-primary`, `border-border-subtle`, `text-status-done-fg`, `bg-priority-critical-bg`, `shadow-ds-2`, `rounded-ds-md`, `duration-ds-base`, `ease-ds`) **or** raw CSS variables (`var(--surface-raised)`, `var(--accent)`, `var(--motion-base)`). Never write a hex/rgb literal in a feature component, never reach for `bg-slate-*` / `text-blue-*` / `border-red-*` style raw Tailwind colour utilities — they bypass the theme and break dark mode.
