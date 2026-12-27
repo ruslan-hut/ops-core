@@ -5,6 +5,7 @@ import { TaskSummary } from '../../shared/models';
 import { TasksStore } from '../../state/tasks.store';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
+import { CommentDraftsService } from './comment-drafts.service';
 import { MentionPerson, MentionState, insertMention, mentionAt, mentionAudience, mentionMatches } from './task-mentions';
 
 /**
@@ -12,7 +13,8 @@ import { MentionPerson, MentionState, insertMention, mentionAt, mentionAudience,
  * comment is left without opening the task. Typing `@` offers the people on
  * the task; a pick puts `@Name` in the text and the email in mentions[], which
  * is what notifies them. Ctrl/Cmd+Enter sends, Esc closes the picker first and
- * the box second. Emits `done` after a send or a cancel.
+ * the box second. What was typed is kept for the task until it is sent or
+ * cancelled with the button. Emits `done` when the box should close.
  */
 @Component({
   selector: 'op-task-comment-box',
@@ -45,7 +47,7 @@ import { MentionPerson, MentionState, insertMention, mentionAt, mentionAudience,
       </div>
       <div class="cb__actions">
         <span class="cb__tip ds-hint">{{ 'taskInline.comment.mentionTip' | translate }}</span>
-        <ds-button variant="ghost" size="sm" (click)="done.emit()">{{ 'common.cancel' | translate }}</ds-button>
+        <ds-button variant="ghost" size="sm" (click)="cancel()">{{ 'common.cancel' | translate }}</ds-button>
         <ds-button variant="primary" size="sm" type="submit" [disabled]="!text().trim() || busy()" [loading]="busy()">
           {{ 'taskInline.comment.send' | translate }}
         </ds-button>
@@ -88,6 +90,7 @@ export class TaskCommentBoxComponent {
   private readonly tasks = inject(TasksStore);
   private readonly toasts = inject(ToastService);
   private readonly translate = inject(TranslateService);
+  private readonly drafts = inject(CommentDraftsService);
   @ViewChild('area') private area?: ElementRef<HTMLTextAreaElement>;
 
   protected readonly text = signal('');
@@ -102,11 +105,33 @@ export class TaskCommentBoxComponent {
     return p ? mentionMatches(this.audience(), p.fragment) : [];
   });
 
-  ngAfterViewInit(): void { setTimeout(() => this.area?.nativeElement.focus()); }
+  ngOnInit(): void {
+    const draft = this.drafts.get(this.task().id);
+    if (!draft) return;
+    this.text.set(draft.text);
+    this.mentions = [...draft.mentions];
+  }
+
+  ngAfterViewInit(): void {
+    setTimeout(() => {
+      const ta = this.area?.nativeElement;
+      ta?.focus();
+      ta?.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  }
+
+  private keep(): void { this.drafts.set(this.task().id, { text: this.text(), mentions: this.mentions }); }
+
+  /** The button drops the text; Esc only closes the box. */
+  protected cancel(): void {
+    this.drafts.clear(this.task().id);
+    this.done.emit();
+  }
 
   protected onInput(ev: Event): void {
     const ta = ev.target as HTMLTextAreaElement;
     this.text.set(ta.value);
+    this.keep();
     this.picker.set(mentionAt(ta.value, ta.selectionStart ?? 0));
     this.active.set(0);
   }
@@ -132,6 +157,7 @@ export class TaskCommentBoxComponent {
     const next = insertMention(this.text(), state, p);
     this.text.set(next.text);
     if (!this.mentions.includes(p.email)) this.mentions = [...this.mentions, p.email];
+    this.keep();
     this.picker.set(null);
     const ta = this.area?.nativeElement;
     if (ta) {
@@ -151,6 +177,9 @@ export class TaskCommentBoxComponent {
       return p ? text.includes('@' + (p.name || p.email).split(/\s+/)[0]) : false;
     });
     this.busy.set(true);
+    // Out of the drafts while it is on its way: a box reopened meanwhile must
+    // not offer the same comment again.
+    this.drafts.clear(this.task().id);
     this.tasks.addComment(this.task().id, text, mentions).subscribe({
       next: () => {
         this.busy.set(false);
@@ -161,6 +190,7 @@ export class TaskCommentBoxComponent {
       },
       error: () => {
         this.busy.set(false);
+        if (!this.drafts.get(this.task().id)) this.keep();
         this.toasts.danger(this.translate.instant('taskInline.comment.failed'));
       },
     });

@@ -22,6 +22,19 @@ const MOVE_ERRORS: Record<string, string> = {
   not_found: 'errors.move.notFound',
 };
 
+/** Refusals of an edit (deadline, priority, acceptance) a list row can name. */
+const EDIT_ERRORS: Record<string, string> = {
+  forbidden: 'errors.edit.forbidden',
+  not_found: 'errors.move.notFound',
+  deadline_request_pending: 'errors.edit.deadlinePending',
+  not_awaiting_acceptance: 'errors.edit.notAwaitingAcceptance',
+};
+
+/** A task's title as a toast quotes it. */
+export function toastTitle(title: string): string {
+  return title.length > 48 ? title.slice(0, 47).trimEnd() + '…' : title;
+}
+
 /**
  * One status move from a list row or a board card, with the questions the move needs asked
  * first: a reason for "blocked", a comment for sending reviewed work back.
@@ -68,6 +81,13 @@ export class TaskMovesService {
     return this.translate.instant(MOVE_ERRORS[err?.error?.code ?? ''] ?? 'kanban.moveError');
   }
 
+  /** The same for a refused edit of a task from a row. */
+  editErrorText(e: unknown): string | null {
+    const err = e as { status?: number; error?: { code?: string } };
+    if (err?.status === 0 || (err?.status ?? 0) >= 500) return null;
+    return this.translate.instant(EDIT_ERRORS[err?.error?.code ?? ''] ?? 'errors.edit.failed');
+  }
+
   /** Whether the move back is one legal step that asks nothing. */
   private canUndo(t: TaskSummary, to: TaskStatus): boolean {
     const moved = { ...t, status: to };
@@ -110,7 +130,9 @@ export class TaskMovesService {
     }
     let sendBack = '';
     if (t.status === 'awaiting_review' && to === 'awaiting_start') {
+      const names = (t.responsible ?? []).map((p) => p.name || p.email).join(', ');
       sendBack = (await this.dialogs.prompt({
+        message: names ? this.translate.instant('taskInline.sendBackOf', { title: t.title, names }) : t.title,
         label: this.translate.instant('taskPanel.review.sendBackPrompt'),
         multiline: true,
         confirmLabel: this.translate.instant('taskPanel.review.sendBack'),
@@ -122,6 +144,7 @@ export class TaskMovesService {
         next: () => {
           const undo = this.canUndo(t, to);
           this.toasts.success(this.translate.instant('taskInline.statusChanged', {
+            title: toastTitle(t.title),
             status: this.translate.instant('task.status.' + to),
           }), undo ? {
             duration: 8000,
@@ -148,6 +171,8 @@ export class TaskMovesService {
             this.toasts.warning(this.translate.instant('statusRoute.movedMeanwhile', {
               status: this.translate.instant('task.status.' + now),
             }));
+            // The row still shows the status the move was planned from.
+            this.tasks.fetchOne(t.id).subscribe({ error: () => { /* the next load corrects it */ } });
             resolve(false);
             return;
           }

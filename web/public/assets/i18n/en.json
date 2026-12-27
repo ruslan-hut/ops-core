@@ -131,6 +131,36 @@
             "body": "Press \"Create\" or Enter in the title. The task appears on the board in \"Draft\"; the assignee or a chief then releases it into work."
           }
         }
+      },
+      "my-tasks": {
+        "title": "My tasks",
+        "intro": "Everything on you right now, grouped by what it needs from you. Today suggests where to start the day; Work shows the whole team.",
+        "steps": {
+          "decide": {
+            "title": "Decisions first",
+            "body": "At the top are the tasks waiting for you: handed to you — accept them or send them back; handed in for review — accept them or send them back with a comment."
+          },
+          "doing": {
+            "title": "Doing",
+            "body": "Tasks you are the assignee of. Blocked and running ones come first, by deadline within a status. Status, priority and deadline change right in the row."
+          },
+          "drafts": {
+            "title": "My drafts",
+            "body": "Tasks you wrote and have not handed over, or that were returned to you. Only you can release them."
+          },
+          "watching": {
+            "title": "Following",
+            "body": "Tasks you watch, take part in or will review once handed in. What you only created for others is in Work."
+          },
+          "stay": {
+            "title": "A row stays put",
+            "body": "After your change a task doesn't jump: it takes its new place when you open the page again or change the sort."
+          },
+          "keys": {
+            "title": "Several tasks, and the keyboard",
+            "body": "“Select several” accepts several handed-over tasks or moves their deadlines together. By keyboard: arrows or J / K between tasks, M status, D deadline, R comment."
+          }
+        }
       }
     }
   },
@@ -226,7 +256,12 @@
     "editDeadline": "Change deadline (in edit mode)",
     "primaryAction": "Primary action (start / submit / approve)",
     "board": "On the board",
-    "moveCard": "Move the focused card"
+    "moveCard": "Move the focused card",
+    "list": "In My tasks, with a task in focus",
+    "listMove": "Next / previous task",
+    "listStatus": "Status",
+    "listDeadline": "Deadline",
+    "listComment": "Comment"
   },
   "integrations": {
     "actions": {
@@ -2217,7 +2252,8 @@
   "myTasks": {
     "actions": {
       "label": "Actions",
-      "comment": "Comment"
+      "comment": "Comment",
+      "commentDraft": "Comment — draft kept"
     },
     "title": "My tasks",
     "totalLabel": "Total",
@@ -2233,19 +2269,13 @@
       "status": "Status",
       "priority": "Priority",
       "task": "Task",
-      "deadline": "Deadline",
-      "role": "Role"
-    },
-    "role": {
-      "creator": "creator",
-      "owner": "owner",
-      "responsible": "assignee",
-      "reviewer": "reviewer",
-      "watcher": "watcher"
+      "deadline": "Deadline"
     },
     "groups": {
+      "accept": "Waiting for me to accept",
       "review": "Waiting for my review",
       "doing": "Doing",
+      "drafts": "My drafts",
       "watching": "Following",
       "done": "Closed in the last 7 days"
     },
@@ -2257,7 +2287,34 @@
     "doneBy": "done by {names}",
     "search": {
       "placeholder": "Search tasks",
-      "noMatch": "Nothing found"
+      "noMatch": "Nothing found for “{query}”",
+      "clear": "Clear search",
+      "everywhere": "Search all tasks",
+      "found": "Tasks found: {count}"
+    },
+    "view": "Sort and select",
+    "totalOf": "{shown} of {total}",
+    "emptyCreate": "New task",
+    "emptyWork": "Open Work",
+    "from": "from {name}",
+    "youReview": "you review it",
+    "reviewWaits": "review waiting {days} d",
+    "accept": {
+      "take": "Accept",
+      "return": "Send back",
+      "done": "“{title}” accepted — ready to start"
+    },
+    "bulk": {
+      "enter": "Select several",
+      "exit": "Leave selection",
+      "pick": "Select: {title}",
+      "count": "Selected: {count}",
+      "accept": "Accept ({count})",
+      "deadline": "Move the deadline",
+      "move": "Move ({count})",
+      "accepted": "Tasks accepted: {count}",
+      "moved": "Deadline moved on tasks: {count}",
+      "failed": "Tasks not changed: {count}. They stay selected."
     }
   },
   "tasksTable": {
@@ -2477,6 +2534,12 @@
       "deps": "Close the tasks this one depends on first",
       "nobodyToAccept": "There is nobody to accept the task: only its author is named",
       "notFound": "The task was not found — it may have been deleted"
+    },
+    "edit": {
+      "forbidden": "You don't have the right to change this task",
+      "deadlinePending": "A new deadline is already waiting for a decision",
+      "notAwaitingAcceptance": "The task no longer waits for acceptance",
+      "failed": "Couldn't save the change"
     }
   },
   "pwa": {
@@ -3759,9 +3822,6 @@
     },
     "tasksTable": {
       "groupBy": "Split the table into groups by the chosen field: status, priority, process, department and so on. Groups can be collapsed; the choice is remembered."
-    },
-    "myTasks": {
-      "role": "Your role in the task: creator — you created it; owner — you are accountable for it as the owner; assignee — you are doing it; reviewer — you accept the work; watcher — you follow the task."
     },
     "calendar": {
       "scope": "\"Doing\" shows the deadlines of the tasks you do, and your events. \"Mine\" adds tasks you take part in, watch or review. \"My team\" adds events of people in your unit and in the units you lead. \"All\" shows the deadlines of every task you can see."
@@ -5222,8 +5282,8 @@
   "taskInline": {
     "changeStatus": "Change status",
     "changePriority": "Change priority",
-    "statusChanged": "Status: {status}",
-    "priorityChanged": "Priority: {priority}",
+    "statusChanged": "“{title}”: {status}",
+    "priorityChanged": "“{title}”: priority {priority}",
     "comment": {
       "open": "Comment",
       "placeholder": "Write a comment. @ to tag someone, Ctrl+Enter to send",
@@ -5231,7 +5291,8 @@
       "send": "Send",
       "sent": "Comment added",
       "failed": "Could not add the comment"
-    }
+    },
+    "sendBackOf": "“{title}” — done by {names}"
   },
   "access": {
     "heading": "Access",
@@ -5355,8 +5416,8 @@
       "friday": "By Friday"
     },
     "date": "Pick a date",
-    "moved": "Deadline moved to {date}",
-    "asked": "Request sent: {date}. The author decides.",
+    "moved": "“{title}”: deadline moved to {date}",
+    "asked": "“{title}”: request sent, {date}. The author decides.",
     "pending": "request pending",
     "askNote": "The task author gets the request and approves or declines it.",
     "pickDate": "Date…",

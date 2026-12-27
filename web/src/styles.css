@@ -27,6 +27,7 @@ input, select, textarea {
   border-color: var(--border-subtle);
   caret-color: var(--accent);
 }
+input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1; }
 
 /* Scrollbar tuning — subtle, theme-aware */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

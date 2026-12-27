@@ -4,6 +4,27 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — My Tasks: decisions first, rows that stay put
+
+- Tasks handed to you are a group of their own on top, with Accept / Send back
+  in the row. "Doing" is only what you do; your drafts are a group. A task you
+  only created for someone else is no longer here: it is in Work, or under
+  "Following" when you review it.
+- Within a status rows go by deadline, then priority; reviews by how long they
+  have waited, and a late one says for how many days.
+- A row you act on keeps its place until the next visit or another sort.
+- "Select several" accepts handed-over tasks or moves their deadlines together.
+- The search also finds by assignee, author, process and number, opens folded
+  groups, and offers a search of all tasks when nothing matches.
+- Arrows or J / K move between tasks, M / D / R open status, deadline and
+  comment. Focus stays on the row after an action; Space on a deadline opens
+  its list, not the task.
+- Cards replace the table wherever the page is too narrow for it, so the row's
+  actions are never off screen.
+- Everywhere a row changes a task: the toast names it, a refusal is translated,
+  priority is a quiet mark filled only when critical, and an unsent comment is
+  kept until it is sent or cancelled.
+
 ### Changed — the board: lanes, moves and bulk edits
 
 - Draft, Closed and Archived are strips with a count until opened (remembered

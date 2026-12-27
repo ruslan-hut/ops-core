@@ -327,6 +327,13 @@ const IS_MAC = typeof navigator !== 'undefined'
           <dl class="shell__keys-list">
             <dt><ds-kbd>M</ds-kbd></dt><dd>{{ 'shortcuts.moveCard' | translate }}</dd>
           </dl>
+          <div class="ds-caption">{{ 'shortcuts.list' | translate }}</div>
+          <dl class="shell__keys-list">
+            <dt><ds-kbd>J</ds-kbd> <ds-kbd>K</ds-kbd></dt><dd>{{ 'shortcuts.listMove' | translate }}</dd>
+            <dt><ds-kbd>M</ds-kbd></dt><dd>{{ 'shortcuts.listStatus' | translate }}</dd>
+            <dt><ds-kbd>D</ds-kbd></dt><dd>{{ 'shortcuts.listDeadline' | translate }}</dd>
+            <dt><ds-kbd>R</ds-kbd></dt><dd>{{ 'shortcuts.listComment' | translate }}</dd>
+          </dl>
           <div class="ds-caption">{{ 'shortcuts.panel' | translate }}</div>
           <dl class="shell__keys-list">
             <dt><ds-kbd>E</ds-kbd></dt><dd>{{ 'shortcuts.editMode' | translate }}</dd>

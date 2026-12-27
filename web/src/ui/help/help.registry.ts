@@ -54,6 +54,21 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     ],
   },
 
+  /** My Tasks — the groups, why a row stays put, several at once. */
+  'my-tasks': {
+    id: 'my-tasks',
+    icon: 'checklist',
+    wikiSlug: 'task-stages',
+    steps: [
+      { id: 'decide', icon: 'how_to_reg' },
+      { id: 'doing', icon: 'play_circle' },
+      { id: 'drafts', icon: 'edit_note' },
+      { id: 'watching', icon: 'visibility' },
+      { id: 'stay', icon: 'push_pin' },
+      { id: 'keys', icon: 'keyboard' },
+    ],
+  },
+
   /** Working a task through its lifecycle — unpack, run, finish or cancel. */
   'task-flow': {
     id: 'task-flow',

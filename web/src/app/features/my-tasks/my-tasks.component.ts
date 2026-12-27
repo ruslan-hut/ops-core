@@ -1,45 +1,62 @@
+import {
+  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, Signal, afterNextRender, computed, inject, signal, viewChild,
+} from '@angular/core';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { firstValueFrom } from 'rxjs';
+
 import { bindQueryParams } from '../../core/list-query';
+import { PermissionService } from '../../core/permissions.service';
+import { QuickCreateService } from '../../core/quick-create.service';
+import { rememberedSignal } from '../../core/remembered';
+import { taskPanelUrlState } from '../../core/task-panel-url';
+import { TaskStatus, TaskSummary, lastReturn } from '../../shared/models';
+import { awaitsSignOffBy, taskIsMine } from '../../shared/task-mine';
+import { reviewOverdue } from '../../shared/task-overdue';
+import { PeopleStore } from '../../state/people.store';
+import { SessionStore } from '../../state/session.store';
+import { TasksStore, queryTasks } from '../../state/tasks.store';
+import { TaskPanelComponent } from '../kanban/task-panel.component';
+import { CommentDraftsService } from '../work/comment-drafts.service';
 import { DeadlinePickComponent } from '../work/deadline-pick.component';
+import { DEADLINE_PRESETS, DeadlinePreset, shiftDeadline } from '../work/deadline-shift';
 import { PartOfComponent } from '../work/part-of.component';
+import { TaskCommentBoxComponent } from '../work/task-comment-box.component';
+import { TaskInlinePickComponent } from '../work/task-inline-pick.component';
+import { TaskMovesService, toastTitle } from '../work/task-moves.service';
+import {
+  HeldRow, MY_TASK_GROUPS, MyTaskGroup, MyTaskRow, MyTaskSort, closedAt, groupMyTasks, myTaskGroup, myTaskOrder, recentlyDone,
+} from './my-tasks.groups';
+
+import { HelpComponent } from '../../../ui/help/help.component';
+import { dialogOpen } from '../../../ui/overlay';
+import { ButtonComponent } from '../../../ui/primitives/button.component';
+import { CardComponent } from '../../../ui/primitives/card.component';
+import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
+import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PrioDotComponent } from '../../../ui/primitives/prio-dot.component';
 import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
 import { SelectComponent } from '../../../ui/primitives/select.component';
+import { ToastService } from '../../../ui/primitives/toast.service';
 import { matchesQuery } from '../../../ui/search';
-import { Component, OnInit, Signal, computed, inject, signal } from '@angular/core';
-import { rememberedSignal } from '../../core/remembered';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
-import { TasksStore, queryTasks } from '../../state/tasks.store';
-import { SessionStore } from '../../state/session.store';
-import { taskPanelUrlState } from '../../core/task-panel-url';
-import { TaskSummary, TaskStatus } from '../../shared/models';
-import { taskIsMine } from '../../shared/task-mine';
-import { TaskInlinePickComponent } from '../work/task-inline-pick.component';
-import { TaskCommentBoxComponent } from '../work/task-comment-box.component';
-import { TaskMovesService } from '../work/task-moves.service';
-import { MY_TASK_GROUPS, MyTaskGroup, closedAt, groupMyTasks, recentlyDone } from './my-tasks.groups';
-
-/** A group of rows on the page: the three open ones, then what was closed
- *  this week. */
+/** A group of rows on the page: the open ones, then what was closed this
+ *  week. */
 type RowGroup = MyTaskGroup | 'done';
-import { TaskPanelComponent } from '../kanban/task-panel.component';
 
-import { CardComponent } from '../../../ui/primitives/card.component';
-import { ChipComponent } from '../../../ui/primitives/chip.component';
-import { IconComponent } from '../../../ui/primitives/icon.component';
-import { ButtonComponent } from '../../../ui/primitives/button.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
-import { HelpTipComponent } from '../../../ui/primitives/help-tip.component';
-
-type SortMode = 'status' | 'title' | 'deadline' | 'priority';
-
-/** `meLower` must already be lower-cased. */
-function sameEmail(a: string | undefined | null, meLower: string): boolean {
-  return !!a && a.toLowerCase() === meLower;
-}
+interface RowGroupView { key: RowGroup; rows: MyTaskRow[]; count: number }
 
 const COLLAPSED_KEY = 'myTasks.collapsed';
+const DAY = 24 * 60 * 60 * 1000;
+
+/** The width the page's content needs for the table; below it the rows are
+ *  cards. Measured on the page, not the window: the sidebar takes its share,
+ *  and a table that scrolls sideways hides the row's actions. */
+const TABLE_MIN_WIDTH = 860;
 
 /** Groups the reader folded on this device. */
 function readCollapsed(): ReadonlySet<MyTaskGroup> {
@@ -53,213 +70,272 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
 
 @Component({
   selector: 'op-my-tasks',
-  standalone: true,
-  imports: [PartOfComponent, DeadlinePickComponent, SearchBoxComponent, SelectComponent, 
-    DatePipe, NgTemplateOutlet, FormsModule, TranslateModule,
-    TaskPanelComponent, TaskInlinePickComponent, TaskCommentBoxComponent,
-    CardComponent, ChipComponent, IconComponent, ButtonComponent, EyebrowComponent, HelpTipComponent
+  imports: [
+    DatePipe, NgTemplateOutlet, FormsModule, RouterLink, TranslateModule,
+    TaskPanelComponent, TaskInlinePickComponent, TaskCommentBoxComponent, DeadlinePickComponent, PartOfComponent,
+    ButtonComponent, CardComponent, EyebrowComponent, FilterSheetComponent, FilterToggleComponent, HelpComponent,
+    IconComponent, PrioDotComponent, SearchBoxComponent, SelectComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown.escape)': 'onEscape($event)' },
   template: `
+    <ng-template #groupHead let-g>
+      <button type="button" class="mt__grp-btn" (click)="toggleGroup(g.key)" [attr.aria-expanded]="!isCollapsed(g.key)">
+        <ds-icon [name]="isCollapsed(g.key) ? 'chevron_right' : 'expand_more'" [size]="16" />
+        <span>{{ 'myTasks.groups.' + g.key | translate }}</span>
+        <span class="mt__grp-n ds-tabular">{{ g.count }}</span>
+      </button>
+    </ng-template>
+
+    <ng-template #pick let-t>
+      <label class="mt__check" (click)="$event.stopPropagation()">
+        <input type="checkbox" [checked]="selected().has(t.id)" (change)="toggleSelected(t.id)"
+               [attr.aria-label]="'myTasks.bulk.pick' | translate: { title: t.title }" />
+      </label>
+    </ng-template>
+
+    <ng-template #titleBtn let-t>
+      <button type="button" class="mt__title-btn" data-row-open (click)="$event.stopPropagation(); onRow(t)">{{ t.title }}</button>
+    </ng-template>
+
+    <ng-template #meta let-t let-g="g">
+      <op-part-of [task]="t" />
+      @if (g.key === 'review' && reviewWait(t); as days) {
+        <span class="mt__meta mt__meta--late"><ds-icon name="schedule" [size]="14" />{{ 'myTasks.reviewWaits' | translate: { days } }}</span>
+      }
+      @if (metaText(t, g.key); as text) { <span class="mt__meta">{{ text }}</span> }
+      @if (g.key === 'done') {
+        <span class="mt__meta ds-tabular">{{ 'myTasks.closedOn' | translate: { date: (closedOn(t) | date:'EEE dd.MM') } }}</span>
+      }
+    </ng-template>
+
+    <!-- The decision the row waits for: the same moves as the status menu and
+         the task panel, with the send-back comment asked first. -->
+    <ng-template #decision let-t>
+      @if (awaitsReview(t)) {
+        <ds-button variant="primary" size="sm" [disabled]="deciding() === t.id" (click)="decide(t, 'closed')">
+          {{ 'myTasks.review.accept' | translate }}
+        </ds-button>
+        <ds-button variant="secondary" size="sm" [disabled]="deciding() === t.id" (click)="decide(t, 'awaiting_start')">
+          {{ 'myTasks.review.return' | translate }}
+        </ds-button>
+      } @else if (perms.canAcceptTask(t)) {
+        <ds-button variant="primary" size="sm" [disabled]="deciding() === t.id" (click)="takeOn(t)">
+          {{ 'myTasks.accept.take' | translate }}
+        </ds-button>
+        <ds-button variant="secondary" size="sm" [disabled]="deciding() === t.id" (click)="handBack(t)">
+          {{ 'myTasks.accept.return' | translate }}
+        </ds-button>
+      }
+    </ng-template>
+
     <ng-template #commentBtn let-t>
-      <button type="button" class="mt__icon-btn" [class.mt__icon-btn--on]="commentFor() === t.id"
+      <button type="button" class="mt__icon-btn" data-row-comment [class.mt__icon-btn--on]="commentFor() === t.id"
               (click)="toggleComment(t.id)"
               [attr.aria-expanded]="commentFor() === t.id"
-              [attr.aria-label]="'myTasks.actions.comment' | translate"
-              [title]="'myTasks.actions.comment' | translate">
-        <ds-icon name="add_comment" [size]="18" />
+              [attr.aria-label]="(hasDraft(t) ? 'myTasks.actions.commentDraft' : 'myTasks.actions.comment') | translate"
+              [title]="(hasDraft(t) ? 'myTasks.actions.commentDraft' : 'myTasks.actions.comment') | translate">
+        <ds-icon [name]="hasDraft(t) ? 'edit_note' : 'add_comment'" [size]="18" />
         @if (t.commentCount) { <span class="mt__icon-count ds-tabular">{{ t.commentCount }}</span> }
       </button>
     </ng-template>
 
-    <!-- The reviewer's decision, in the row: the same move as the status
-         menu, with the send-back comment asked first. -->
-    <ng-template #reviewBtns let-t>
-      <ds-button variant="primary" size="sm" [disabled]="reviewBusy() === t.id" (click)="decide(t, 'closed')">
-        {{ 'myTasks.review.accept' | translate }}
-      </ds-button>
-      <ds-button variant="secondary" size="sm" [disabled]="reviewBusy() === t.id" (click)="decide(t, 'awaiting_start')">
-        {{ 'myTasks.review.return' | translate }}
-      </ds-button>
-    </ng-template>
-
-    <div class="mt">
+    <div #page class="mt" [class.mt--bulk]="bulk()" [class.mt--tight]="tight()" [class.mt--narrow]="narrow()">
       <header class="mt__head">
         <div>
           <ds-eyebrow class="ds-hide-phone" domain="work" scope="personal" />
-          <h1 class="ds-h1 mt__title">{{ 'myTasks.title' | translate }}</h1>
+          <div class="mt__title-row">
+            <h1 class="ds-h1 mt__title">{{ 'myTasks.title' | translate }}</h1>
+            <ds-help topic="my-tasks" />
+          </div>
         </div>
-        <div class="mt__total">
-          {{ 'myTasks.totalLabel' | translate }}:
-          <span class="ds-tabular mt__total-num">{{ myTasks().length }}</span>
-        </div>
+        @if (ready()) {
+          <div class="mt__total">
+            {{ 'myTasks.totalLabel' | translate }}:
+            <span class="ds-tabular mt__total-num">{{ searching()
+              ? ('myTasks.totalOf' | translate: { shown: shown(), total: total() }) : total() }}</span>
+          </div>
+        }
       </header>
 
-      <!-- One secondary control, so it stays in the toolbar (R8). -->
       <div class="mt__toolbar">
-        <ds-search-box class="mt__search" [(value)]="query"
-                       [placeholder]="'myTasks.search.placeholder' | translate" />
-        <ds-select class="mt__sort" [options]="sortOptions()"
-                   [ariaLabel]="'myTasks.sort.label' | translate"
-                   [ngModel]="sortMode()" (ngModelChange)="sortMode.set($event)" />
+        <ds-search-box class="mt__search" [(value)]="query" [placeholder]="'myTasks.search.placeholder' | translate" />
+        <ds-filter-toggle class="mt__toggle" [sheet]="sheet" />
+        <ds-filter-sheet #sheet="dsFilterSheet" [pinned]="true" [heading]="'myTasks.view' | translate">
+          <ds-select class="mt__sort" [options]="sortOptions()" [ariaLabel]="'myTasks.sort.label' | translate"
+                     [ngModel]="sortMode()" (ngModelChange)="setSort($event)" />
+          <ds-button class="mt__select" variant="secondary" size="toolbar" [ariaLabel]="(bulk() ? 'myTasks.bulk.exit' : 'myTasks.bulk.enter') | translate"
+                     [title]="(bulk() ? 'myTasks.bulk.exit' : 'myTasks.bulk.enter') | translate" (click)="toggleBulk(); sheet.hide()">
+            <ds-icon ds-button-leading [name]="bulk() ? 'close' : 'checklist'" [size]="16" />
+            <span class="mt__select-label">{{ (bulk() ? 'myTasks.bulk.exit' : 'myTasks.bulk.enter') | translate }}</span>
+          </ds-button>
+        </ds-filter-sheet>
       </div>
-      @if (query().trim() && groups().length === 0) {
-        <p class="ds-body-sm mt__loading">{{ 'myTasks.search.noMatch' | translate }}</p>
-      }
+      <p class="mt__sr" role="status">{{ searchStatus() }}</p>
 
       @if (tasks.loading() && tasks.tasks().length === 0) {
         <p class="ds-body-sm mt__loading">{{ 'common.loading' | translate }}</p>
       } @else if (tasks.loadFailed() && tasks.tasks().length === 0) {
-        <!-- "You have no tasks" is the wrong thing to say when we never
-             got an answer. -->
+        <!-- "You have no tasks" is the wrong thing to say when we never got
+             an answer. The toast says why. -->
         <ds-card padding="lg">
           <div class="mt__empty" role="alert">
             <ds-icon name="cloud_off" [size]="32" />
-            <span>{{ 'errors.unreachable' | translate }}</span>
+            <span>{{ 'today.loadFailed' | translate }}</span>
             <ds-button variant="secondary" size="sm" (click)="reload()">
               <ds-icon ds-button-leading name="refresh" [size]="16" />
               {{ 'errors.retry' | translate }}
             </ds-button>
           </div>
         </ds-card>
-      } @else if (myTasks().length === 0 && done().length === 0) {
+      } @else if (searching() && groups().length === 0) {
         <ds-card padding="lg">
-          <p class="mt__empty">
-            <ds-icon name="task_alt" [size]="32" />
-            <span>{{ 'myTasks.empty' | translate }}</span>
-          </p>
-        </ds-card>
-      } @else {
-        <!-- Desktop: table -->
-        <ds-card padding="none" class="mt__desktop">
-          <div class="mt__scroll">
-          <table class="mt__table">
-            <thead>
-              <tr>
-                <th>{{ 'myTasks.col.status' | translate }}</th>
-                <th>{{ 'myTasks.col.priority' | translate }}</th>
-                <th>{{ 'myTasks.col.task' | translate }}</th>
-                <th>{{ 'myTasks.col.deadline' | translate }}</th>
-                <th>{{ 'myTasks.col.role' | translate }}<ds-help-tip [text]="'fieldHelp.myTasks.role' | translate" /></th>
-                <th><span class="mt__sr">{{ 'myTasks.actions.label' | translate }}</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (g of groups(); track g.key) {
-                <tr class="mt__grp" [class.mt__grp--review]="g.key === 'review'">
-                  <td colspan="6">
-                    <button type="button" class="mt__grp-btn" (click)="toggleGroup(g.key)"
-                            [attr.aria-expanded]="!isCollapsed(g.key)">
-                      <ds-icon [name]="isCollapsed(g.key) ? 'chevron_right' : 'expand_more'" [size]="16" />
-                      <span>{{ 'myTasks.groups.' + g.key | translate }}</span>
-                      <span class="mt__grp-n ds-tabular">{{ g.tasks.length }}</span>
-                    </button>
-                  </td>
-                </tr>
-                @if (!isCollapsed(g.key)) {
-                @for (t of g.tasks; track t.id) {
-                <tr class="mt__trow" tabindex="0"
-                    (click)="open(t.id)"
-                    (keydown.enter)="open(t.id)"
-                    (keydown.space)="$event.preventDefault(); open(t.id)">
-                  <td (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()">
-                    <op-task-inline-pick [task]="t" field="status" />
-                  </td>
-                  <td>
-                    <op-task-inline-pick [task]="t" field="priority" />
-                  </td>
-                  <td>
-                    <div class="mt__td-title">
-                      <span class="mt__row-title">{{ t.title }}</span>
-                      <op-part-of [task]="t" />
-                      @if (g.key === 'done') {
-                        <span class="mt__row-meta ds-tabular">{{ 'myTasks.closedOn' | translate: { date: (closedOn(t) | date:'EEE dd.MM') } }}</span>
-                      } @else if (g.key !== 'doing' && doers(t)) {
-                        <span class="mt__row-meta">{{ 'myTasks.doneBy' | translate: { names: doers(t) } }}</span>
-                      } @else if (t.processName) {
-                        <span class="mt__row-meta">{{ t.processName }}</span>
-                      }
-                    </div>
-                  </td>
-                  <td class="mt__td-deadline" (click)="$event.stopPropagation()">
-                    <op-deadline-pick [task]="t" [showPending]="false" />
-                  </td>
-                  <td class="mt__td-role"><span class="mt__role-txt">{{ myRole(t) }}</span></td>
-                  <td class="mt__td-act" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()">
-                    <div class="mt__acts">
-                      @if (g.key === 'review') {
-                        <span class="mt__rev"><ng-container *ngTemplateOutlet="reviewBtns; context: { $implicit: t }" /></span>
-                      }
-                      <ng-container *ngTemplateOutlet="commentBtn; context: { $implicit: t }" />
-                    </div>
-                  </td>
-                </tr>
-                @if (commentFor() === t.id) {
-                  <tr class="mt__crow">
-                    <td colspan="6"><op-task-comment-box [task]="t" (done)="commentFor.set(null)" /></td>
-                  </tr>
-                }
-                }
-                }
-              }
-            </tbody>
-          </table>
+          <div class="mt__empty">
+            <ds-icon name="search_off" [size]="32" />
+            <span>{{ 'myTasks.search.noMatch' | translate: { query: query().trim() } }}</span>
+            <div class="mt__empty-acts">
+              <ds-button variant="secondary" size="sm" (click)="query.set('')">{{ 'myTasks.search.clear' | translate }}</ds-button>
+              <a class="mt__link" routerLink="/work/list" [queryParams]="{ q: query().trim(), scope: 'all' }">{{ 'myTasks.search.everywhere' | translate }}</a>
+            </div>
           </div>
         </ds-card>
-
-        <!-- Mobile: card list -->
-        <div class="mt__mobile">
-          @for (g of groups(); track g.key) {
-            <button type="button" class="mt__grp-btn mt__grp-m" [class.mt__grp--review]="g.key === 'review'"
-                    (click)="toggleGroup(g.key)" [attr.aria-expanded]="!isCollapsed(g.key)">
-              <ds-icon [name]="isCollapsed(g.key) ? 'chevron_right' : 'expand_more'" [size]="16" />
-              <span>{{ 'myTasks.groups.' + g.key | translate }}</span>
-              <span class="mt__grp-n ds-tabular">{{ g.tasks.length }}</span>
-            </button>
-            @if (!isCollapsed(g.key)) {
-            @for (t of g.tasks; track t.id) {
-            <ds-card padding="none">
-              <button (click)="open(t.id)" class="mt__row">
-                <div class="mt__row-main">
-                  <div class="mt__row-title">{{ t.title }}</div>
-                  <op-part-of [task]="t" />
-                  @if (g.key === 'done') {
-                    <div class="mt__row-meta"><span class="mt__row-proc ds-tabular">{{ 'myTasks.closedOn' | translate: { date: (closedOn(t) | date:'EEE dd.MM') } }}</span></div>
-                  } @else if (g.key !== 'doing' && doers(t)) {
-                    <div class="mt__row-meta"><span class="mt__row-proc">{{ 'myTasks.doneBy' | translate: { names: doers(t) } }}</span></div>
-                  } @else if (t.processName) {
-                    <div class="mt__row-meta"><span class="mt__row-proc">{{ t.processName }}</span></div>
+      } @else if (groups().length === 0) {
+        <ds-card padding="lg">
+          <div class="mt__empty">
+            <ds-icon name="task_alt" [size]="32" />
+            <span>{{ 'myTasks.empty' | translate }}</span>
+            <div class="mt__empty-acts">
+              <ds-button variant="secondary" size="sm" (click)="quickCreate.open()">{{ 'myTasks.emptyCreate' | translate }}</ds-button>
+              <a class="mt__link" routerLink="/work">{{ 'myTasks.emptyWork' | translate }}</a>
+            </div>
+          </div>
+        </ds-card>
+      } @else {
+        <div (keydown)="onListKey($event)">
+        @if (wide()) {
+          <ds-card padding="none">
+            <table class="mt__table" [attr.aria-label]="'myTasks.title' | translate">
+              <thead>
+                <tr>
+                  @if (bulk()) { <th scope="col"><span class="mt__sr">{{ 'myTasks.bulk.enter' | translate }}</span></th> }
+                  <th scope="col">{{ 'myTasks.col.task' | translate }}</th>
+                  <th scope="col">{{ 'myTasks.col.status' | translate }}</th>
+                  <th scope="col" class="mt__col-prio">{{ 'myTasks.col.priority' | translate }}</th>
+                  <th scope="col">{{ 'myTasks.col.deadline' | translate }}</th>
+                  <th scope="col"><span class="mt__sr">{{ 'myTasks.actions.label' | translate }}</span></th>
+                </tr>
+              </thead>
+              @for (g of groups(); track g.key) {
+                <tbody>
+                  <tr>
+                    <th class="mt__grp" [class.mt__grp--mine]="isDecision(g.key)" scope="rowgroup" [attr.colspan]="bulk() ? 6 : 5">
+                      <h2 class="mt__grp-h"><ng-container *ngTemplateOutlet="groupHead; context: { $implicit: g }" /></h2>
+                    </th>
+                  </tr>
+                  @if (!isCollapsed(g.key)) {
+                    @for (r of g.rows; track r.task.id) {
+                      @let t = r.task;
+                      <tr class="mt__trow" [attr.data-task-row]="t.id" (click)="onRow(t)">
+                        @if (bulk()) { <td class="mt__td-check"><ng-container *ngTemplateOutlet="pick; context: { $implicit: t }" /></td> }
+                        <td>
+                          <div class="mt__td-title">
+                            <ng-container *ngTemplateOutlet="titleBtn; context: { $implicit: t }" />
+                            <ng-container *ngTemplateOutlet="meta; context: { $implicit: t, g }" />
+                          </div>
+                        </td>
+                        <td><op-task-inline-pick [task]="t" field="status" (changing)="hold(t)" /></td>
+                        <td class="mt__col-prio"><op-task-inline-pick [task]="t" field="priority" (changing)="hold(t)" /></td>
+                        <td class="mt__td-deadline"><op-deadline-pick [task]="t" [showPending]="false" (changing)="hold(t)" /></td>
+                        <td class="mt__td-act" (click)="$event.stopPropagation()">
+                          <div class="mt__acts">
+                            @if (!bulk()) { <ng-container *ngTemplateOutlet="decision; context: { $implicit: t }" /> }
+                            <ng-container *ngTemplateOutlet="commentBtn; context: { $implicit: t }" />
+                          </div>
+                        </td>
+                      </tr>
+                      @if (commentFor() === t.id) {
+                        <tr class="mt__crow">
+                          <td [attr.colspan]="bulk() ? 6 : 5"><op-task-comment-box [task]="t" (done)="closeComment(t.id)" /></td>
+                        </tr>
+                      }
+                    }
                   }
-                </div>
-                <div class="mt__row-end">
-                  <div class="mt__deadline"><op-deadline-pick [task]="t" [showPending]="false" /></div>
-                  <div class="mt__role">{{ myRole(t) }}</div>
-                </div>
-              </button>
-              <!-- Status and comment stay outside the row's button: a
-                   control inside a button is invalid and swallows the tap. -->
-              <div class="mt__row-acts">
-                <op-task-inline-pick [task]="t" field="status" />
-                @if (g.key === 'review') {
-                  <div class="mt__acts"><ng-container *ngTemplateOutlet="reviewBtns; context: { $implicit: t }" /></div>
-                } @else {
-                  <op-task-inline-pick [task]="t" field="priority" />
-                }
-                <ng-container *ngTemplateOutlet="commentBtn; context: { $implicit: t }" />
-              </div>
-              @if (commentFor() === t.id) {
-                <div class="mt__mcomposer"><op-task-comment-box [task]="t" (done)="commentFor.set(null)" /></div>
+                </tbody>
               }
-            </ds-card>
+            </table>
+          </ds-card>
+        } @else {
+          <div class="mt__cards">
+            @for (g of groups(); track g.key) {
+              <h2 class="mt__grp mt__grp-h mt__grp--card" [class.mt__grp--mine]="isDecision(g.key)">
+                <ng-container *ngTemplateOutlet="groupHead; context: { $implicit: g }" />
+              </h2>
+              @if (!isCollapsed(g.key)) {
+                @for (r of g.rows; track r.task.id) {
+                  @let t = r.task;
+                  <ds-card padding="none">
+                    <div class="mt__card" [attr.data-task-row]="t.id" (click)="onRow(t)">
+                      <div class="mt__card-top">
+                        @if (bulk()) { <ng-container *ngTemplateOutlet="pick; context: { $implicit: t }" /> }
+                        <div class="mt__td-title">
+                          <ng-container *ngTemplateOutlet="titleBtn; context: { $implicit: t }" />
+                          <div class="mt__metas">
+                            @if (t.priority === 'critical' || t.priority === 'high') {
+                              <span class="mt__prio"><ds-prio-dot aria-hidden="true" [priority]="t.priority" />{{ 'task.priority.' + t.priority | translate }}</span>
+                            }
+                            <ng-container *ngTemplateOutlet="meta; context: { $implicit: t, g }" />
+                          </div>
+                        </div>
+                        <span (click)="$event.stopPropagation()"><ng-container *ngTemplateOutlet="commentBtn; context: { $implicit: t }" /></span>
+                      </div>
+                      <div class="mt__card-row">
+                        <!-- Where the group waits for a decision it says the status itself. -->
+                        @if (!isDecision(g.key) || !r.live) {
+                          <op-task-inline-pick [task]="t" field="status" (changing)="hold(t)" />
+                        }
+                        <span class="mt__td-deadline"><op-deadline-pick [task]="t" [showPending]="false" (changing)="hold(t)" /></span>
+                        @if (!bulk() && (awaitsReview(t) || perms.canAcceptTask(t))) {
+                          <div class="mt__card-decide" (click)="$event.stopPropagation()">
+                            <ng-container *ngTemplateOutlet="decision; context: { $implicit: t }" />
+                          </div>
+                        }
+                      </div>
+                    </div>
+                    @if (commentFor() === t.id) {
+                      <div class="mt__mcomposer"><op-task-comment-box [task]="t" (done)="closeComment(t.id)" /></div>
+                    }
+                  </ds-card>
+                }
+              }
             }
-            }
-          }
+          </div>
+        }
+        </div>
+      }
+
+      @if (bulk()) {
+        <div class="mt__bulk" role="group" [attr.aria-label]="'myTasks.bulk.enter' | translate">
+          <span class="mt__bulk-count" role="status">{{ 'myTasks.bulk.count' | translate: { count: picked().length } }}</span>
+          <ds-button variant="primary" size="toolbar" [disabled]="bulkBusy() || acceptable().length === 0" (click)="acceptPicked()">
+            {{ 'myTasks.bulk.accept' | translate: { count: acceptable().length } }}
+          </ds-button>
+          <ds-select class="mt__bulk-pick" [options]="shiftOptions()" [clearable]="true"
+                     [placeholder]="'myTasks.bulk.deadline' | translate" [ariaLabel]="'myTasks.bulk.deadline' | translate"
+                     [ngModel]="shift()" (ngModelChange)="shift.set($event ?? '')" />
+          <ds-button variant="secondary" size="toolbar" [disabled]="bulkBusy() || !shift() || movable().length === 0" (click)="shiftPicked()">
+            {{ 'myTasks.bulk.move' | translate: { count: movable().length } }}
+          </ds-button>
+          <ds-button class="mt__bulk-exit" variant="ghost" size="icon" [ariaLabel]="'myTasks.bulk.exit' | translate" (click)="toggleBulk()">
+            <ds-icon name="close" [size]="18" />
+          </ds-button>
         </div>
       }
 
       @if (openTaskId()) {
         <op-task-panel [taskId]="openTaskId()!"
                        [embedded]="true"
-                       (close)="panel.close()"
+                       [startReturn]="returning() === openTaskId()"
+                       (close)="closePanel()"
                        (switchTo)="panel.open($event)" />
       }
     </div>
@@ -267,258 +343,334 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
   styles: [`
     .mt {
       padding: 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
+      display: flex; flex-direction: column; gap: 1.25rem;
       max-width: 1100px; width: 100%; margin-inline: auto;
     }
     @media (min-width: 768px) { .mt { padding: 2rem; } }
+    /* The bulk bar floats over the end of the page: leave room to scroll the
+       last row clear of it. */
+    .mt--bulk { padding-bottom: 12rem; }
+    @media (min-width: 768px) { .mt--bulk { padding-bottom: 4rem; } }
 
-    .mt__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-    @media (max-width: 767.98px) { .mt__head { flex-wrap: nowrap; align-items: center; } }
+    .mt__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    @media (min-width: 768px) { .mt__head { align-items: flex-end; } }
+    .mt__title-row { display: flex; align-items: center; gap: 0.5rem; }
     .mt__title { margin: 0.125rem 0 0; }
-    .mt__toolbar { display: flex; align-items: center; gap: 0.5rem; }
-    .mt__search { flex: 1 1 auto; min-width: 0; max-width: 28rem; }
-    .mt__sort { flex: 0 0 11rem; }
     .mt__total {
-      font-size: 0.75rem; color: var(--text-muted);
+      flex: none; font-size: 0.75rem; color: var(--text-muted);
       display: inline-flex; align-items: baseline; gap: 0.25rem;
     }
     .mt__total-num { color: var(--text-primary); font-weight: 600; }
+    .mt__toolbar { display: flex; align-items: center; gap: 0.5rem; }
+    .mt__search { flex: 1 1 auto; min-width: 0; max-width: 28rem; }
+    @media (max-width: 767.98px) { .mt__search { max-width: none; } }
+    @media (min-width: 768px) {
+      .mt__toggle { display: none; }
+      .mt__sort { flex: 0 0 11rem; }
+    }
+    /* Beside an open sidebar on a tablet the search keeps the room. */
+    @media (min-width: 768px) { .mt--narrow .mt__select-label { display: none; } }
+    @media (max-width: 767.98px) { .mt__sort { display: block; margin-bottom: 0.75rem; } }
+    .mt__loading { color: var(--text-muted); }
 
     .mt__empty {
-      display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
-      padding: 1.5rem 1rem;
-      color: var(--text-muted);
-      font-size: 0.875rem;
+      display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
+      padding: 1.5rem 1rem; text-align: center; overflow-wrap: anywhere;
+      color: var(--text-muted); font-size: 0.875rem;
     }
-
-    /* Desktop table / mobile cards toggle */
-    .mt__desktop { display: none; }
-    .mt__mobile { display: flex; flex-direction: column; gap: 0.5rem; }
-    @media (min-width: 768px) {
-      .mt__desktop { display: block; }
-      .mt__mobile { display: none; }
-    }
+    .mt__empty-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem 1rem; }
+    .mt__link { display: inline-flex; align-items: center; min-height: 32px; color: var(--accent-soft-fg); font-weight: 500; }
+    .mt__link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 
     .mt__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
     .mt__table thead th {
-      text-align: left;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600; font-size: 0.6875rem;
-      letter-spacing: 0.06em; text-transform: uppercase;
+      text-align: left; padding: 0.625rem 0.5rem;
+      font-family: var(--font-compact-narrow); font-weight: 600; font-size: 0.75rem;
       color: var(--text-muted);
-      padding: 0.625rem 0.5rem;
-      background: var(--surface-sunken);
     }
     .mt__trow { cursor: pointer; transition: background var(--motion-fast) var(--motion-ease); }
-    .mt__trow:hover { background: var(--surface-sunken); }
-    .mt__trow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .mt__loading { color: var(--text-muted); }
+    .mt__trow:hover, .mt__card:hover { background: var(--surface-raised-hover); }
     .mt__trow td {
       padding: var(--density-row-y) 0.5rem;
       border-bottom: 1px solid var(--border-subtle);
       vertical-align: middle;
     }
-    .mt__trow:last-child td { border-bottom: none; }
-    /* A group header or a comment row below is a surface change already. */
-    .mt__trow:has(+ .mt__grp) td, .mt__trow:has(+ .mt__crow) td { border-bottom: none; }
+    .mt__trow:last-child td, .mt__trow:has(+ .mt__crow) td { border-bottom: none; }
     .mt__table thead th:first-child, .mt__trow td:first-child { padding-left: 0.875rem; }
     .mt__table thead th:last-child, .mt__trow td:last-child { padding-right: 0.875rem; }
-    /* The title is the column that gives way, down to a readable width;
-       below that (a card narrower than ~700px) the table scrolls sideways instead of
-       squeezing it to a word per line. */
-    .mt__td-title { display: flex; flex-direction: column; gap: 0.0625rem; min-width: 9rem; }
-    .mt__scroll { overflow-x: auto; }
-    /* Short of room, the review buttons stack first, then the priority
-       column goes — it is in the task itself — so the row's actions stay in
-       view. Measured on the card, not the window: the sidebar and side
-       panels eat into it. */
-    .mt__desktop { container-type: inline-size; }
-    @container (max-width: 1000px) {
-      .mt__rev { flex-direction: column; align-items: stretch; }
-    }
-    @container (max-width: 920px) {
-      .mt__table th:nth-child(2), .mt__trow td:nth-child(2) { display: none; }
-      .mt__td-act .mt__acts { flex-direction: column; align-items: flex-end; }
-      .mt__td-act .mt__rev { align-self: stretch; }
-    }
+    .mt__td-check { width: 1%; }
+    .mt__td-act { width: 1%; white-space: nowrap; }
     .mt__td-deadline { color: var(--text-secondary); white-space: nowrap; }
-    .mt__td-role { font-size: 0.75rem; color: var(--text-muted); }
-    /* Capped on the content: max-width on a table cell is ignored. */
-    .mt__role-txt { display: block; max-width: 8rem; }
 
-    .mt__row {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      width: 100%;
-      padding: var(--density-card-y) 0.875rem;
-      background: transparent;
-      border: none;
-      cursor: pointer;
-      text-align: left;
-      transition: background var(--motion-fast) var(--motion-ease);
-    }
-    .mt__row:hover { background: var(--surface-sunken); }
-    .mt__row-main { flex: 1; min-width: 0; }
-    /* Long titles wrap instead of being cut off — on a phone the cut-off
-       part was often the part that said what the task was. */
-    .mt__row-title {
-      font-size: 0.875rem; font-weight: 500; color: var(--text-primary);
-      overflow-wrap: anywhere;
-    }
-    .mt__row-meta {
-      font-size: 0.6875rem; color: var(--text-muted);
-      display: flex; align-items: center; gap: 0.25rem; margin-top: 0.125rem;
-      min-width: 0;
-    }
-    .mt__row-proc {
-      min-width: 0;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .mt__row-end { text-align: right; flex-shrink: 0; }
-    .mt__deadline { font-size: 0.6875rem; color: var(--text-muted); }
-    .mt__role { font-size: 0.625rem; color: var(--text-muted); margin-top: 0.0625rem; }
+    .mt--tight .mt__col-prio { display: none; }
 
+    .mt__td-title { display: flex; flex-direction: column; align-items: flex-start; gap: 0.125rem; min-width: 0; flex: 1; }
+    .mt__title-btn {
+      padding: 0; background: none; border: none; cursor: pointer; text-align: left;
+      font: inherit; font-size: 0.875rem; font-weight: 500; color: var(--text-primary);
+      overflow-wrap: anywhere; border-radius: var(--radius-sm);
+      /* A row reached by keyboard must not stop under the group header. */
+      scroll-margin-block: 3.5rem;
+    }
+    .mt__title-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .mt__meta { font-size: 0.75rem; color: var(--text-muted); overflow-wrap: anywhere; }
+    .mt__meta--late { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--status-blocked-fg); font-weight: 500; }
+
+    .mt__check {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 32px; height: 32px; margin: -0.25rem 0 -0.25rem -0.375rem; cursor: pointer;
+    }
+    .mt__check input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+    .mt__check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     .mt__icon-btn {
-      position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 0.125rem;
+      display: inline-flex; align-items: center; justify-content: center; gap: 0.125rem;
       min-width: 40px; height: 40px; padding: 0 0.375rem;
       background: transparent; border: none; border-radius: var(--radius-md);
       color: var(--text-muted); cursor: pointer;
     }
     .mt__icon-btn:hover { color: var(--text-primary); background: var(--surface-sunken); }
     .mt__icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    .mt__icon-btn--on { color: var(--accent); background: var(--accent-soft); box-shadow: var(--edge-contrast); }
-    .mt__icon-count { font-size: 0.6875rem; }
+    .mt__icon-btn--on { color: var(--accent-soft-fg); background: var(--accent-soft); box-shadow: var(--edge-contrast); }
+    .mt__icon-count { font-size: 0.75rem; }
     @media (min-width: 768px) { .mt__icon-btn { min-width: 32px; height: 32px; } }
-    .mt__td-act { width: 1%; text-align: right; }
 
-    .mt__grp td { padding: 0; background: var(--surface-sunken); }
-    /* Two sunken bands in a row (collapsed groups, a comment row then the
-       next group) would merge into one without it. */
-    .mt__grp + .mt__grp td, .mt__crow + .mt__grp td { border-top: 1px solid var(--border-subtle); }
+    /* The group a long list has scrolled into stays named at the top. */
+    .mt__grp { position: sticky; top: 0; z-index: 2; padding: 0; background: var(--surface-sunken); }
+    .mt__grp-h { margin: 0; font-size: inherit; }
     .mt__grp-btn {
       display: flex; align-items: center; gap: 0.375rem; width: 100%;
-      padding: 0.5rem 0.875rem; min-height: 36px;
+      padding: 0.5rem 0.875rem; min-height: 40px;
       background: none; border: none; cursor: pointer; text-align: left;
-      font-family: var(--font-compact-narrow); font-weight: 600; font-size: 0.75rem;
-      letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary);
+      font-family: var(--font-compact); font-weight: 600; font-size: 0.8125rem;
+      color: var(--text-secondary);
     }
     .mt__grp-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .mt__grp--review td, .mt__grp-m.mt__grp--review { background: var(--status-awaiting-review-bg); }
-    .mt__grp--review .mt__grp-btn, .mt__grp-m.mt__grp--review { color: var(--status-awaiting-review-fg); }
+    .mt__grp--mine { background: var(--status-awaiting-review-bg); }
+    .mt__grp--mine .mt__grp-btn { color: var(--status-awaiting-review-fg); }
     .mt__grp-n {
-      padding: 0 0.4375rem; border-radius: var(--radius-pill); letter-spacing: 0;
-      background: var(--surface-raised); box-shadow: var(--edge-contrast); font-size: 0.6875rem;
+      padding: 0 0.4375rem; border-radius: var(--radius-pill);
+      background: var(--surface-raised); box-shadow: var(--edge-contrast); font-size: 0.75rem;
     }
-    .mt__grp-m { border-radius: var(--radius-md); background: var(--surface-sunken); margin-top: 0.5rem; }
-    .mt__grp-m:first-child { margin-top: 0; }
-    .mt__acts { display: inline-flex; align-items: center; gap: 0.375rem; justify-content: flex-end; }
-    .mt__rev { display: inline-flex; gap: 0.375rem; }
-    /* Accept / send back stay on one line; the title column gives way. */
-    .mt__td-act { white-space: nowrap; }
-    .mt__row-acts .mt__acts { justify-content: flex-start; }
+    .mt__acts { display: flex; align-items: center; gap: 0.375rem; justify-content: flex-end; }
     .mt__crow td { padding: 0 0.875rem 0.75rem; background: var(--surface-sunken); }
 
-    .mt__row-acts {
-      display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;
-      padding: 0 0.625rem 0.5rem 0.875rem;
+    .mt__cards { display: flex; flex-direction: column; gap: 0.5rem; }
+    .mt__grp--card { border-radius: var(--radius-md); margin-top: 0.5rem; }
+    .mt__grp--card:first-child { margin-top: 0; }
+    .mt__card {
+      display: flex; flex-direction: column; gap: 0.375rem;
+      padding: 0.625rem 0.5rem 0.625rem 0.875rem; cursor: pointer; border-radius: var(--radius-md);
     }
+    .mt__card-top { display: flex; align-items: flex-start; gap: 0.5rem; }
+    .mt__card-top .mt__icon-btn { margin: -0.375rem 0; }
+    .mt__card .mt__title-btn { font-size: 1rem; font-weight: 600; line-height: 1.35; }
+    .mt__card-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.375rem 0.75rem; }
+    .mt__card-row { min-height: 32px; }
+    /* No parent to name: its empty host must not take a gap. */
+    op-part-of:empty { display: none; }
+    .mt__metas { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem 0.625rem; min-width: 0; }
+    .mt__prio { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.75rem; color: var(--text-secondary); }
+    .mt__card-decide { display: flex; gap: 0.5rem; flex: 1 0 100%; padding-top: 0.25rem; }
+    .mt:not(.mt--narrow) .mt__card-decide { flex: none; margin-left: auto; padding: 0; }
     .mt__mcomposer { padding: 0 0.875rem 0.75rem; background: var(--surface-sunken); }
+
+    /* As on the board: between the left gutter and the FAB on a phone,
+       centred and clear of the FAB from 768px. */
+    .mt__bulk {
+      position: fixed; z-index: var(--z-sheet);
+      bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 0.5rem);
+      left: 0.75rem; right: calc(1rem + 48px + 0.5rem);
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
+      padding: 0.625rem 0.875rem; font-size: 0.8125rem;
+      background: var(--surface-overlay); color: var(--text-primary);
+      border-radius: var(--radius-lg); box-shadow: var(--shadow-3);
+    }
+    .mt__bulk-count { font-weight: 500; }
+    .mt__bulk-pick { width: 11rem; }
+    @media (max-width: 767.98px) {
+      .mt__bulk-count { order: -2; flex: 1 1 60%; }
+      .mt__bulk-exit { order: -1; }
+      .mt__bulk-pick { flex: 1 1 40%; min-width: 0; }
+    }
+    @media (min-width: 768px) {
+      .mt__bulk {
+        bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+        left: 0; right: 0; margin-inline: auto; width: fit-content;
+        max-width: calc(100vw - 2 * (1.25rem + 52px + 0.75rem));
+      }
+    }
+
     .mt__sr {
-      position: absolute; width: 1px; height: 1px; overflow: hidden;
+      position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden;
       clip: rect(0 0 0 0); white-space: nowrap;
     }
   `]
 })
 export class MyTasksComponent implements OnInit {
   protected readonly tasks = inject(TasksStore);
+  protected readonly perms = inject(PermissionService);
+  protected readonly quickCreate = inject(QuickCreateService);
   private readonly session = inject(SessionStore);
+  private readonly people = inject(PeopleStore);
+  private readonly drafts = inject(CommentDraftsService);
   private readonly translate = inject(TranslateService);
+  private readonly toasts = inject(ToastService);
   private readonly moves = inject(TaskMovesService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly panel = taskPanelUrlState();
   readonly openTaskId = this.panel.openTaskId;
   readonly query = signal('');
+  protected readonly searching = computed(() => !!this.query().trim());
+
+  private readonly page = viewChild.required<ElementRef<HTMLElement>>('page');
+  private readonly sheet = viewChild.required(FilterSheetComponent);
+  /** Table or cards. One of them is rendered, never both: a row is half a
+   *  dozen controls. */
+  protected readonly wide = computed(() => this.width() >= TABLE_MIN_WIDTH);
+  /** Short of room the table drops the priority: it is in the task itself, and
+   *  the row's actions must stay in view. */
+  protected readonly tight = computed(() => this.width() < 1040);
+  protected readonly narrow = computed(() => this.width() < 660);
+  private readonly width = signal(typeof innerWidth === 'undefined' ? 1100 : innerWidth);
 
   constructor() {
     bindQueryParams([{ key: 'q', get: () => this.query(), set: (v) => this.query.set(v) }]);
+    const destroyed = inject(DestroyRef);
+    afterNextRender(() => {
+      const watch = new ResizeObserver(([e]) => this.width.set(e.borderBoxSize[0].inlineSize));
+      watch.observe(this.page().nativeElement);
+      destroyed.onDestroy(() => watch.disconnect());
+    });
   }
 
-  readonly sortOptions = computed(() => (['status', 'title', 'deadline', 'priority'] as const)
-    .map((value) => ({ value: value as string, label: this.translate.instant(`myTasks.sort.${value}`) })));
+  /** Read by the option lists, so their labels follow the language. */
+  private readonly lang = toSignal(this.translate.onLangChange);
 
-  readonly sortMode = rememberedSignal<SortMode>('myTasks.sort', 'status', ['status', 'title', 'deadline', 'priority']);
+  readonly sortOptions = computed(() => {
+    this.lang();
+    return (['status', 'title', 'deadline', 'priority'] as const)
+      .map((value) => ({ value: value as string, label: this.translate.instant(`myTasks.sort.${value}`) }));
+  });
 
-  /** What this page reads: the caller's open work and what they wrote, plus
+  readonly sortMode = rememberedSignal<MyTaskSort>('myTasks.sort', 'status', ['status', 'title', 'deadline', 'priority']);
+
+  protected setSort(mode: MyTaskSort): void {
+    this.held.set(new Map());
+    this.sortMode.set(mode);
+  }
+
+  // ── Rows that keep their place ──────────────────────────────────────
+
+  /** Tasks the reader acted on this visit. They stay where they were until
+   *  the next visit or another sort: a row that leaves under the pointer
+   *  looks lost, and puts the next row's button there. */
+  private readonly held = signal<ReadonlyMap<string, HeldRow>>(new Map());
+
+  /** What this page reads: the caller's open work and their own drafts, plus
    *  their closed tasks for "done" — from the server once the shared window is
    *  capped (queryTasks), so older work isn't cut off. */
   private readonly list = this.myList();
 
   private myList(): Signal<TaskSummary[]> {
     const me = (this.session.user()?.email ?? '').toLowerCase();
-    const is = (e?: string | null) => (e ?? '').toLowerCase() === me;
     return queryTasks(
       [{ lens: 'mine', open: '1' }, { created_by: me, open: '1' }, { lens: 'mine', status: 'closed' }],
-      (t) => taskIsMine(t, me) || is(t.createdBy),
+      (t) => taskIsMine(t, me) || myTaskGroup(t, me) !== null || this.held().has(t.id),
     );
   }
 
-  /** Every task on this page: what the board's "Mine" shows, plus the
-   *  tasks the caller authored (groupMyTasks). */
+  protected hold(t: TaskSummary): void {
+    const group = myTaskGroup(t, this.me());
+    if (!group) return;
+    const was = this.held().get(t.id);
+    // One that came back for a decision stands in its new group now.
+    if (was && !((group === 'accept' || group === 'review') && group !== was.group)) return;
+    this.held.update((cur) => new Map(cur).set(t.id, { group, before: t }));
+  }
+
   private readonly grouped = computed(() =>
-    groupMyTasks(this.list(), this.session.user()?.email));
+    groupMyTasks(this.list(), this.me(), myTaskOrder(this.sortMode()), this.held()));
 
-  readonly myTasks = computed<TaskSummary[]>(() => {
+  /** The non-empty groups, in order. */
+  protected readonly groups = computed<RowGroupView[]>(() => {
     const g = this.grouped();
-    return [...g.review, ...g.doing, ...g.watching];
-  });
-
-  /** The non-empty groups, in order, each sorted by the active mode. */
-  readonly groups = computed<{ key: RowGroup; tasks: TaskSummary[] }[]>(() => {
-    const g = this.grouped();
-    const cmp = this.comparator();
     const q = this.query();
-    const pick = (list: TaskSummary[]) => (q.trim() ? list.filter((t) => matchesQuery(q, t.title)) : [...list]);
-    const open: { key: RowGroup; tasks: TaskSummary[] }[] = MY_TASK_GROUPS.map((key) => ({ key, tasks: pick(g[key]).sort(cmp) }));
+    const pick = (rows: MyTaskRow[]) => (this.searching() ? rows.filter((r) => this.matches(q, r.task)) : rows);
+    const held = this.held();
+    const views: RowGroupView[] = MY_TASK_GROUPS.map((key) => {
+      const rows = pick(g[key]);
+      return { key, rows, count: rows.filter((r) => r.live).length };
+    });
     // Closed this week keeps its own order, newest first: it is read as a
     // report of the week, not as a queue.
-    return [...open, { key: 'done' as const, tasks: pick(this.done()) }].filter((x) => x.tasks.length > 0);
+    const done = pick(recentlyDone(this.list(), this.me(), Date.now())
+      .filter((t) => !held.has(t.id)).map((task) => ({ task, live: true })));
+    return [...views, { key: 'done' as const, rows: done, count: done.length }].filter((x) => x.rows.length > 0);
   });
 
-  /** What the caller did and closed in the last week (recentlyDone). */
-  protected readonly done = computed(() => recentlyDone(this.list(), this.session.user()?.email, Date.now()));
+  protected readonly total = computed(() =>
+    Object.values(this.grouped()).reduce((n, rows) => n + rows.filter((r) => r.live).length, 0));
+  protected readonly shown = computed(() =>
+    this.groups().reduce((n, g) => n + (g.key === 'done' ? 0 : g.count), 0));
+  /** Whether there is an answer to count. */
+  protected readonly ready = computed(() =>
+    this.tasks.tasks().length > 0 || (!this.tasks.loading() && !this.tasks.loadFailed()));
+  protected readonly searchStatus = computed(() => {
+    if (!this.searching() || !this.ready()) return '';
+    const found = this.groups().reduce((n, g) => n + g.rows.length, 0);
+    return found
+      ? this.translate.instant('myTasks.search.found', { count: found })
+      : this.translate.instant('myTasks.search.noMatch', { query: this.query().trim() });
+  });
+
+  private readonly me = computed(() => (this.session.user()?.email ?? '').toLowerCase());
+
+  /** Everything the row shows, and the task's number. */
+  private matches(q: string, t: TaskSummary): boolean {
+    return matchesQuery(q, t.title, t.processName, this.doers(t), this.nameOf(t.createdBy), t.id);
+  }
+
+  private readonly names = computed(() => new Map(this.people.people().map((p) => [p.email.toLowerCase(), p.name])));
+  private nameOf(email: string | undefined): string {
+    return email ? this.names().get(email.toLowerCase()) || email : '';
+  }
+
+  /** "Who does it", for rows the caller isn't doing. */
+  private doers(t: TaskSummary): string {
+    return (t.responsible ?? []).map((p) => (p.name && p.name !== p.email ? p.name : this.nameOf(p.email))).join(', ');
+  }
+
+  /** The line under the title: the other side of the task — who gave it,
+   *  who does it — and the process. The caller's own role is said by the
+   *  group, except a reviewer's among what they follow. */
+  protected metaText(t: TaskSummary, group: RowGroup): string {
+    const say = (key: string, args?: object) => this.translate.instant(key, args) as string;
+    const parts: string[] = [];
+    if (group === 'accept' || group === 'doing') {
+      if (t.createdBy && t.createdBy.toLowerCase() !== this.me()) parts.push(say('myTasks.from', { name: this.nameOf(t.createdBy) }));
+    } else if (group === 'drafts') {
+      const back = lastReturn(t);
+      if (back) parts.push(say('taskPanel.acceptance.returnedTitle', { who: back.byName || this.nameOf(back.by) }));
+    } else if (group !== 'done') {
+      if (this.doers(t)) parts.push(say('myTasks.doneBy', { names: this.doers(t) }));
+      if (group === 'watching' && t.reviewer?.email?.toLowerCase() === this.me()) parts.push(say('myTasks.youReview'));
+    }
+    if (t.processName) parts.push(t.processName);
+    return parts.join(' · ');
+  }
+
+  /** Days since the work was handed in, once the review is late; 0 while it
+   *  isn't. */
+  protected reviewWait(t: TaskSummary): number {
+    if (!reviewOverdue(t)) return 0;
+    const since = Date.parse(t.reviewRequestedAt ?? t.deadline ?? '');
+    return Math.max(1, Math.floor((Date.now() - since) / DAY));
+  }
 
   protected closedOn(t: TaskSummary): number { return closedAt(t); }
-
-  /** Row order inside a group. Closed and archived tasks never reach the
-   *  page (groupMyTasks), so there is nothing to sink. */
-  private readonly comparator = computed(() => {
-    const mode = this.sortMode();
-    // Active-first: needs-attention states float, then the pipeline in
-    // reverse flow order.
-    const statusRank: Record<string, number> = {
-      blocked: 0, in_progress: 1, awaiting_review: 2, awaiting_acceptance: 3, awaiting_start: 4, draft: 5
-    };
-    const prioRank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
-    return (a: TaskSummary, b: TaskSummary): number => {
-      switch (mode) {
-        case 'title':
-          return (a.title || '').localeCompare(b.title || '');
-        case 'deadline': {
-          const da = a.deadline ? Date.parse(a.deadline) : Number.POSITIVE_INFINITY;
-          const db = b.deadline ? Date.parse(b.deadline) : Number.POSITIVE_INFINITY;
-          return da - db;
-        }
-        case 'priority':
-          return (prioRank[a.priority] ?? 9) - (prioRank[b.priority] ?? 9);
-        default: // status
-          return (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9);
-      }
-    };
-  });
+  protected isDecision(g: RowGroup): boolean { return g === 'accept' || g === 'review'; }
 
   // ── Collapsed groups (per device) ───────────────────────────────────
 
@@ -527,45 +679,128 @@ export class MyTasksComponent implements OnInit {
   /** "Closed this week" opens folded on every visit: it is looked up, not
    *  worked from. */
   private readonly doneOpen = signal(false);
+  /** Groups folded by hand while a search holds them all open. */
+  private readonly foldedInSearch = signal<{ query: string; groups: ReadonlySet<RowGroup> }>({ query: '', groups: new Set() });
 
   protected isCollapsed(g: RowGroup): boolean {
+    if (this.searching()) {
+      const f = this.foldedInSearch();
+      return f.query === this.query() && f.groups.has(g);
+    }
     return g === 'done' ? !this.doneOpen() : this.collapsed().has(g);
   }
 
   protected toggleGroup(g: RowGroup): void {
+    if (this.searching()) {
+      const cur = this.foldedInSearch();
+      const groups = new Set(cur.query === this.query() ? cur.groups : []);
+      if (!groups.delete(g)) groups.add(g);
+      this.foldedInSearch.set({ query: this.query(), groups });
+      return;
+    }
     if (g === 'done') { this.doneOpen.update((v) => !v); return; }
     const next = new Set(this.collapsed());
-    if (next.has(g)) next.delete(g); else next.add(g);
+    if (!next.delete(g)) next.add(g);
     this.collapsed.set(next);
     try {
       localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
     } catch { /* private mode — the groups just reopen next visit */ }
   }
 
-  // ── Review decision in the row ──────────────────────────────────────
+  // ── The decision in the row ─────────────────────────────────────────
 
-  protected readonly reviewBusy = signal<string | null>(null);
+  protected readonly deciding = signal<string | null>(null);
+
+  protected awaitsReview(t: TaskSummary): boolean { return awaitsSignOffBy(t, this.me()); }
 
   protected async decide(t: TaskSummary, to: TaskStatus): Promise<void> {
-    this.reviewBusy.set(t.id);
+    this.hold(t);
+    this.deciding.set(t.id);
     await this.moves.move(t, to);
-    this.reviewBusy.set(null);
+    this.deciding.set(null);
+    this.focusRow(t.id);
   }
 
-  /** "Who does it", for rows the caller isn't doing. */
-  protected doers(t: TaskSummary): string {
-    return (t.responsible ?? []).map((p) => p.name || p.email).join(', ');
+  protected async takeOn(t: TaskSummary): Promise<void> {
+    this.hold(t);
+    this.deciding.set(t.id);
+    try {
+      await firstValueFrom(this.tasks.respondAcceptance(t.id, { decision: 'accept' }));
+      this.toasts.success(this.translate.instant('myTasks.accept.done', { title: toastTitle(t.title) }));
+    } catch (e) {
+      const text = this.moves.editErrorText(e);
+      if (text) this.toasts.danger(text);
+    }
+    this.deciding.set(null);
+    this.focusRow(t.id);
   }
 
-  ngOnInit(): void { this.reload(); }
+  /** Sending back needs a reason and a note: the panel's own form asks. */
+  protected readonly returning = signal<string | null>(null);
+
+  protected handBack(t: TaskSummary): void {
+    this.open(t);
+    this.returning.set(t.id);
+  }
+
+  protected closePanel(): void {
+    this.returning.set(null);
+    this.panel.close();
+  }
+
+  // ── Rows ────────────────────────────────────────────────────────────
+
+  ngOnInit(): void {
+    this.reload();
+    this.people.ensureLoaded().subscribe({ error: () => { /* rows fall back to the email */ } });
+  }
 
   reload(): void {
     this.tasks.load().subscribe({ error: () => {/* failed state renders */} });
   }
 
-  open(id: string): void { this.panel.open(id); }
+  protected onRow(t: TaskSummary): void {
+    if (this.bulk()) this.toggleSelected(t.id); else this.open(t);
+  }
 
-  // ── In-place status and comment ─────────────────────────────────────
+  private open(t: TaskSummary): void {
+    this.returning.set(null);
+    this.hold(t);
+    // The panel gives focus back to whatever had it.
+    this.row(t.id)?.querySelector<HTMLElement>('[data-row-open]')?.focus({ preventScroll: true });
+    this.panel.open(t.id);
+  }
+
+  private row(id: string): HTMLElement | null {
+    return this.host.nativeElement.querySelector(`[data-task-row="${CSS.escape(id)}"]`);
+  }
+
+  /** After an action took its own button away. Leaves focus alone if it is
+   *  somewhere real already. */
+  private focusRow(id: string, target = '[data-row-open]'): void {
+    setTimeout(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      this.row(id)?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+    });
+  }
+
+  /** Keys on a focused title or comment button: arrows or J / K between rows, M status,
+   *  D deadline, R comment. By key position — the letters differ by layout. */
+  protected onListKey(e: KeyboardEvent): void {
+    const from = e.target as HTMLElement;
+    if (!from.matches('[data-row-open], [data-row-comment]') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const row = from.closest<HTMLElement>('[data-task-row]')!;
+    const titles = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('[data-row-open]'));
+    const at = titles.indexOf(row.querySelector<HTMLElement>('[data-row-open]')!);
+    const focus = (el: HTMLElement | null | undefined) => { e.preventDefault(); el?.focus(); };
+    switch (e.code) {
+      case 'ArrowDown': case 'KeyJ': focus(titles[at + 1]); break;
+      case 'ArrowUp': case 'KeyK': focus(titles[at - 1]); break;
+      case 'KeyM': focus(row.querySelector<HTMLElement>('op-task-inline-pick[field="status"] select')); break;
+      case 'KeyD': focus(row.querySelector<HTMLElement>('op-deadline-pick select')); break;
+      case 'KeyR': e.preventDefault(); this.toggleComment(row.dataset['taskRow']!); break;
+    }
+  }
 
   /** Which row's comment box is open — one at a time. */
   protected readonly commentFor = signal<string | null>(null);
@@ -574,18 +809,98 @@ export class MyTasksComponent implements OnInit {
     this.commentFor.set(this.commentFor() === id ? null : id);
   }
 
+  protected closeComment(id: string): void {
+    this.commentFor.set(null);
+    this.focusRow(id, '[data-row-comment]');
+  }
 
-  myRole(t: TaskSummary): string {
-    const me = this.session.user()?.email?.toLowerCase();
-    if (!me) return '';
-    const roles: string[] = [];
-    if (sameEmail(t.createdBy, me)) roles.push(this.translate.instant('myTasks.role.creator'));
-    if (sameEmail(t.ownerEmail, me)) roles.push(this.translate.instant('myTasks.role.owner'));
-    if ((t.responsible ?? []).some((p) => sameEmail(p.email, me))) roles.push(this.translate.instant('myTasks.role.responsible'));
-    if (sameEmail(t.reviewer?.email, me)) roles.push(this.translate.instant('myTasks.role.reviewer'));
-    if ([...(t.participants ?? []), ...(t.watchers ?? [])].some((p) => sameEmail(p.email, me))) {
-      roles.push(this.translate.instant('myTasks.role.watcher'));
+  protected hasDraft(t: TaskSummary): boolean { return this.commentFor() !== t.id && !!this.drafts.get(t.id); }
+
+  // ── Several at once: accepting and moving deadlines ─────────────────
+  // Sign-off stays one by one: each review is a decision of its own.
+
+  protected readonly bulk = signal(false);
+  protected readonly selected = signal<ReadonlySet<string>>(new Set());
+  protected readonly bulkBusy = signal(false);
+  protected readonly shift = signal<DeadlinePreset | ''>('');
+  protected readonly shiftOptions = computed(() => {
+    this.lang();
+    return DEADLINE_PRESETS.map((value) => ({
+      value: value as string, label: this.translate.instant('deadlinePick.preset.' + value),
+    }));
+  });
+
+  /** What a bulk action touches: picked, and on screen. */
+  protected readonly picked = computed(() => {
+    const ids = this.selected();
+    return this.groups().filter((g) => !this.isCollapsed(g.key)).flatMap((g) => g.rows.map((r) => r.task)).filter((t) => ids.has(t.id));
+  });
+  protected readonly acceptable = computed(() => this.picked().filter((t) => this.perms.canAcceptTask(t)));
+  protected readonly movable = computed(() =>
+    this.picked().filter((t) => t.status !== 'closed' && this.perms.canEditTask(t)));
+
+  protected toggleBulk(): void {
+    this.bulk.update((v) => !v);
+    this.selected.set(new Set());
+    this.shift.set('');
+  }
+
+  protected toggleSelected(id: string): void {
+    this.selected.update((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  /** Esc leaves selection, unless something above the list owns the key. */
+  protected onEscape(e: Event): void {
+    if (!this.bulk() || this.openTaskId() || dialogOpen() || e.defaultPrevented) return;
+    if (this.sheet().mobile() && this.sheet().open()) return;
+    if (e.target instanceof HTMLTextAreaElement
+      || (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox' && !e.target.closest('.mt__bulk'))) return;
+    this.toggleBulk();
+  }
+
+  protected async acceptPicked(): Promise<void> {
+    const done = await this.each(this.acceptable(), (t) =>
+      firstValueFrom(this.tasks.respondAcceptance(t.id, { decision: 'accept' })));
+    if (done.length) this.toasts.success(this.translate.instant('myTasks.bulk.accepted', { count: done.length }));
+  }
+
+  protected async shiftPicked(): Promise<void> {
+    const preset = this.shift();
+    if (!preset) return;
+    const now = new Date();
+    const done = await this.each(this.movable(), (t) =>
+      firstValueFrom(this.tasks.patch(t.id, { deadline: shiftDeadline(t.deadline, preset, now).toISOString() })));
+    this.shift.set('');
+    if (!done.length) return;
+    // A deadline can be put back, never cleared.
+    const back = done.filter((t) => t.deadline);
+    this.toasts.success(this.translate.instant('myTasks.bulk.moved', { count: done.length }), back.length === done.length ? {
+      duration: 8000,
+      actionLabel: this.translate.instant('deadlinePick.undo'),
+      onAction: () => void this.each(back, (t) => firstValueFrom(this.tasks.patch(t.id, { deadline: t.deadline }))),
+    } : {});
+  }
+
+  /** Runs `act` over `list` one by one and returns the tasks it worked for.
+   *  The rest stay picked, and a toast says how many. */
+  private async each(list: readonly TaskSummary[], act: (t: TaskSummary) => Promise<unknown>): Promise<TaskSummary[]> {
+    this.bulkBusy.set(true);
+    const done: TaskSummary[] = [];
+    let failed = 0;
+    for (const t of list) {
+      this.hold(t);
+      try {
+        await act(t);
+        done.push(t);
+      } catch { failed++; }
     }
-    return roles.join(' · ');
+    this.bulkBusy.set(false);
+    this.selected.update((cur) => new Set([...cur].filter((id) => !done.some((t) => t.id === id))));
+    if (failed) this.toasts.warning(this.translate.instant('myTasks.bulk.failed', { count: failed }), { duration: 8000 });
+    return done;
   }
 }

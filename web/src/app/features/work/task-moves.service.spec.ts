@@ -21,8 +21,9 @@ describe('TaskMovesService', () => {
 
   beforeEach(() => {
     allowed = () => true;
-    store = jasmine.createSpyObj<TasksStore>('TasksStore', ['move', 'byId', 'addComment']);
+    store = jasmine.createSpyObj<TasksStore>('TasksStore', ['move', 'byId', 'addComment', 'fetchOne']);
     store.move.and.returnValue(of({} as Task));
+    store.fetchOne.and.returnValue(of({} as Task));
     toasts = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'danger', 'warning', 'show']);
     const canMoveTask = (t: TaskSummary, to: TaskStatus) => allowed(t.status, to);
     TestBed.configureTestingModule({

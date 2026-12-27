@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, LOCALE_ID, computed, inject, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, LOCALE_ID, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { DatePipe, formatDate } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -11,6 +11,8 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { DeadlinePreset, DEADLINE_PRESETS, shiftDeadline, onDate } from './deadline-shift';
+import { TaskMovesService, toastTitle } from './task-moves.service';
+import { restoreRowFocus } from './row-focus';
 import { overdueForDoer } from '../../shared/task-overdue';
 
 /**
@@ -30,7 +32,7 @@ import { overdueForDoer } from '../../shared/task-overdue';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, FormsModule, TranslateModule, IconComponent, ButtonComponent, ModalComponent],
-  host: { '(click)': '$event.stopPropagation()', '(keydown.enter)': '$event.stopPropagation()' },
+  host: { '(click)': '$event.stopPropagation()', '(keydown.enter)': '$event.stopPropagation()', '(keydown.space)': '$event.stopPropagation()' },
   template: `
     @if (mode() !== 'none') {
       <span class="dp" [class.dp--bad]="overdue()">
@@ -111,6 +113,9 @@ import { overdueForDoer } from '../../shared/task-overdue';
   `,
   styles: [`
     :host { display: inline-flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; }
+    /* The dialog is an overlay: its empty host must not take a gap, or wrap
+       onto a line of its own and push the date off the row's centre. */
+    ds-modal { display: contents; }
     .dp {
       position: relative; display: inline-flex; align-items: center;
       margin: -0.125rem -0.375rem; border: 1px solid transparent; border-radius: var(--radius-sm);
@@ -193,6 +198,11 @@ export class DeadlinePickComponent {
   /** Whether to show "request pending" next to the date. */
   readonly showPending = input(true);
 
+  /** A date was picked and is about to be sent. */
+  readonly changing = output<void>();
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly moves = inject(TaskMovesService);
   private readonly perms = inject(PermissionService);
   private readonly tasks = inject(TasksStore);
   private readonly toasts = inject(ToastService);
@@ -285,26 +295,37 @@ export class DeadlinePickComponent {
     if (this.busy()) return;
     const t = this.task();
     const before = t.deadline ?? null;
+    this.changing.emit();
     this.busy.set(true);
     this.tasks.patch(t.id, { deadline: d.toISOString() }).subscribe({
       next: () => {
-        this.busy.set(false);
-        this.toasts.show(this.translate.instant('deadlinePick.moved', { date: dayMonthYear(d) }), {
+        this.settle();
+        this.toasts.show(this.translate.instant('deadlinePick.moved', { title: toastTitle(t.title), date: dayMonthYear(d) }), {
           variant: 'success',
           duration: 6000,
           ...(before ? {
             actionLabel: this.translate.instant('deadlinePick.undo'),
             onAction: () => this.tasks.patch(t.id, { deadline: before }).subscribe({
-              error: (e) => this.toasts.danger(e?.error?.error ?? this.translate.instant('common.error')),
+              error: (e) => this.refused(e),
             }),
           } : {}),
         });
       },
       error: (e) => {
-        this.busy.set(false);
-        this.toasts.danger(e?.error?.error ?? this.translate.instant('common.error'));
+        this.settle();
+        this.refused(e);
       },
     });
+  }
+
+  private settle(): void {
+    this.busy.set(false);
+    restoreRowFocus(this.host.nativeElement);
+  }
+
+  private refused(e: unknown): void {
+    const text = this.moves.editErrorText(e);
+    if (text) this.toasts.danger(text);
   }
 
   protected close(): void { this.open.set(false); }
@@ -326,15 +347,16 @@ export class DeadlinePickComponent {
     const t = this.task();
     const iso = d.toISOString();
     const when = dayMonthYear(d);
+    this.changing.emit();
     this.busy.set(true);
     const done = (key: string) => {
       this.busy.set(false);
       this.open.set(false);
-      this.toasts.success(this.translate.instant(key, { date: when }));
+      this.toasts.success(this.translate.instant(key, { title: toastTitle(t.title), date: when }));
     };
-    const fail = (e: { error?: { error?: string } }) => {
+    const fail = (e: unknown) => {
       this.busy.set(false);
-      this.toasts.danger(e?.error?.error ?? this.translate.instant('common.error'));
+      this.refused(e);
     };
     if (this.mode() === 'set') {
       this.tasks.patch(t.id, { deadline: iso }).subscribe({ next: () => done('deadlinePick.moved'), error: fail });

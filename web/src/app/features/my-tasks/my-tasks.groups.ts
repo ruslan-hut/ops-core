@@ -1,34 +1,102 @@
-import { TaskSummary, isClosedStatus } from '../../shared/models';
-import { awaitsSignOffBy, taskIsMine } from '../../shared/task-mine';
+import { TaskSummary, awaitsAcceptanceBy, isClosedStatus } from '../../shared/models';
+import { awaitsSignOffBy, taskDoneBy, taskIsMine } from '../../shared/task-mine';
 
-/** The three groups My Tasks shows, top to bottom. */
-export type MyTaskGroup = 'review' | 'doing' | 'watching';
-export const MY_TASK_GROUPS: readonly MyTaskGroup[] = ['review', 'doing', 'watching'];
+/** The open groups My Tasks shows, top to bottom: the caller's decisions,
+ *  their work, their drafts, then what they only follow. */
+export type MyTaskGroup = 'accept' | 'review' | 'doing' | 'drafts' | 'watching';
+export const MY_TASK_GROUPS: readonly MyTaskGroup[] = ['accept', 'review', 'doing', 'drafts', 'watching'];
 
 /**
- * Splits the caller's tasks into the groups of My Tasks. Each task lands in
- * exactly one, the first that fits:
+ * The group of My Tasks a task belongs to, the first that fits:
+ *   accept   — handed to the caller, who takes it or sends it back;
  *   review   — handed in and waiting for the caller's sign-off;
- *   doing    — the caller does it or asked for it (assignee, owner, author);
- *   watching — the caller follows it: watcher, participant, or reviewer of
- *              work not handed in yet.
- * Together they are the board's "Mine" lens (taskIsMine) plus the tasks the
- * caller authored, so the page never hides open work the board shows.
- * Closed and archived tasks are left out: this page is what is still on the
- * caller's plate, and a long history would bury it.
+ *   drafts   — the caller's own drafts, returned ones included: nobody else
+ *              can finish or release them;
+ *   doing    — the caller does it; a task nobody does falls to its author, as
+ *              on the server;
+ *   watching — the caller follows it: watcher, participant, reviewer of work
+ *              not handed in yet, or a doer of someone else's draft.
+ * Null when it isn't on the page: closed, or work the caller only wrote and
+ * someone else does — the board's "Mine" leaves that out too.
  */
-export function groupMyTasks(tasks: readonly TaskSummary[], email: string | null | undefined): Record<MyTaskGroup, TaskSummary[]> {
-  const out: Record<MyTaskGroup, TaskSummary[]> = { review: [], doing: [], watching: [] };
+export function myTaskGroup(t: TaskSummary, email: string | null | undefined): MyTaskGroup | null {
   const me = (email ?? '').toLowerCase();
-  if (!me) return out;
-  const is = (e?: string | null) => (e ?? '').toLowerCase() === me;
-  for (const t of tasks) {
-    if (isClosedStatus(t.status)) continue;
-    if (awaitsSignOffBy(t, me)) out.review.push(t);
-    else if (is(t.createdBy) || is(t.ownerEmail) || (t.responsible ?? []).some((p) => is(p.email))) out.doing.push(t);
-    else if (taskIsMine(t, me)) out.watching.push(t);
+  if (!me || isClosedStatus(t.status)) return null;
+  if (awaitsAcceptanceBy(t, me)) return 'accept';
+  if (awaitsSignOffBy(t, me)) return 'review';
+  const author = (t.createdBy ?? '').toLowerCase() === me;
+  if (t.status === 'draft') return author ? 'drafts' : taskIsMine(t, me) ? 'watching' : null;
+  if (taskDoneBy(t, me) || (author && !t.ownerEmail && !(t.responsible ?? []).length)) return 'doing';
+  return taskIsMine(t, me) ? 'watching' : null;
+}
+
+/** A row that keeps its place: what the task was, and where it stood, before
+ *  the reader touched it. */
+export interface HeldRow { group: MyTaskGroup; before: TaskSummary }
+
+/** A row of the page. `live` is false once a held task has left the group it
+ *  is still shown in; the group's count leaves it out. */
+export interface MyTaskRow { task: TaskSummary; live: boolean }
+
+/**
+ * Splits the caller's tasks into groups, each in `order`. A held task is
+ * placed and sorted by what it was before, so acting on a row never moves it
+ * from under the pointer — unless it has come back needing a decision, which
+ * must not hide in its old place.
+ */
+export function groupMyTasks(
+  tasks: readonly TaskSummary[], email: string | null | undefined,
+  order: TaskOrder = () => 0, held: ReadonlyMap<string, HeldRow> = new Map(),
+): Record<MyTaskGroup, MyTaskRow[]> {
+  const placed: Record<MyTaskGroup, { row: MyTaskRow; by: TaskSummary }[]> =
+    { accept: [], review: [], doing: [], drafts: [], watching: [] };
+  for (const task of tasks) {
+    const now = myTaskGroup(task, email);
+    const h = task.status === 'archived' ? undefined : held.get(task.id);
+    if (h && !((now === 'accept' || now === 'review') && now !== h.group)) {
+      placed[h.group].push({ row: { task, live: now === h.group }, by: h.before });
+    } else if (now) {
+      placed[now].push({ row: { task, live: true }, by: task });
+    }
   }
-  return out;
+  const sorted = (g: MyTaskGroup) => placed[g].sort((a, b) => order(a.by, b.by, g)).map((x) => x.row);
+  return {
+    accept: sorted('accept'), review: sorted('review'), doing: sorted('doing'),
+    drafts: sorted('drafts'), watching: sorted('watching'),
+  };
+}
+
+export type MyTaskSort = 'status' | 'title' | 'deadline' | 'priority';
+export type TaskOrder = (a: TaskSummary, b: TaskSummary, group: MyTaskGroup) => number;
+
+/** Stuck work first, then what is under way, then what can start; work the
+ *  caller has handed over waits last. */
+const STATUS_RANK: Record<string, number> = {
+  blocked: 0, in_progress: 1, awaiting_start: 2, awaiting_acceptance: 3, awaiting_review: 4, draft: 5,
+};
+const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+
+const time = (iso?: string) => (iso && Date.parse(iso)) || Number.POSITIVE_INFINITY;
+/** Not a subtraction: two missing dates are equal, not NaN. */
+const compare = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1);
+const byDeadline = (a: TaskSummary, b: TaskSummary) => compare(time(a.deadline), time(b.deadline));
+const byPriority = (a: TaskSummary, b: TaskSummary) =>
+  compare(PRIORITY_RANK[a.priority] ?? 9, PRIORITY_RANK[b.priority] ?? 9);
+
+/** Row order inside a group. Every mode falls back to the deadline, then the
+ *  priority. By status, reviews go by how long the work has been waiting. */
+export function myTaskOrder(mode: MyTaskSort): TaskOrder {
+  return (a, b, group) => {
+    const rest = () => byDeadline(a, b) || byPriority(a, b);
+    switch (mode) {
+      case 'title': return (a.title || '').localeCompare(b.title || '') || rest();
+      case 'deadline': return rest();
+      case 'priority': return byPriority(a, b) || byDeadline(a, b);
+      default:
+        if (group === 'review') return compare(time(a.reviewRequestedAt), time(b.reviewRequestedAt)) || rest();
+        return compare(STATUS_RANK[a.status] ?? 9, STATUS_RANK[b.status] ?? 9) || rest();
+    }
+  };
 }
 
 /** How far back the "Closed" group of My Tasks reaches. */
@@ -50,13 +118,8 @@ export function closedAt(t: TaskSummary): number {
 export function recentlyDone(
   tasks: readonly TaskSummary[], email: string | null | undefined, now: number, days = DONE_WINDOW_DAYS,
 ): TaskSummary[] {
-  const me = (email ?? '').toLowerCase();
-  if (!me) return [];
-  const is = (e?: string | null) => (e ?? '').toLowerCase() === me;
   const since = now - days * 24 * 60 * 60 * 1000;
   return tasks
-    .filter((t) => t.status === 'closed'
-      && (is(t.ownerEmail) || (t.responsible ?? []).some((p) => is(p.email)))
-      && closedAt(t) >= since)
+    .filter((t) => t.status === 'closed' && taskDoneBy(t, email) && closedAt(t) >= since)
     .sort((a, b) => closedAt(b) - closedAt(a));
 }

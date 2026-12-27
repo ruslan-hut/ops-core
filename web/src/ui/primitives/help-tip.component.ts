@@ -34,7 +34,7 @@ import { FieldHelpService } from './field-help.service';
     .ds-has-help:focus-within .ds-help-tip,
     .ds-help-tip:hover,
     .ds-help-tip:focus-visible { color: var(--accent); }
-    .ds-help-tip:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 1px; }
+    .ds-help-tip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   `]
 })
 export class HelpTipComponent {

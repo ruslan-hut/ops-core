@@ -1,45 +1,101 @@
-import { Task, toSummary } from '../../shared/models';
-import { groupMyTasks, recentlyDone } from './my-tasks.groups';
+import { Task, TaskSummary, toSummary } from '../../shared/models';
+import { HeldRow, MyTaskGroup, groupMyTasks, myTaskOrder, recentlyDone } from './my-tasks.groups';
 
 function task(id: string, over: Partial<Task>): Task {
   return { id, title: id, status: 'in_progress', responsible: [], createdBy: 'boss@x', ...over } as Task;
 }
+const dev = { email: 'dev@x', name: 'Dev' };
+const meP = { email: 'me@x', name: 'Me' };
 
 describe('groupMyTasks', () => {
   const me = 'Me@x';
+  const ids = (g: { task: TaskSummary }[]) => g.map((r) => r.task.id);
+  const sent = [{ kind: 'sent' as const, round: 1, by: 'boss@x', at: '' }];
   const tasks: Task[] = [
-    task('handed-in', { status: 'awaiting_review', responsible: [{ email: 'dev@x', name: 'Dev' }], reviewer: { email: 'me@x', name: 'Me' } }),
-    task('doing', { responsible: [{ email: 'me@x', name: 'Me' }] }),
-    task('authored', { createdBy: 'me@x', responsible: [{ email: 'dev@x', name: 'Dev' }], reviewer: { email: 'me@x', name: 'Me' } }),
-    task('watch', { responsible: [{ email: 'dev@x', name: 'Dev' }], participants: [{ email: 'me@x', name: 'Me' }] }),
-    task('review-later', { responsible: [{ email: 'dev@x', name: 'Dev' }], reviewer: { email: 'me@x', name: 'Me' } }),
-    task('not-mine', { responsible: [{ email: 'dev@x', name: 'Dev' }] }),
+    task('handed-over', { status: 'awaiting_acceptance', responsible: [meP], acceptance: sent }),
+    task('handed-in', { status: 'awaiting_review', responsible: [dev], reviewer: meP }),
+    task('doing', { responsible: [meP] }),
+    task('nobody', { createdBy: 'me@x' }),
+    task('my-draft', { status: 'draft', createdBy: 'me@x', responsible: [dev] }),
+    task('watch', { responsible: [dev], participants: [meP] }),
+    task('authored-and-reviewed', { createdBy: 'me@x', responsible: [dev], reviewer: meP }),
+    task('their-draft', { status: 'draft', responsible: [meP] }),
+    task('only-authored', { createdBy: 'me@x', responsible: [dev] }),
+    task('not-mine', { responsible: [dev] }),
   ];
 
-  it('puts each task in exactly one group', () => {
+  it('puts each task in exactly one group, and leaves out what the caller only wrote', () => {
     const g = groupMyTasks(tasks, me);
-    expect(g.review.map((t) => t.id)).toEqual(['handed-in']);
-    expect(g.doing.map((t) => t.id)).toEqual(['doing', 'authored']);
-    expect(g.watching.map((t) => t.id)).toEqual(['watch', 'review-later']);
+    expect(ids(g.accept)).toEqual(['handed-over']);
+    expect(ids(g.review)).toEqual(['handed-in']);
+    expect(ids(g.doing)).toEqual(['doing', 'nobody']);
+    expect(ids(g.drafts)).toEqual(['my-draft']);
+    expect(ids(g.watching)).toEqual(['watch', 'authored-and-reviewed', 'their-draft']);
   });
 
-  it('leaves out closed and archived tasks', () => {
-    const g = groupMyTasks([
-      ...tasks,
-      task('closed-mine', { status: 'closed', responsible: [{ email: 'me@x', name: 'Me' }] }),
+  it('leaves out closed and archived tasks, and everything without a caller', () => {
+    const closed = [
+      task('closed-mine', { status: 'closed', responsible: [meP] }),
       task('archived-authored', { status: 'archived', createdBy: 'me@x' }),
-      task('closed-watched', { status: 'closed', watchers: [{ email: 'me@x', name: 'Me' }] }),
-    ], me);
-    const ids = [...g.review, ...g.doing, ...g.watching].map((t) => t.id);
-    expect(ids).not.toContain('closed-mine');
-    expect(ids).not.toContain('archived-authored');
-    expect(ids).not.toContain('closed-watched');
-    expect(ids.length).toBe(5);
+    ];
+    expect(Object.values(groupMyTasks(closed, me)).flat()).toEqual([]);
+    expect(Object.values(groupMyTasks(tasks, '')).flat()).toEqual([]);
   });
 
-  it('shows nothing without a caller', () => {
-    const g = groupMyTasks(tasks, '');
-    expect(g.review.length + g.doing.length + g.watching.length).toBe(0);
+  describe('a held row', () => {
+    const order = myTaskOrder('status');
+    const hold = (t: Task, group: MyTaskGroup) => new Map<string, HeldRow>([[t.id, { group, before: t }]]);
+    const before = task('b', { status: 'awaiting_start', responsible: [meP] });
+    const rest = [task('a', { responsible: [meP] }), task('c', { status: 'awaiting_review', responsible: [meP] })];
+
+    it('keeps its place through a status change', () => {
+      const moved = { ...before, status: 'blocked' as const };
+      expect(ids(groupMyTasks([...rest, moved], me, order).doing)).toEqual(['b', 'a', 'c']);
+      expect(ids(groupMyTasks([...rest, moved], me, order, hold(before, 'doing')).doing)).toEqual(['a', 'b', 'c']);
+    });
+
+    it('stays after its group is done with it, uncounted', () => {
+      const review = tasks[1];
+      const g = groupMyTasks([{ ...review, status: 'closed' }], me, order, hold(review, 'review'));
+      expect(g.review.map((r) => [r.task.id, r.live])).toEqual([['handed-in', false]]);
+    });
+
+    it('gives way when the task comes back for a decision', () => {
+      const now = { ...before, status: 'awaiting_review' as const, responsible: [dev], reviewer: meP };
+      const g = groupMyTasks([now], me, order, hold(before, 'doing'));
+      expect(ids(g.review)).toEqual(['b']);
+      expect(g.doing).toEqual([]);
+    });
+
+    it('goes when the task is deleted', () => {
+      const g = groupMyTasks([{ ...before, status: 'archived' }], me, order, hold(before, 'doing'));
+      expect(g.doing).toEqual([]);
+    });
+  });
+});
+
+describe('myTaskOrder', () => {
+  const sorted = (mode: Parameters<typeof myTaskOrder>[0], group: MyTaskGroup, list: Task[]) =>
+    [...list].sort((a, b) => myTaskOrder(mode)(a, b, group)).map((t) => t.id);
+
+  it('breaks ties by deadline, then priority; no deadline goes last', () => {
+    const list = [
+      task('none', {}),
+      task('late', { deadline: '2026-12-30T10:00:00Z', priority: 'low' }),
+      task('soon-low', { deadline: '2026-12-24T10:00:00Z', priority: 'low' }),
+      task('soon-high', { deadline: '2026-12-24T10:00:00Z', priority: 'high' }),
+      task('stuck', { status: 'blocked', deadline: '2027-01-24T10:00:00Z' }),
+    ];
+    expect(sorted('status', 'doing', list)).toEqual(['stuck', 'soon-high', 'soon-low', 'late', 'none']);
+    expect(sorted('priority', 'doing', list).slice(0, 2)).toEqual(['soon-high', 'soon-low']);
+  });
+
+  it('puts the longest-waiting review first', () => {
+    const list = [
+      task('new', { deadline: '2026-12-01T10:00:00Z', reviewRequestedAt: '2026-12-20T10:00:00Z' }),
+      task('old', { deadline: '2026-12-25T10:00:00Z', reviewRequestedAt: '2026-12-10T10:00:00Z' }),
+    ];
+    expect(sorted('status', 'review', list)).toEqual(['old', 'new']);
   });
 });
 
