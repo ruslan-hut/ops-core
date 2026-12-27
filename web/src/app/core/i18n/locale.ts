@@ -16,7 +16,9 @@ registerLocaleData(localeUk);
  * String subclass answering the live language gives every pipe created after
  * a switch the new locale without rebuilding the injector. A pipe that has
  * already rendered keeps its memoised output until its input changes or the
- * view is recreated; that is the accepted cost of not reloading on switch.
+ * view is recreated. Screens that stay up through a switch take LiveDatePipe
+ * (date.pipe.ts) in its place; elsewhere the stale name is the accepted cost
+ * of not reloading.
  */
 export class ActiveLocaleId extends String {
   constructor(private readonly i18n: TranslationService) { super(); }

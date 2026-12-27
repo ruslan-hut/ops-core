@@ -4,6 +4,25 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — the board, My Tasks and Today after the second review
+
+- A change to a task that did not reach the server says so, names the task and
+  offers "Try again" instead of a page reload. A reason or comment typed for the
+  move is kept, and a send-back comment is not posted twice.
+- Taking a task on and approving finished work are named apart everywhere:
+  "Take the task" / "Return to author" and "Approve work" / "Send back".
+- Board: cards waiting for your sign-off carry the two buttons; a bulk move
+  shows how many of the selected tasks can make it; "Select several" sits in a
+  lane's heading; the arrows go between cards and lanes, and the board is one
+  Tab stop. A failed load no longer shows empty lanes.
+- My Tasks: overdue work comes first in "Doing" and its heading says how much
+  there is; a blocked row shows the reason, a requested deadline its mark; the
+  heading's box picks the whole group; the counts follow a task that moved.
+- On Windows an arrow key on a row's status, priority or deadline opens the list
+  rather than saving the next value.
+- Today: the switches take one row on a chief's phone, and the page has help.
+- Dates in task lists and the task panel follow a language switch at once.
+
 ### Fixed — accessibility of the shell, the lists and the task panel
 
 - Sending a task back: Esc leaves the form, not the task, and what was typed is

@@ -325,6 +325,7 @@ const IS_MAC = typeof navigator !== 'undefined'
           </dl>
           <div class="ds-caption">{{ 'shortcuts.board' | translate }}</div>
           <dl class="shell__keys-list">
+            <dt><ds-kbd>←</ds-kbd> <ds-kbd>↑</ds-kbd> <ds-kbd>↓</ds-kbd> <ds-kbd>→</ds-kbd></dt><dd>{{ 'shortcuts.moveBetween' | translate }}</dd>
             <dt><ds-kbd>M</ds-kbd></dt><dd>{{ 'shortcuts.moveCard' | translate }}</dd>
           </dl>
           <div class="ds-caption">{{ 'shortcuts.list' | translate }}</div>

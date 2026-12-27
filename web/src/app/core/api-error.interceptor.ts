@@ -47,6 +47,23 @@ export function ownOneCState(): HttpContext {
   return new HttpContext().set(OWN_ONEC_STATE, true);
 }
 
+/**
+ * Set on a write whose caller reports the failure itself, naming what wasn't
+ * saved and offering to send it again (TaskMovesService.failed).
+ */
+export const OWN_FAILURE = new HttpContextToken<boolean>(() => false);
+
+/** A context carrying OWN_FAILURE, for ApiService calls. */
+export function ownFailure(): HttpContext {
+  return new HttpContext().set(OWN_FAILURE, true);
+}
+
+/** A change to a task, as opposed to a read or an AI draft asked for by POST. */
+function isTaskWrite(method: string, url: string): boolean {
+  return method !== 'GET' && method !== 'HEAD'
+    && /^\/tasks(\/|$)/.test(url.slice(environment.apiBase.length)) && !url.endsWith('/suggest');
+}
+
 let lastMessage = '';
 let lastAt = 0;
 
@@ -89,7 +106,12 @@ export const apiErrorInterceptor: HttpInterceptorFn = (req, next) => {
 
       const ownOneC = req.context.get(OWN_ONEC_STATE) && String(err.error?.code ?? '').startsWith('onec_');
 
-      if (key && !isPublicAuth && !ownOneC) {
+      if (key && req.context.get(OWN_FAILURE)) return throwError(() => err);
+
+      if (key && isTaskWrite(req.method, req.url)) {
+        // Said every time: a second change that wasn't saved is news, not a repeat.
+        toasts.danger(translate.instant(err.status === 0 ? 'errors.notSaved.unreachable' : 'errors.notSaved.server'), { duration: 10000 });
+      } else if (key && !isPublicAuth && !ownOneC) {
         const message = translate.instant(key);
         const now = Date.now();
         if (message !== lastMessage || now - lastAt > DEDUPE_MS) {

@@ -54,6 +54,19 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     ],
   },
 
+  /** Today — the attention list, the plan, the chief's team lens. */
+  today: {
+    id: 'today',
+    icon: 'today',
+    wikiSlug: 'ops-guide',
+    steps: [
+      { id: 'attention', icon: 'priority_high' },
+      { id: 'plan', icon: 'event' },
+      { id: 'team', icon: 'groups' },
+      { id: 'open', icon: 'open_in_new' },
+    ],
+  },
+
   /** My Tasks — the groups, why a row stays put, several at once. */
   'my-tasks': {
     id: 'my-tasks',

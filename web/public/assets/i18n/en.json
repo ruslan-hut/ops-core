@@ -26,11 +26,11 @@
           },
           "move": {
             "title": "Drag to advance",
-            "body": "Drag a card to another column to change its status: the columns that take it light up. On the keyboard, press M on a card. When a move is not available, the board says why."
+            "body": "Drag a card to another column to change its status: the columns that take it light up. On the keyboard, arrows go between cards and columns, M moves the card. When a move is not available, the board says why."
           },
           "bulk": {
             "title": "Act on many",
-            "body": "Filters → Select turns on multi-pick: tick cards, choose a status or priority and press Apply. It touches only the cards you can see; skipped ones stay selected. Esc leaves."
+            "body": "The button in a column’s heading, or Filters → Select, turns on multi-pick: tick cards, choose a status or priority and press Apply. It touches only the cards you can see; skipped ones stay selected. Esc leaves."
           },
           "create": {
             "title": "Add a task",
@@ -138,11 +138,11 @@
         "steps": {
           "decide": {
             "title": "Decisions first",
-            "body": "At the top are the tasks waiting for you: handed to you — accept them or send them back; handed in for review — accept them or send them back with a comment."
+            "body": "At the top are the tasks waiting for you: handed to you — take them or return them to the author; handed in for review — approve the work or send it back with a comment."
           },
           "doing": {
             "title": "Doing",
-            "body": "Tasks you are the assignee of. Blocked and running ones come first, by deadline within a status. Status, priority and deadline change right in the row."
+            "body": "Tasks you are the assignee of. Overdue ones come first, then blocked and running ones, by deadline within a status. Status, priority and deadline change right in the row."
           },
           "drafts": {
             "title": "My drafts",
@@ -158,7 +158,29 @@
           },
           "keys": {
             "title": "Several tasks, and the keyboard",
-            "body": "“Select several” accepts several handed-over tasks or moves their deadlines together. By keyboard: arrows or J / K between tasks, M status, D deadline, R comment."
+            "body": "“Select several” takes several handed-over tasks or moves their deadlines together; the box in a group’s heading picks the whole group. By keyboard: arrows or J / K between tasks, M status, D deadline, R comment."
+          }
+        }
+      },
+      "today": {
+        "title": "Today",
+        "intro": "Where to start the day: what waits for your decision, what is late and what can be picked up next.",
+        "steps": {
+          "attention": {
+            "title": "What needs attention",
+            "body": "A task stands in one group only, the most pressing for it. Decisions and overdue work come first, then today’s deadlines, blocked work and what can be started."
+          },
+          "plan": {
+            "title": "Tomorrow and the week",
+            "body": "The day switch shows tomorrow’s plan and the deadlines of the next seven days."
+          },
+          "team": {
+            "title": "Team",
+            "body": "A chief or a team lead has a second lens: tasks with no assignee or no deadline, or left sitting too long."
+          },
+          "open": {
+            "title": "Open a task",
+            "body": "Press a row to open the task and take the next step. The full list of your tasks is in My tasks."
           }
         }
       }
@@ -261,7 +283,8 @@
     "listMove": "Next / previous task",
     "listStatus": "Status",
     "listDeadline": "Deadline",
-    "listComment": "Comment"
+    "listComment": "Comment",
+    "moveBetween": "Between cards and lanes"
   },
   "integrations": {
     "actions": {
@@ -641,12 +664,12 @@
       "meaning": "The task was handed to its assignees. Until every one of them accepts it, it stays with its author.",
       "line": {
         "creator": "Waiting for the assignees to accept the task. You can take it back and rework it.",
-        "responsible": "This task was handed to you. Read it: clear and enough to go on — accept it; if not, send it back with a comment.",
+        "responsible": "This task was handed to you. Read it: clear and enough to go on — take it; if not, return it to the author with a comment.",
         "observer": "The task is waiting for its assignees to accept it."
       },
       "cta": {
-        "accept": "Accept",
-        "return": "Send back for rework",
+        "accept": "Take the task",
+        "return": "Return to author",
         "recall": "Take back"
       }
     },
@@ -1166,18 +1189,17 @@
     },
     "review": {
       "prompt": "Work submitted — your decision closes it or sends it back.",
-      "approve": "Approve & close",
+      "approve": "Approve work",
       "sendBack": "Send back",
-      "sendBackPrompt": "What should be fixed? The comment goes to the assignee.",
-      "sentBack": "Sent back — waiting for the assignee to start"
+      "sendBackPrompt": "What should be fixed? The comment goes to the assignee."
     },
     "acceptance": {
       "responsibleLocked": "The task is closed: only an admin can change who is on it",
-      "prompt": "This task was handed to you — accept it or send it back for rework.",
+      "prompt": "This task was handed to you — take it or return it to the author.",
       "reasonLabel": "Why are you sending it back",
       "noteLabel": "Comment for the author",
       "notePlaceholder": "What is missing or unclear — the author will see this.",
-      "accepted": "Task accepted",
+      "accepted": "You took the task — ready to start",
       "returned": "Task sent back to its author",
       "waitingTitle": "Awaiting acceptance · round {round}",
       "waitingFor": "Not accepted yet: {who}",
@@ -1650,7 +1672,9 @@
       "clearSearch": "Clear search",
       "resetFilters": "Reset filters",
       "showAll": "Show \"All\""
-    }
+    },
+    "bulkCan": "{status} · {count} of {total}",
+    "pickSeveral": "Select several tasks"
   },
   "task": {
     "title": "Task",
@@ -2280,7 +2304,7 @@
       "done": "Closed in the last 7 days"
     },
     "review": {
-      "accept": "Accept",
+      "accept": "Approve work",
       "return": "Send back"
     },
     "closedOn": "closed {date}",
@@ -2300,22 +2324,24 @@
     "youReview": "you review it",
     "reviewWaits": "review waiting {days} d",
     "accept": {
-      "take": "Accept",
-      "return": "Send back",
-      "done": "“{title}” accepted — ready to start"
+      "take": "Take the task",
+      "return": "Return to author",
+      "done": "You took “{title}” — ready to start"
     },
     "bulk": {
       "enter": "Select several",
       "exit": "Leave selection",
       "pick": "Select: {title}",
       "count": "Selected: {count}",
-      "accept": "Accept ({count})",
+      "accept": "Take ({count})",
       "deadline": "Move the deadline",
       "move": "Move ({count})",
-      "accepted": "Tasks accepted: {count}",
+      "accepted": "Tasks taken: {count}",
       "moved": "Deadline moved on tasks: {count}",
-      "failed": "Tasks not changed: {count}. They stay selected."
-    }
+      "failed": "Tasks not changed: {count}. They stay selected.",
+      "pickGroup": "Select the whole group “{group}”"
+    },
+    "overdue": "overdue: {count}"
   },
   "tasksTable": {
     "totalLabel": "Visible",
@@ -2540,6 +2566,14 @@
       "deadlinePending": "A new deadline is already waiting for a decision",
       "notAwaitingAcceptance": "The task no longer waits for acceptance",
       "failed": "Couldn't save the change"
+    },
+    "again": "Try again",
+    "notSaved": {
+      "unreachable": "Not saved: no connection to the server.",
+      "server": "Not saved: the server returned an error.",
+      "unreachableOf": "“{title}”: not saved — no connection to the server.",
+      "serverOf": "“{title}”: not saved — the server returned an error.",
+      "outdated": "“{title}”: not sent again — the value has changed since."
     }
   },
   "pwa": {
@@ -3815,8 +3849,8 @@
       "originalDeadline": "The deadline set when the task was created. It never changes: beside it you see whether the task was moved and how many times."
     },
     "kanban": {
-      "scope": "Whose tasks to show: \"Doing\" — only those you do (responsible or owner); \"Mine\" — also those you take part in, watch or review (authorship does not count); \"My team\" — tasks of the people you lead; \"All\" — everything you can see. The choice is shared by the board, table, calendar, timeline and dashboard.",
-      "bulkStatus": "Move all selected tasks to this status. Tasks where the move is not allowed or you lack the rights are skipped.",
+      "scope": "Whose tasks to show: \"Doing\" — only those you do (responsible or owner); \"Mine\" — also those you take part in, watch or review (authorship does not count); \"My team\" — tasks of your own unit and of the units you head or lead; \"All\" — everything you can see. The choice is shared by the board, table, calendar, timeline and dashboard.",
+      "bulkStatus": "Move the selected tasks to this status. The list holds only the possible moves and how many of the selected tasks can make each; the rest are skipped.",
       "bulkPriority": "Set this priority on all selected tasks. Tasks you cannot manage are skipped.",
       "sort": "The order of cards in the columns. \"Default\" puts the newest first."
     },

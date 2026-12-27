@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { Task } from '../../shared/models';
@@ -19,7 +19,7 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
   selector: 'op-deadline-log',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, TranslateModule, IconComponent, FieldHelpDirective, HelpTipComponent],
+  imports: [LiveDatePipe, TranslateModule, IconComponent, FieldHelpDirective, HelpTipComponent],
   host: { '[class.dl--none]': '!first()' },
   template: `
     @if (first(); as first) {

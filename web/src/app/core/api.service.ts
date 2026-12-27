@@ -40,8 +40,8 @@ export class ApiService {
     return this.http.post<T>(this.base + path, body, { context });
   }
 
-  patch<T>(path: string, body: unknown): Observable<T> {
-    return this.http.patch<T>(this.base + path, body);
+  patch<T>(path: string, body: unknown, context?: HttpContext): Observable<T> {
+    return this.http.patch<T>(this.base + path, body, { context });
   }
 
   /** PUT — whole-resource replace, for the endpoints where a partial update

@@ -4,7 +4,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener,
   Injector, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild
 } from '@angular/core';
-import { DatePipe, NgTemplateOutlet, formatDate } from '@angular/common';
+import { NgTemplateOutlet, formatDate } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { mentionAudience as audienceOf } from '../work/task-mentions';
@@ -14,7 +14,9 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { TasksStore } from '../../state/tasks.store';
 import { ApiService } from '../../core/api.service';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { TranslationService } from '../../core/i18n/translation.service';
+import { TaskMovesService } from '../work/task-moves.service';
 import { SessionStore } from '../../state/session.store';
 import { UsersStore } from '../../state/users.store';
 import { PermissionService } from '../../core/permissions.service';
@@ -32,7 +34,7 @@ import {
   MAX_TIME_ENTRY_MINUTES, PRIORITIES, SYSTEM_INITIATOR,
   AccessChoice, Person, Task, TaskStatus, TaskSummary, TimeEntry, TimeTimer, Visibility,
   AcceptanceEvent, RETURN_REASONS, ReturnReason, lastReturn, pendingAcceptors,
-  roundEdited, acceptedInRound, returnsToPrep,
+  roundEdited, acceptedInRound, returnsToPrep, toSummary,
 } from '../../shared/models';
 import { returnToPrepPrompt } from '../../shared/return-to-prep';
 import { AccessOption, projectLimitOf, taskAccessOptions, taskAccessValue, taskAudience } from '../../shared/access';
@@ -119,7 +121,7 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
     SnoozePickComponent,
     DeadlineLogComponent,
     WhoSeesComponent,
-    DatePipe, NgTemplateOutlet, RouterLink, FormsModule, DragDropModule, TranslateModule,
+    LiveDatePipe, NgTemplateOutlet, RouterLink, FormsModule, DragDropModule, TranslateModule,
     ButtonComponent, TooltipDirective, ChipComponent, IconComponent, FileDropComponent, SkeletonComponent,
     SegComponent, HelpComponent, FieldHelpDirective, HelpTipComponent, AiAssistComponent, RichTextareaComponent,
     PersonPickerComponent, SelectComponent, FileSrcDirective, ImageViewerComponent, FileViewerComponent,
@@ -2254,6 +2256,7 @@ export class TaskPanelComponent {
     }, { injector: this.injector });
   });
 
+  private readonly moves     = inject(TaskMovesService);
   private readonly tasks     = inject(TasksStore);
   readonly session   = inject(SessionStore);
   private readonly perms     = inject(PermissionService);
@@ -3929,6 +3932,11 @@ export class TaskPanelComponent {
     this.returnReason.set(draft?.reason ?? '');
     this.returnNote = draft?.note ?? '';
     this.returnForm.set(true);
+    // The chosen reason, or the first: a radio group has one tab stop.
+    afterNextRender(() => {
+      const form = this.host.nativeElement.querySelector<HTMLElement>('.tp__return-reason')?.closest('form');
+      (form?.querySelector<HTMLElement>('input[type="radio"]:checked') ?? form?.querySelector<HTMLElement>('input[type="radio"]'))?.focus();
+    }, { injector: this.injector });
   }
 
   /** Cancel throws the form away; Esc and closing the panel keep it. */
@@ -3957,16 +3965,21 @@ export class TaskPanelComponent {
 
   private respond(t: Task, body: { decision: 'accept' | 'return'; reason?: ReturnReason; note?: string }, okKey: string): void {
     this.busy.set(true);
-    this.tasks.respondAcceptance(t.id, body).subscribe({
+    this.tasks.respondAcceptance(t.id, body, { ownFailure: true }).subscribe({
       next: () => {
         this.busy.set(false);
-        this.returnForm.set(false);
+        if (this.taskId() === t.id) this.returnForm.set(false);
         this.returnDrafts.clear(t.id);
         this.toasts.success(this.translate.instant(okKey));
       },
       error: (e) => {
         this.busy.set(false);
-        this.toasts.danger(e?.error?.error ?? this.translate.instant('common.error'));
+        this.moves.failed(t, e, this.moves.editErrorText(e), (now) => {
+          if (!this.perms.canAcceptTask(now)) this.moves.answeredMeanwhile(t, now, body.decision);
+          // The form is still open: send what it says now.
+          else if (body.decision === 'return' && this.taskId() === t.id && this.returnForm()) this.submitReturn(now);
+          else this.respond(now, body, okKey);
+        });
       },
     });
   }
@@ -3982,31 +3995,9 @@ export class TaskPanelComponent {
    *  what to fix; it lands in the activity thread, then the task moves
    *  back to awaiting_start, where it waits for the doer to start it. */
   protected async sendBack(t: Task): Promise<void> {
-    const comment = (await this.dialogs.prompt({
-      label: this.translate.instant('taskPanel.review.sendBackPrompt'),
-      multiline: true,
-      confirmLabel: this.translate.instant('taskPanel.review.sendBack'),
-    }) ?? '').trim();
-    if (!comment) return;
     this.busy.set(true);
-    this.tasks.addComment(t.id, comment).subscribe({
-      next: () => {
-        this.tasks.move(t.id, 'awaiting_start').subscribe({
-          next: () => {
-            this.busy.set(false);
-            this.toasts.success(this.translate.instant('taskPanel.review.sentBack'));
-          },
-          error: (e) => {
-            this.busy.set(false);
-            this.toasts.danger(e?.error?.error ?? this.translate.instant('kanban.moveError'));
-          },
-        });
-      },
-      error: (e) => {
-        this.busy.set(false);
-        this.toasts.danger(e?.error?.error ?? this.translate.instant('common.error'));
-      },
-    });
+    await this.moves.move(toSummary(t), 'awaiting_start');
+    this.busy.set(false);
   }
 
   // ── Keyboard verbs — mutation without the mouse (Linear's actual

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
@@ -32,7 +32,7 @@ import { overdueForDoer } from '../../shared/task-overdue';
   selector: 'op-task-parts',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, TranslateModule, ChipComponent, IconComponent, ButtonComponent, PersonPickerComponent],
+  imports: [LiveDatePipe, FormsModule, TranslateModule, ChipComponent, IconComponent, ButtonComponent, PersonPickerComponent],
   template: `
     @if (summary().total > 0 || canAdd()) {
       <section class="pt">

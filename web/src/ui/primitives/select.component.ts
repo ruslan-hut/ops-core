@@ -19,6 +19,9 @@ export interface DsSelectOption {
   hint?: string;
   /** Rendered muted — e.g. a soft-deleted 1C position. Still selectable. */
   inactive?: boolean;
+  /** Shown, and reachable by the arrows so a screen reader can say what is
+   *  off, but not picked. Say why in the label or hint. */
+  disabled?: boolean;
   /** A group title over the options after it ("Рік 2026" over its months):
    *  not an option — cannot be picked, the arrows step over it, and it is
    *  hidden while the user types, when the list is no longer in groups. */
@@ -105,6 +108,8 @@ export interface DsSelectOption {
               [class.ds-select__option--active]="i === activeIndex"
               [class.ds-select__option--selected]="opt.value === value"
               [class.ds-select__option--inactive]="opt.inactive"
+              [class.ds-select__option--disabled]="opt.disabled"
+              [attr.aria-disabled]="opt.disabled || null"
               [class.ds-select__option--strong]="opt.strong"
               [attr.aria-selected]="opt.value === value"
               (mouseenter)="activeIndex = i"
@@ -203,6 +208,8 @@ export interface DsSelectOption {
     .ds-select__option--selected { color: var(--accent); }
     .ds-select__option--strong .ds-select__option-label, .ds-select__input--strong { font-weight: 700; }
     .ds-select__option--inactive .ds-select__option-label { color: var(--text-muted); text-decoration: line-through; }
+    .ds-select__option--disabled { cursor: default; }
+    .ds-select__option--disabled .ds-select__option-label { color: var(--text-muted); }
     .ds-select__option-hint { color: var(--text-muted); font-size: 0.75rem; }
     .ds-select__heading { padding: 0.5rem 0.5rem 0.25rem; font-weight: 700; font-size: 0.875rem; color: var(--text-primary); }
     .ds-select__empty { padding: 0.5rem; color: var(--text-muted); font-size: 0.875rem; }
@@ -442,6 +449,7 @@ export class SelectComponent implements ControlValueAccessor, OnDestroy {
   }
 
   protected pick(opt: DsSelectOption): void {
+    if (opt.disabled) return;
     this.value = this.autoReset ? '' : opt.value;
     this.onChange(this.value);
     this.valueChange.emit(opt.value);

@@ -17,7 +17,7 @@ import { PlaybooksStore } from '../../state/playbooks.store';
 import { ProjectsStore } from '../../state/projects.store';
 import { OrgStore } from '../../state/org.store';
 import { PRIORITIES, Priority, STATUSES, TaskSummary, TaskStatus, isOpsTags } from '../../shared/models';
-import { taskDoneBy, taskIsMine } from '../../shared/task-mine';
+import { awaitsSignOffBy, taskDoneBy, taskIsMine } from '../../shared/task-mine';
 import { TaskCardComponent } from './task-card.component';
 import { TaskPanelComponent } from './task-panel.component';
 import { liveNow } from '../today/today.clock';
@@ -161,7 +161,8 @@ function filterParamsKey(qp: ParamMap): string {
              which one this is instead of drawing seven empty columns. -->
         <div class="kb__failed" role="alert">
           <ds-icon name="cloud_off" [size]="32" />
-          <p class="ds-body-sm">{{ 'errors.unreachable' | translate }}</p>
+          <h2 class="ds-h3">{{ 'today.loadFailed' | translate }}</h2>
+          <p class="ds-body-sm">{{ 'today.loadFailedHint' | translate }}</p>
           <ds-button variant="secondary" size="sm" (click)="reload()">
             <ds-icon ds-button-leading name="refresh" [size]="16" />
             {{ 'errors.retry' | translate }}
@@ -191,7 +192,7 @@ function filterParamsKey(qp: ParamMap): string {
             }
           </div>
         </div>
-      } @else {
+      } @else if (!(tasksFailed() && tasksEmpty())) {
       <div #lanes class="kb__lanes" role="radiogroup" [attr.aria-label]="'kanban.lanes' | translate"
            (keydown)="onLaneKey($event)">
         @for (st of statuses; track st.key) {
@@ -246,6 +247,12 @@ function filterParamsKey(qp: ParamMap): string {
                         [title]="'kanban.selectAllInColumn' | translate">
                   <ds-icon [name]="isAllSelectedInColumn(st.key) ? 'check_box' : 'check_box_outline_blank'" [size]="16" />
                 </button>
+              } @else if (filtered(st.key).length > 0 && !folded(st.key)) {
+                <button type="button" class="kb__col-selectall kb__col-pick" (click)="pickSeveral($event)"
+                        [attr.aria-label]="'kanban.pickSeveral' | translate"
+                        [title]="'kanban.pickSeveral' | translate">
+                  <ds-icon name="checklist" [size]="16" />
+                </button>
               }
               <!-- Keyed on the figure itself, so a changed count is a new
                    node and plays its tick; an unchanged one stays put. -->
@@ -266,6 +273,7 @@ function filterParamsKey(qp: ParamMap): string {
                      (cdkDragStarted)="dragged.set(t)"
                      (cdkDragEnded)="dragged.set(null)"
                      (click)="onCardClick(t.id)"
+                     (focusin)="current.set(t.id)"
                      (keydown)="onCardKey($event, t)">
                   <op-task-card
                     [task]="t"
@@ -273,11 +281,12 @@ function filterParamsKey(qp: ParamMap): string {
                     [showCheckbox]="bulkMode()"
                     [selected]="isSelected(t.id)"
                     [grabbable]="!phone() && canDrag(t)"
-                    [canAccept]="!bulkMode() && perms.canAcceptTask(t)"
+                    [decision]="decisionOn(t)"
+                    [tabStop]="tabStopId() === t.id"
                     [busy]="busy()"
                     [settled]="settledTaskId() === t.id"
-                    (accept)="acceptTask(t)"
-                    (sendBack)="sendBackTask(t)" />
+                    (accept)="acceptCard(t)"
+                    (sendBack)="sendBackCard(t)" />
                 </div>
               } @empty {
                 <p class="ds-body-sm kb__lane-empty">{{ 'kanban.laneEmpty' | translate }}</p>
@@ -498,8 +507,9 @@ function filterParamsKey(qp: ParamMap): string {
     .kb__none-title { margin: 0; color: var(--text-primary); overflow-wrap: anywhere; }
     .kb__none-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
     .kb__edge {
-      display: none; position: absolute; right: 0.25rem; top: 50%;
-      width: 36px; height: 36px; padding: 0;
+      /* In the page's own right gutter (2rem), clear of the cards. */
+      display: none; position: absolute; right: -1.875rem; top: 50%;
+      width: 28px; height: 44px; padding: 0;
       align-items: center; justify-content: center;
       border: none; border-radius: var(--radius-pill);
       background: var(--surface-overlay); color: var(--text-primary);
@@ -526,7 +536,7 @@ function filterParamsKey(qp: ParamMap): string {
       display: flex; flex-direction: column;
       background: var(--surface-lane);
       border-radius: var(--radius-lg);
-      padding: 0.375rem;
+      padding: 0.25rem;
       /* Staggered first-paint reveal (30ms/column, delay set inline). */
       animation: kb-col-in var(--motion-slow) var(--motion-ease) backwards;
     }
@@ -612,7 +622,8 @@ function filterParamsKey(qp: ParamMap): string {
       flex: 1;
       display: flex; flex-direction: column; gap: 0.5rem;
       overflow-y: auto;
-      padding: 0.125rem;
+      /* Room for a card's focus ring: 2px of it, 2px off the card. */
+      padding: 0.25rem;
       /* The app scrollbar is 10px with a canvas-coloured border — inside a
          lane that reads as one more vertical rule beside the cards. Here it
          is a hairline that only colours up while the lane is under the
@@ -683,6 +694,13 @@ function filterParamsKey(qp: ParamMap): string {
     .kb__col-selectall:focus-visible { outline: 2px solid var(--accent); }
     .kb__col-selectall:hover { color: var(--accent); background: var(--surface-sunken); }
     .kb__col-head:has(.kb__col-selectall) .kb__col-count { margin-left: auto; }
+    /* The way into selection sits where "select all" will be; with a mouse it
+       shows while the lane is in use. */
+    .kb__col-pick { margin-block: -0.25rem; }
+    @media (hover: hover) and (pointer: fine) {
+      .kb__col-pick { opacity: 0; }
+      .kb__col:hover .kb__col-pick, .kb__col:focus-within .kb__col-pick { opacity: 1; }
+    }
   `]
 })
 export class KanbanComponent implements OnInit {
@@ -740,9 +758,21 @@ export class KanbanComponent implements OnInit {
   });
   readonly bulkStatus = signal<TaskStatus | ''>('');
   readonly bulkPriority = signal<Priority | ''>('');
+  /** Each status with how many of the picked cards can go there: a bulk move
+   *  is one move per task, and the server skips the rest. */
   readonly bulkStatusOptions = computed<DsSelectOption[]>(() => {
     this.i18n.lang();
-    return this.statuses.map((s) => ({ value: s.key, label: this.translate.instant(s.labelKey) }));
+    const ids = new Set(this.selectedIds());
+    const picked = this.onScreen().filter((t) => ids.has(t.id));
+    return this.statuses.map((s) => {
+      const status = this.translate.instant(s.labelKey);
+      if (!picked.length) return { value: s.key, label: status };
+      const count = picked.filter((t) => t.status !== s.key && this.perms.canMoveTask(t, s.key)).length;
+      return {
+        value: s.key, disabled: count === 0,
+        label: this.translate.instant('kanban.bulkCan', { status, count, total: picked.length }),
+      };
+    });
   });
   readonly bulkPriorityOptions = computed<DsSelectOption[]>(() => {
     this.i18n.lang();
@@ -1199,22 +1229,29 @@ export class KanbanComponent implements OnInit {
     this.lastOpen = id;
   });
 
-  acceptTask(t: TaskSummary): void {
-    this.busy.set(true);
-    this.tasks.respondAcceptance(t.id, { decision: 'accept' }).subscribe({
-      next: () => {
-        this.busy.set(false);
-        this.toasts.success(this.translate.instant('taskPanel.acceptance.accepted'));
-        this.focusCard(t.id);
-      },
-      error: (e) => {
-        this.busy.set(false);
-        this.toastError(e);
-      },
-    });
+  /** What the card asks of the reader. */
+  decisionOn(t: TaskSummary): 'accept' | 'review' | null {
+    if (this.bulkMode()) return null;
+    if (this.perms.canAcceptTask(t)) return 'accept';
+    return awaitsSignOffBy(t, this.session.user()?.email) ? 'review' : null;
   }
 
-  sendBackTask(t: TaskSummary): void {
+  async acceptCard(t: TaskSummary): Promise<void> {
+    this.busy.set(true);
+    await (this.decisionOn(t) === 'review' ? this.moves.move(t, 'closed') : this.moves.accept(t));
+    this.busy.set(false);
+    this.focusCard(t.id);
+  }
+
+  /** Reviewed work goes back with a comment, asked here; a task handed over
+   *  goes back through the panel's form, which wants a reason too. */
+  async sendBackCard(t: TaskSummary): Promise<void> {
+    if (this.decisionOn(t) === 'review') {
+      this.busy.set(true);
+      await this.moveTo(t, 'awaiting_start');
+      this.busy.set(false);
+      return;
+    }
     this.returning.set(t.id);
     this.panel.open(t.id);
   }
@@ -1250,11 +1287,61 @@ export class KanbanComponent implements OnInit {
     this.toggleBulk();
   }
 
-  /** `M` on a focused card. By key position: the letter differs by layout. */
+  /** The way into selection from a lane; focus stays in its header. */
+  pickSeveral(e: Event): void {
+    const head = (e.currentTarget as HTMLElement).closest('.kb__col-head');
+    this.toggleBulk();
+    afterNextRender(() => head?.querySelector<HTMLElement>('.kb__col-selectall')?.focus(), { injector: this.injector });
+  }
+
+  /** The card last focused. The board is one tab stop and the arrows go
+   *  between its cards, so Tab doesn't walk through every one of them. */
+  protected readonly current = signal<string | null>(null);
+  protected readonly tabStopId = computed(() => {
+    const cards = this.onScreen();
+    const id = this.current();
+    return cards.some((t) => t.id === id) ? id : cards[0]?.id ?? null;
+  });
+
+  /** Keys on a focused card: arrows (or J / K) to another one, `M` to move
+   *  it. By key position: the letters differ by layout. */
   onCardKey(e: KeyboardEvent, t: TaskSummary): void {
-    if (e.code !== 'KeyM' || e.metaKey || e.ctrlKey || e.altKey || this.bulkMode()) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (e.code === 'KeyM') {
+      if (this.bulkMode()) return;
+      e.preventDefault();
+      this.moving.set(t);
+      return;
+    }
+    const title = e.target as HTMLElement;
+    if (!title.matches('.tcard__title')) return;
+    const to = this.neighbour(title, e.code);
+    if (to === undefined) return;
     e.preventDefault();
-    this.moving.set(t);
+    to?.focus();
+  }
+
+  /** The card an arrow leads to: up and down its lane, or the one level with
+   *  it in the nearest lane that shows cards. Undefined for any other key. */
+  private neighbour(from: HTMLElement, code: string): HTMLElement | null | undefined {
+    const step = { ArrowDown: 1, KeyJ: 1, ArrowUp: -1, KeyK: -1 }[code];
+    const side = { ArrowRight: 1, ArrowLeft: -1 }[code];
+    if (!step && !side) return undefined;
+    const cardsIn = (lane: Element | undefined) => Array.from(lane?.querySelectorAll<HTMLElement>('.tcard__title') ?? [])
+      .filter((el) => el.offsetParent !== null);
+    const lane = from.closest('.kb__col')!;
+    if (step) {
+      const cards = cardsIn(lane);
+      return cards[cards.indexOf(from) + step] ?? null;
+    }
+    const lanes = Array.from(this.board()?.nativeElement.children ?? []);
+    const top = from.getBoundingClientRect().top;
+    const off = (el: HTMLElement) => Math.abs(el.getBoundingClientRect().top - top);
+    for (let i = lanes.indexOf(lane) + side!; i >= 0 && i < lanes.length; i += side!) {
+      const cards = cardsIn(lanes[i]);
+      if (cards.length) return cards.reduce((best, el) => (off(el) < off(best) ? el : best));
+    }
+    return null;
   }
 
   onCardClick(id: string): void {

@@ -1,10 +1,16 @@
 import { DestroyRef, Injectable, Signal, computed, inject, signal } from '@angular/core';
 import { Observable, Subject, catchError, debounceTime, forkJoin, map, of, switchMap, take, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
+import { ownFailure } from '../core/api-error.interceptor';
 import { TimerStore } from './timer.store';
 import { NotificationsStore } from './notifications.store';
 import { AcceptanceDecision, Task, TaskStatus, TaskSummary, Priority, Person, TargetMetric, Visibility, toSummary } from '../shared/models';
 import { PartsSummary } from '../shared/task-parts';
+
+/** `ownFailure`: the caller reports a lost connection or a server error itself. */
+export interface WriteOptions { ownFailure?: boolean }
+
+function contextOf(opts: WriteOptions | undefined) { return opts?.ownFailure ? ownFailure() : undefined; }
 
 // Shape for POST /tasks. Server accepts `steps` as an array of titles (not Step objects)
 // so we keep this decoupled from the rich Task model.
@@ -333,8 +339,8 @@ export class TasksStore {
    *  for a task the list doesn't hold (a deep link, a notification). Keeps
    *  the body and upserts the row; the server answers 404 both for a missing
    *  task and one outside the caller's scope. */
-  fetchOne(id: string): Observable<Task> {
-    return this.api.get<Task>(`/tasks/${encodeURIComponent(id)}`).pipe(
+  fetchOne(id: string, opts?: WriteOptions): Observable<Task> {
+    return this.api.get<Task>(`/tasks/${encodeURIComponent(id)}`, undefined, contextOf(opts)).pipe(
       tap((t) => {
         this.setBody(t);
         const row = toSummary(t);
@@ -394,7 +400,7 @@ export class TasksStore {
   }
 
   move(id: string, status: TaskStatus, reason?: string, learningNote?: string,
-       opts?: { withOpenParts?: boolean }): Observable<Task> {
+       opts?: { withOpenParts?: boolean } & WriteOptions): Observable<Task> {
     // Optimistic: paint the new status immediately so a drag-drop or a
     // guide-strip click lands without waiting on the round-trip. The
     // server response (or the echoed realtime event) replaces the local
@@ -409,7 +415,7 @@ export class TasksStore {
     }
     const prevBody = this.body(id);
     return this.api.post<Task>(`/tasks/${id}/move`,
-      { status, reason, learningNote, withOpenParts: opts?.withOpenParts }).pipe(
+      { status, reason, learningNote, withOpenParts: opts?.withOpenParts }, contextOf(opts)).pipe(
       tap({
         next: (t) => this.replace(t),
         error: () => {
@@ -441,8 +447,8 @@ export class TasksStore {
     return this.api.delete<Task>(`/tasks/${id}/snooze`).pipe(tap((t) => this.replace(t)));
   }
 
-  addComment(id: string, text: string, mentions?: string[]): Observable<Task> {
-    return this.api.post<Task>(`/tasks/${id}/comments`, { text, mentions: mentions ?? [] })
+  addComment(id: string, text: string, mentions?: string[], opts?: WriteOptions): Observable<Task> {
+    return this.api.post<Task>(`/tasks/${id}/comments`, { text, mentions: mentions ?? [] }, contextOf(opts))
       .pipe(tap((t) => this.replace(t)));
   }
 
@@ -578,8 +584,8 @@ export class TasksStore {
 
   /** The decision of someone a task waits for: take it, or send it back to
    *  its author with a reason code and a note. */
-  respondAcceptance(taskId: string, body: AcceptanceDecision): Observable<Task> {
-    return this.api.post<Task>(`/tasks/${taskId}/acceptance`, body)
+  respondAcceptance(taskId: string, body: AcceptanceDecision, opts?: WriteOptions): Observable<Task> {
+    return this.api.post<Task>(`/tasks/${taskId}/acceptance`, body, contextOf(opts))
       .pipe(tap((t) => this.replace(t)));
   }
 
@@ -646,8 +652,8 @@ export class TasksStore {
     /** Optional start date in ISO. null clears (sent as JSON null
      *  via **time.Time). */
     startDate?: string | null;
-  }): Observable<Task> {
-    return this.api.patch<Task>(`/tasks/${id}`, patch).pipe(tap((t) => this.replace(t)));
+  }, opts?: WriteOptions): Observable<Task> {
+    return this.api.patch<Task>(`/tasks/${id}`, patch, contextOf(opts)).pipe(tap((t) => this.replace(t)));
   }
 
   /** Reverse listing: tasks that were created from / reference a given BP. */

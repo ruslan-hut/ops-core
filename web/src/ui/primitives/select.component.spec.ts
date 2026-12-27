@@ -56,6 +56,18 @@ describe('SelectComponent', () => {
     expect(input().value).toBe('CMO');
   });
 
+  it('shows a disabled option but does not pick it', () => {
+    let changed = '';
+    component.registerOnChange((v: string) => (changed = v));
+    component.options = [{ value: 'a', label: 'A', disabled: true }, { value: 'b', label: 'B' }];
+    input().dispatchEvent(new Event('focus'));
+    fixture.detectChanges();
+    expect(optionEls()[0].getAttribute('aria-disabled')).toBe('true');
+    optionEls()[0].click();
+    expect(changed).toBe('');
+    expect(document.body.querySelector('.ds-select__panel')).not.toBeNull();
+  });
+
   it('navigates with arrows and selects with Enter', () => {
     let changed = '';
     component.registerOnChange((v: string) => (changed = v));

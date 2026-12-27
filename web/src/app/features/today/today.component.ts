@@ -3,7 +3,7 @@ import {
   afterNextRender, computed, inject, linkedSignal,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -32,7 +32,9 @@ import { IconComponent } from '../../../ui/primitives/icon.component';
 import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { TranslationService } from '../../core/i18n/translation.service';
+import { HelpComponent } from '../../../ui/help/help.component';
 import { TelegramNudgeComponent } from './telegram-nudge.component';
 import { PlanDay, dayFromParam, noStartThisWeek, planCount, planFor, planWeek } from './today.plan';
 import { StartPickComponent } from '../work/start-pick.component';
@@ -214,7 +216,7 @@ export function moodKeyFor(now: number): string {
   selector: 'op-today',
   standalone: true,
   imports: [
-    DatePipe, NgTemplateOutlet, RouterLink, TranslateModule, StartPickComponent,
+    LiveDatePipe, HelpComponent, NgTemplateOutlet, RouterLink, TranslateModule, StartPickComponent,
     TaskPanelComponent,
     ButtonComponent, TooltipDirective, CardComponent, ChipComponent, IconComponent, EyebrowComponent, SegComponent,
     FieldHelpDirective, HelpTipComponent, TelegramNudgeComponent,
@@ -224,7 +226,10 @@ export function moodKeyFor(now: number): string {
       <header class="td__head">
         <div>
           <ds-eyebrow class="ds-hide-phone" [domain]="lens() === 'team' ? 'manage' : 'overview'" />
-          <h1 class="ds-h1 td__title" tabindex="-1">{{ 'today.title' | translate }}</h1>
+          <div class="td__title-row">
+            <h1 class="ds-h1 td__title" tabindex="-1">{{ 'today.title' | translate }}</h1>
+            <ds-help topic="today" />
+          </div>
           <p class="ds-hint td__date">
             @if (lens() === 'team') {
               {{ 'triage.subtitle' | translate }}
@@ -254,6 +259,7 @@ export function moodKeyFor(now: number): string {
           <div class="td__lens-row" [dsFieldHelp]="'fieldHelp.team.todayLens' | translate">
             <ds-seg class="td__lens"
                     [inline]="true"
+                    iconOnly="mobile"
                     [options]="lensOptions()"
                     [value]="lens()"
                     [ariaLabel]="'today.lens.label' | translate"
@@ -264,6 +270,7 @@ export function moodKeyFor(now: number): string {
         @if (lens() === 'mine') {
           <ds-seg class="td__lens"
                   [inline]="true"
+                  [iconOnly]="canSeeTeam() ? 'mobile-rest' : false"
                   [options]="dayOptions()"
                   [value]="day()"
                   [ariaLabel]="'today.day.label' | translate"
@@ -612,6 +619,7 @@ export function moodKeyFor(now: number): string {
       display: flex; flex-wrap: wrap; align-items: flex-end;
       justify-content: space-between; gap: 0.75rem;
     }
+    .td__title-row { display: flex; align-items: center; gap: 0.5rem; }
     .td__title { margin: 0.125rem 0 0; }
     .td__date { color: var(--text-muted); margin: 0.25rem 0 0; }
     /* The locale writes the weekday in lower case; it opens the line here. */

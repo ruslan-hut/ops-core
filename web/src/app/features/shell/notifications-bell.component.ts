@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { Router, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
@@ -21,7 +21,7 @@ import { dialogOpen } from '../../../ui/overlay';
 @Component({
   selector: 'op-notifications-bell',
   standalone: true,
-  imports: [DatePipe, RouterLink, TranslateModule, IconComponent, ButtonComponent],
+  imports: [LiveDatePipe, RouterLink, TranslateModule, IconComponent, ButtonComponent],
   template: `
 <div class="nb">
   <button #trigger type="button" class="nb__trigger"

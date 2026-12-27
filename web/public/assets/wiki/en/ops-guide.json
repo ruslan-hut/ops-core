@@ -81,7 +81,7 @@
     {
       "type": "list",
       "items": [
-        "Waiting for me to accept and Waiting for my review — on top: a task handed to you, or work handed in to you, with Accept and Send back in the row.",
+        "Waiting for me to accept and Waiting for my review — on top: a task handed to you, or work handed in to you, with the buttons in the row: Take the task and Return to author, or Approve work and Send back.",
         "Doing — tasks you are assigned to. Status, priority and deadline change right in the row; the row stays put until you open the page again.",
         "My drafts — your tasks not handed over yet, or returned to you. Tasks you only created for others are in Work.",
         "Following — tasks you watch or will review; the row shows who does it.",

@@ -1,5 +1,6 @@
 import { TaskSummary, awaitsAcceptanceBy, isClosedStatus } from '../../shared/models';
 import { awaitsSignOffBy, taskDoneBy, taskIsMine } from '../../shared/task-mine';
+import { overdueForDoer } from '../../shared/task-overdue';
 
 /** The open groups My Tasks shows, top to bottom: the caller's decisions,
  *  their work, their drafts, then what they only follow. */
@@ -35,8 +36,19 @@ export function myTaskGroup(t: TaskSummary, email: string | null | undefined): M
 export interface HeldRow { group: MyTaskGroup; before: TaskSummary }
 
 /** A row of the page. `live` is false once a held task has left the group it
- *  is still shown in; the group's count leaves it out. */
+ *  is still shown in. */
 export interface MyTaskRow { task: TaskSummary; live: boolean }
+
+/** How many tasks each group really has: a held row counts in the group its
+ *  task belongs to now, not in the one it is still shown in. */
+export function countMyTasks(tasks: readonly TaskSummary[], email: string | null | undefined): Record<MyTaskGroup, number> {
+  const n: Record<MyTaskGroup, number> = { accept: 0, review: 0, doing: 0, drafts: 0, watching: 0 };
+  for (const t of tasks) {
+    const g = myTaskGroup(t, email);
+    if (g) n[g]++;
+  }
+  return n;
+}
 
 /**
  * Splits the caller's tasks into groups, each in `order`. A held task is
@@ -84,8 +96,10 @@ const byPriority = (a: TaskSummary, b: TaskSummary) =>
   compare(PRIORITY_RANK[a.priority] ?? 9, PRIORITY_RANK[b.priority] ?? 9);
 
 /** Row order inside a group. Every mode falls back to the deadline, then the
- *  priority. By status, reviews go by how long the work has been waiting. */
-export function myTaskOrder(mode: MyTaskSort): TaskOrder {
+ *  priority. By status, reviews go by how long the work has been waiting, and
+ *  the caller's own late work stands above the rest whatever its status. */
+export function myTaskOrder(mode: MyTaskSort, now: number = Date.now()): TaskOrder {
+  const late = (t: TaskSummary) => (overdueForDoer(t, now) ? 0 : 1);
   return (a, b, group) => {
     const rest = () => byDeadline(a, b) || byPriority(a, b);
     switch (mode) {
@@ -94,7 +108,8 @@ export function myTaskOrder(mode: MyTaskSort): TaskOrder {
       case 'priority': return byPriority(a, b) || byDeadline(a, b);
       default:
         if (group === 'review') return compare(time(a.reviewRequestedAt), time(b.reviewRequestedAt)) || rest();
-        return compare(STATUS_RANK[a.status] ?? 9, STATUS_RANK[b.status] ?? 9) || rest();
+        return (group === 'doing' ? late(a) - late(b) : 0)
+          || compare(STATUS_RANK[a.status] ?? 9, STATUS_RANK[b.status] ?? 9) || rest();
     }
   };
 }

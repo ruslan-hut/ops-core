@@ -1,13 +1,14 @@
 import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, Signal, afterNextRender, computed, inject, signal, viewChild,
 } from '@angular/core';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { bindQueryParams } from '../../core/list-query';
 import { PermissionService } from '../../core/permissions.service';
 import { QuickCreateService } from '../../core/quick-create.service';
@@ -15,7 +16,7 @@ import { rememberedSignal } from '../../core/remembered';
 import { taskPanelUrlState } from '../../core/task-panel-url';
 import { TaskStatus, TaskSummary, lastReturn } from '../../shared/models';
 import { awaitsSignOffBy, taskIsMine } from '../../shared/task-mine';
-import { reviewOverdue } from '../../shared/task-overdue';
+import { overdueForDoer, reviewOverdue } from '../../shared/task-overdue';
 import { PeopleStore } from '../../state/people.store';
 import { SessionStore } from '../../state/session.store';
 import { TasksStore, queryTasks } from '../../state/tasks.store';
@@ -26,9 +27,9 @@ import { DEADLINE_PRESETS, DeadlinePreset, shiftDeadline } from '../work/deadlin
 import { PartOfComponent } from '../work/part-of.component';
 import { TaskCommentBoxComponent } from '../work/task-comment-box.component';
 import { TaskInlinePickComponent } from '../work/task-inline-pick.component';
-import { TaskMovesService, toastTitle } from '../work/task-moves.service';
+import { TaskMovesService } from '../work/task-moves.service';
 import {
-  HeldRow, MY_TASK_GROUPS, MyTaskGroup, MyTaskRow, MyTaskSort, closedAt, groupMyTasks, myTaskGroup, myTaskOrder, recentlyDone,
+  HeldRow, MY_TASK_GROUPS, MyTaskGroup, MyTaskRow, MyTaskSort, closedAt, countMyTasks, groupMyTasks, myTaskGroup, myTaskOrder, recentlyDone,
 } from './my-tasks.groups';
 
 import { HelpComponent } from '../../../ui/help/help.component';
@@ -48,7 +49,8 @@ import { matchesQuery } from '../../../ui/search';
  *  week. */
 type RowGroup = MyTaskGroup | 'done';
 
-interface RowGroupView { key: RowGroup; rows: MyTaskRow[]; count: number }
+/** `count` is what the group really has, `late` how much of it is overdue. */
+interface RowGroupView { key: RowGroup; rows: MyTaskRow[]; count: number; late: number }
 
 const COLLAPSED_KEY = 'myTasks.collapsed';
 const DAY = 24 * 60 * 60 * 1000;
@@ -71,7 +73,7 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
 @Component({
   selector: 'op-my-tasks',
   imports: [
-    DatePipe, NgTemplateOutlet, FormsModule, RouterLink, TranslateModule,
+    LiveDatePipe, NgTemplateOutlet, FormsModule, RouterLink, TranslateModule,
     TaskPanelComponent, TaskInlinePickComponent, TaskCommentBoxComponent, DeadlinePickComponent, PartOfComponent,
     ButtonComponent, CardComponent, EyebrowComponent, FilterSheetComponent, FilterToggleComponent, HelpComponent,
     IconComponent, PrioDotComponent, SearchBoxComponent, SelectComponent,
@@ -80,11 +82,24 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
   host: { '(document:keydown.escape)': 'onEscape($event)' },
   template: `
     <ng-template #groupHead let-g>
-      <button type="button" class="mt__grp-btn" (click)="toggleGroup(g.key)" [attr.aria-expanded]="!isCollapsed(g.key)">
-        <ds-icon [name]="isCollapsed(g.key) ? 'chevron_right' : 'expand_more'" [size]="16" />
-        <span>{{ 'myTasks.groups.' + g.key | translate }}</span>
-        <span class="mt__grp-n ds-tabular">{{ g.count }}</span>
-      </button>
+      <div class="mt__grp-row">
+        @if (bulk() && g.key !== 'done' && !isCollapsed(g.key)) {
+          @let some = pickedIn(g);
+          <label class="mt__check">
+            <input type="checkbox" [checked]="some === g.rows.length" [indeterminate]="some > 0 && some < g.rows.length"
+                   (change)="toggleGroupPick(g)"
+                   [attr.aria-label]="'myTasks.bulk.pickGroup' | translate: { group: ('myTasks.groups.' + g.key | translate) }" />
+          </label>
+        }
+        <h2 class="mt__grp-h">
+          <button type="button" class="mt__grp-btn" (click)="toggleGroup(g.key)" [attr.aria-expanded]="!isCollapsed(g.key)">
+            <ds-icon [name]="isCollapsed(g.key) ? 'chevron_right' : 'expand_more'" [size]="16" />
+            <span>{{ 'myTasks.groups.' + g.key | translate }}</span>
+            <span class="mt__grp-n ds-tabular">{{ g.count }}</span>
+            @if (g.late) { <span class="mt__grp-late ds-tabular">{{ 'myTasks.overdue' | translate: { count: g.late } }}</span> }
+          </button>
+        </h2>
+      </div>
     </ng-template>
 
     <ng-template #pick let-t>
@@ -103,6 +118,11 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
       @if (g.key === 'review' && reviewWait(t); as days) {
         <span class="mt__meta mt__meta--late"><ds-icon name="schedule" [size]="14" />{{ 'myTasks.reviewWaits' | translate: { days } }}</span>
       }
+      @if (t.status === 'blocked' && t.blockedReason) {
+        <span class="mt__meta mt__meta--late mt__meta--why" [title]="t.blockedReason">
+          <ds-icon name="block" [size]="14" /><span>{{ t.blockedReason }}</span>
+        </span>
+      }
       @if (metaText(t, g.key); as text) { <span class="mt__meta">{{ text }}</span> }
       @if (g.key === 'done') {
         <span class="mt__meta ds-tabular">{{ 'myTasks.closedOn' | translate: { date: (closedOn(t) | date:'EEE dd.MM') } }}</span>
@@ -113,17 +133,17 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
          the task panel, with the send-back comment asked first. -->
     <ng-template #decision let-t>
       @if (awaitsReview(t)) {
-        <ds-button variant="primary" size="sm" [disabled]="deciding() === t.id" (click)="decide(t, 'closed')">
+        <ds-button variant="primary" size="toolbar" [disabled]="deciding() === t.id" (click)="decide(t, 'closed')">
           {{ 'myTasks.review.accept' | translate }}
         </ds-button>
-        <ds-button variant="secondary" size="sm" [disabled]="deciding() === t.id" (click)="decide(t, 'awaiting_start')">
+        <ds-button variant="secondary" size="toolbar" [disabled]="deciding() === t.id" (click)="decide(t, 'awaiting_start')">
           {{ 'myTasks.review.return' | translate }}
         </ds-button>
       } @else if (perms.canAcceptTask(t)) {
-        <ds-button variant="primary" size="sm" [disabled]="deciding() === t.id" (click)="takeOn(t)">
+        <ds-button variant="primary" size="toolbar" [disabled]="deciding() === t.id" (click)="takeOn(t)">
           {{ 'myTasks.accept.take' | translate }}
         </ds-button>
-        <ds-button variant="secondary" size="sm" [disabled]="deciding() === t.id" (click)="handBack(t)">
+        <ds-button variant="secondary" size="toolbar" [disabled]="deciding() === t.id" (click)="handBack(t)">
           {{ 'myTasks.accept.return' | translate }}
         </ds-button>
       }
@@ -229,7 +249,7 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
                 <tbody>
                   <tr>
                     <th class="mt__grp" [class.mt__grp--mine]="isDecision(g.key)" scope="rowgroup" [attr.colspan]="bulk() ? 6 : 5">
-                      <h2 class="mt__grp-h"><ng-container *ngTemplateOutlet="groupHead; context: { $implicit: g }" /></h2>
+                      <ng-container *ngTemplateOutlet="groupHead; context: { $implicit: g }" />
                     </th>
                   </tr>
                   @if (!isCollapsed(g.key)) {
@@ -245,7 +265,7 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
                         </td>
                         <td><op-task-inline-pick [task]="t" field="status" (changing)="hold(t)" /></td>
                         <td class="mt__col-prio"><op-task-inline-pick [task]="t" field="priority" (changing)="hold(t)" /></td>
-                        <td class="mt__td-deadline"><op-deadline-pick [task]="t" [showPending]="false" (changing)="hold(t)" /></td>
+                        <td class="mt__td-deadline"><op-deadline-pick [task]="t" (changing)="hold(t)" /></td>
                         <td class="mt__td-act" (click)="$event.stopPropagation()">
                           <div class="mt__acts">
                             @if (!bulk()) { <ng-container *ngTemplateOutlet="decision; context: { $implicit: t }" /> }
@@ -267,9 +287,9 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
         } @else {
           <div class="mt__cards">
             @for (g of groups(); track g.key) {
-              <h2 class="mt__grp mt__grp-h mt__grp--card" [class.mt__grp--mine]="isDecision(g.key)">
+              <div class="mt__grp mt__grp--card" [class.mt__grp--mine]="isDecision(g.key)">
                 <ng-container *ngTemplateOutlet="groupHead; context: { $implicit: g }" />
-              </h2>
+              </div>
               @if (!isCollapsed(g.key)) {
                 @for (r of g.rows; track r.task.id) {
                   @let t = r.task;
@@ -293,7 +313,7 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
                         @if (!isDecision(g.key) || !r.live) {
                           <op-task-inline-pick [task]="t" field="status" (changing)="hold(t)" />
                         }
-                        <span class="mt__td-deadline"><op-deadline-pick [task]="t" [showPending]="false" (changing)="hold(t)" /></span>
+                        <span class="mt__td-deadline"><op-deadline-pick [task]="t" (changing)="hold(t)" /></span>
                         @if (!bulk() && (awaitsReview(t) || perms.canAcceptTask(t))) {
                           <div class="mt__card-decide" (click)="$event.stopPropagation()">
                             <ng-container *ngTemplateOutlet="decision; context: { $implicit: t }" />
@@ -413,6 +433,9 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
     .mt__title-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     .mt__meta { font-size: 0.75rem; color: var(--text-muted); overflow-wrap: anywhere; }
     .mt__meta--late { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--status-blocked-fg); font-weight: 500; }
+    /* The whole reason is in the panel. */
+    .mt__meta--why { max-width: 100%; }
+    .mt__meta--why > span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
     .mt__check {
       display: inline-flex; align-items: center; justify-content: center;
@@ -435,7 +458,11 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
 
     /* The group a long list has scrolled into stays named at the top. */
     .mt__grp { position: sticky; top: 0; z-index: 2; padding: 0; background: var(--surface-sunken); }
-    .mt__grp-h { margin: 0; font-size: inherit; }
+    .mt__grp-row { display: flex; align-items: center; }
+    .mt__grp-row .mt__check { margin: 0 0 0 0.5rem; }
+    .mt__grp-row .mt__check + .mt__grp-h > .mt__grp-btn { padding-left: 0.25rem; }
+    .mt__grp-h { flex: 1; min-width: 0; margin: 0; font-size: inherit; }
+    .mt__grp-late { color: var(--status-blocked-fg); font-size: 0.75rem; }
     .mt__grp-btn {
       display: flex; align-items: center; gap: 0.375rem; width: 100%;
       padding: 0.5rem 0.875rem; min-height: 40px;
@@ -597,21 +624,26 @@ export class MyTasksComponent implements OnInit {
     const q = this.query();
     const pick = (rows: MyTaskRow[]) => (this.searching() ? rows.filter((r) => this.matches(q, r.task)) : rows);
     const held = this.held();
-    const views: RowGroupView[] = MY_TASK_GROUPS.map((key) => {
-      const rows = pick(g[key]);
-      return { key, rows, count: rows.filter((r) => r.live).length };
-    });
+    const counts = countMyTasks(this.found(), this.me());
+    const late = this.found().filter((t) => myTaskGroup(t, this.me()) === 'doing' && overdueForDoer(t)).length;
+    const views: RowGroupView[] = MY_TASK_GROUPS.map((key) =>
+      ({ key, rows: pick(g[key]), count: counts[key], late: key === 'doing' ? late : 0 }));
     // Closed this week keeps its own order, newest first: it is read as a
     // report of the week, not as a queue.
     const done = pick(recentlyDone(this.list(), this.me(), Date.now())
       .filter((t) => !held.has(t.id)).map((task) => ({ task, live: true })));
-    return [...views, { key: 'done' as const, rows: done, count: done.length }].filter((x) => x.rows.length > 0);
+    return [...views, { key: 'done' as const, rows: done, count: done.length, late: 0 }].filter((x) => x.rows.length > 0);
   });
 
-  protected readonly total = computed(() =>
-    Object.values(this.grouped()).reduce((n, rows) => n + rows.filter((r) => r.live).length, 0));
-  protected readonly shown = computed(() =>
-    this.groups().reduce((n, g) => n + (g.key === 'done' ? 0 : g.count), 0));
+  /** The caller's tasks that match the search, all of them without one. */
+  private readonly found = computed(() =>
+    (this.searching() ? this.list().filter((t) => this.matches(this.query(), t)) : this.list()));
+
+  protected readonly total = computed(() => this.countAll(this.list()));
+  protected readonly shown = computed(() => this.countAll(this.found()));
+  private countAll(list: readonly TaskSummary[]): number {
+    return Object.values(countMyTasks(list, this.me())).reduce((n, c) => n + c, 0);
+  }
   /** Whether there is an answer to count. */
   protected readonly ready = computed(() =>
     this.tasks.tasks().length > 0 || (!this.tasks.loading() && !this.tasks.loadFailed()));
@@ -627,7 +659,7 @@ export class MyTasksComponent implements OnInit {
 
   /** Everything the row shows, and the task's number. */
   private matches(q: string, t: TaskSummary): boolean {
-    return matchesQuery(q, t.title, t.processName, this.doers(t), this.nameOf(t.createdBy), t.id);
+    return matchesQuery(q, t.title, t.processName, t.status === 'blocked' ? t.blockedReason : '', this.doers(t), this.nameOf(t.createdBy), t.id);
   }
 
   private readonly names = computed(() => new Map(this.people.people().map((p) => [p.email.toLowerCase(), p.name])));
@@ -722,13 +754,7 @@ export class MyTasksComponent implements OnInit {
   protected async takeOn(t: TaskSummary): Promise<void> {
     this.hold(t);
     this.deciding.set(t.id);
-    try {
-      await firstValueFrom(this.tasks.respondAcceptance(t.id, { decision: 'accept' }));
-      this.toasts.success(this.translate.instant('myTasks.accept.done', { title: toastTitle(t.title) }));
-    } catch (e) {
-      const text = this.moves.editErrorText(e);
-      if (text) this.toasts.danger(text);
-    }
+    await this.moves.accept(t);
     this.deciding.set(null);
     this.focusRow(t.id);
   }
@@ -851,6 +877,20 @@ export class MyTasksComponent implements OnInit {
     });
   }
 
+  protected pickedIn(g: RowGroupView): number {
+    return g.rows.filter((r) => this.selected().has(r.task.id)).length;
+  }
+
+  /** Picks the whole group, or lets it go when all of it is picked. */
+  protected toggleGroupPick(g: RowGroupView): void {
+    const all = this.pickedIn(g) === g.rows.length;
+    this.selected.update((cur) => {
+      const next = new Set(cur);
+      for (const r of g.rows) { if (all) next.delete(r.task.id); else next.add(r.task.id); }
+      return next;
+    });
+  }
+
   /** Esc leaves selection, unless something above the list owns the key. */
   protected onEscape(e: Event): void {
     if (!this.bulk() || this.openTaskId() || dialogOpen() || e.defaultPrevented) return;
@@ -862,7 +902,7 @@ export class MyTasksComponent implements OnInit {
 
   protected async acceptPicked(): Promise<void> {
     const done = await this.each(this.acceptable(), (t) =>
-      firstValueFrom(this.tasks.respondAcceptance(t.id, { decision: 'accept' })));
+      firstValueFrom(this.tasks.respondAcceptance(t.id, { decision: 'accept' }, { ownFailure: true })));
     if (done.length) this.toasts.success(this.translate.instant('myTasks.bulk.accepted', { count: done.length }));
   }
 
@@ -871,7 +911,7 @@ export class MyTasksComponent implements OnInit {
     if (!preset) return;
     const now = new Date();
     const done = await this.each(this.movable(), (t) =>
-      firstValueFrom(this.tasks.patch(t.id, { deadline: shiftDeadline(t.deadline, preset, now).toISOString() })));
+      firstValueFrom(this.tasks.patch(t.id, { deadline: shiftDeadline(t.deadline, preset, now).toISOString() }, { ownFailure: true })));
     this.shift.set('');
     if (!done.length) return;
     // A deadline can be put back, never cleared.
@@ -879,7 +919,7 @@ export class MyTasksComponent implements OnInit {
     this.toasts.success(this.translate.instant('myTasks.bulk.moved', { count: done.length }), back.length === done.length ? {
       duration: 8000,
       actionLabel: this.translate.instant('deadlinePick.undo'),
-      onAction: () => void this.each(back, (t) => firstValueFrom(this.tasks.patch(t.id, { deadline: t.deadline }))),
+      onAction: () => void this.each(back, (t) => firstValueFrom(this.tasks.patch(t.id, { deadline: t.deadline }, { ownFailure: true }))),
     } : {});
   }
 

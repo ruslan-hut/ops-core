@@ -41,6 +41,7 @@ export type DsButtonType = 'button' | 'submit' | 'reset';
         [attr.aria-busy]="loading || null"
         [attr.aria-label]="ariaLabel || null"
         [attr.aria-expanded]="ariaExpanded ?? null"
+        [attr.tabindex]="tabStop ? null : -1"
       ><ng-container *ngTemplateOutlet="inner" /></button>
     }
   `,
@@ -174,6 +175,9 @@ export class ButtonComponent implements OnChanges {
   /** aria-expanded for the inner <button> of a disclosure toggle; null
    *  leaves it off. Same reason as ariaLabel: the host isn't focusable. */
   @Input() ariaExpanded: boolean | null | undefined = null;
+  /** False takes the inner <button> out of the Tab order, for a host that
+   *  moves focus among many of its own rows or cards with the arrows. */
+  @Input() tabStop = true;
   /** External URL. Renders an <a> that opens in a new tab instead of a
    *  <button>, styled identically — for "open in Telegram"-style actions
    *  that leave the app. In-app navigation keeps using routerLink. */

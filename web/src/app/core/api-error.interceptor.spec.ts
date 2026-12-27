@@ -5,7 +5,7 @@ import { TranslateModule } from '@ngx-translate/core';
 
 import { environment } from '../../environments/environment';
 import { ToastService } from '../../ui/primitives/toast.service';
-import { apiErrorInterceptor, ownOneCState, resetApiErrorDedupe } from './api-error.interceptor';
+import { apiErrorInterceptor, ownFailure, ownOneCState, resetApiErrorDedupe } from './api-error.interceptor';
 
 describe('apiErrorInterceptor and a caller that shows 1C itself', () => {
   let http: HttpClient;
@@ -38,6 +38,32 @@ describe('apiErrorInterceptor and a caller that shows 1C itself', () => {
     http.get(url, { context: ownOneCState() }).subscribe({ error: () => undefined });
     fail(500, 'db_error');
     expect(danger).toHaveBeenCalledTimes(1);
+  });
+
+  const move = environment.apiBase + '/tasks/T1/move';
+  const failMove = () => ctl.expectOne(move).flush({}, { status: 503, statusText: 'x' });
+
+  it('says every task change that was not saved, with no reload to press', () => {
+    for (let i = 0; i < 2; i++) {
+      http.post(move, {}).subscribe({ error: () => undefined });
+      failMove();
+    }
+    expect(danger).toHaveBeenCalledTimes(2);
+    expect(danger.calls.mostRecent().args[0]).toBe('errors.notSaved.server');
+    expect(danger.calls.mostRecent().args[1].onAction).toBeUndefined();
+  });
+
+  it('leaves the failure to a caller that reports it itself', () => {
+    http.post(move, {}, { context: ownFailure() }).subscribe({ error: () => undefined });
+    failMove();
+    expect(danger).not.toHaveBeenCalled();
+  });
+
+  it('keeps the reload toast for a failed read of tasks', () => {
+    const list = environment.apiBase + '/tasks?open=1';
+    http.get(list).subscribe({ error: () => undefined });
+    ctl.expectOne(list).flush({}, { status: 503, statusText: 'x' });
+    expect(danger.calls.mostRecent().args[0]).toBe('errors.server');
   });
 
   it('toasts an onec_ outage for an unflagged request', () => {

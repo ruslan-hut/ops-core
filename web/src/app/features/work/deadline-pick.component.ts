@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, ElementRef, LOCALE_ID, computed, inject, input, output, signal, viewChild } from '@angular/core';
-import { DatePipe, formatDate } from '@angular/common';
+import { formatDate } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { TaskSummary } from '../../shared/models';
 import { TasksStore } from '../../state/tasks.store';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { PermissionService } from '../../core/permissions.service';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
@@ -13,6 +14,7 @@ import { ToastService } from '../../../ui/primitives/toast.service';
 import { DeadlinePreset, DEADLINE_PRESETS, shiftDeadline, onDate } from './deadline-shift';
 import { TaskMovesService, toastTitle } from './task-moves.service';
 import { restoreRowFocus } from './row-focus';
+import { openListOnKey } from './select-keys';
 import { overdueForDoer } from '../../shared/task-overdue';
 
 /**
@@ -31,14 +33,14 @@ import { overdueForDoer } from '../../shared/task-overdue';
   selector: 'op-deadline-pick',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, TranslateModule, IconComponent, ButtonComponent, ModalComponent],
+  imports: [LiveDatePipe, FormsModule, TranslateModule, IconComponent, ButtonComponent, ModalComponent],
   host: { '(click)': '$event.stopPropagation()', '(keydown.enter)': '$event.stopPropagation()', '(keydown.space)': '$event.stopPropagation()' },
   template: `
     @if (mode() !== 'none') {
       <span class="dp" [class.dp--bad]="overdue()">
         <!-- The current date is a selected, hidden-from-list first option, so
              the closed select reads as the date and every pick is a change. -->
-        <select #control class="dp__select ds-tabular" [disabled]="busy()" (change)="onSelect($event)"
+        <select #control class="dp__select ds-tabular" [disabled]="busy()" (keydown)="openListOnKey($event)" (change)="onSelect($event)"
                 (mousedown)="tick()" (focus)="tick()"
                 [attr.aria-label]="(mode() === 'set' ? 'deadlinePick.change' : 'deadlinePick.ask') | translate"
                 [title]="(mode() === 'set' ? 'deadlinePick.change' : 'deadlinePick.ask') | translate">
@@ -211,6 +213,7 @@ export class DeadlinePickComponent {
   private readonly dateInput = viewChild<ElementRef<HTMLInputElement>>('dateInput');
   private readonly control = viewChild<ElementRef<HTMLSelectElement>>('control');
 
+  protected readonly openListOnKey = openListOnKey;
   protected readonly presets = DEADLINE_PRESETS;
   protected readonly todayIso = isoDay(new Date());
 
@@ -261,7 +264,7 @@ export class DeadlinePickComponent {
     if (!v) return;
     if (v === 'date') { this.openCalendar(); return; }
     const p = v as DeadlinePreset;
-    if (this.mode() === 'set') { this.apply(shiftDeadline(this.task().deadline, p, new Date())); return; }
+    if (this.mode() === 'set') { this.pickNow(shiftDeadline(this.task().deadline, p, new Date())); return; }
     this.openForm();
     this.pick(p);
   }
@@ -280,7 +283,7 @@ export class DeadlinePickComponent {
 
   protected onNativeDate(ev: Event): void {
     const v = (ev.target as HTMLInputElement).value;
-    if (v) this.apply(onDate(this.task().deadline, v));
+    if (v) this.pickNow(onDate(this.task().deadline, v));
   }
 
   private openForm(): void {
@@ -290,14 +293,18 @@ export class DeadlinePickComponent {
     this.open.set(true);
   }
 
-  /** Set the deadline now; the toast offers the old one back. */
-  private apply(d: Date): void {
-    if (this.busy()) return;
-    const t = this.task();
-    const before = t.deadline ?? null;
+  private pickNow(d: Date): void {
     this.changing.emit();
+    this.apply(d);
+  }
+
+  /** Set the deadline now; the toast offers the old one back. A retry comes
+   *  here from the toast, when this row may be gone: nothing is emitted. */
+  private apply(d: Date, t = this.task()): void {
+    if (this.busy()) return;
+    const before = t.deadline ?? null;
     this.busy.set(true);
-    this.tasks.patch(t.id, { deadline: d.toISOString() }).subscribe({
+    this.tasks.patch(t.id, { deadline: d.toISOString() }, { ownFailure: true }).subscribe({
       next: () => {
         this.settle();
         this.toasts.show(this.translate.instant('deadlinePick.moved', { title: toastTitle(t.title), date: dayMonthYear(d) }), {
@@ -305,16 +312,26 @@ export class DeadlinePickComponent {
           duration: 6000,
           ...(before ? {
             actionLabel: this.translate.instant('deadlinePick.undo'),
-            onAction: () => this.tasks.patch(t.id, { deadline: before }).subscribe({
-              error: (e) => this.refused(e),
-            }),
+            onAction: () => this.putBack(t, before, d.toISOString()),
           } : {}),
         });
       },
       error: (e) => {
         this.settle();
-        this.refused(e);
+        this.moves.failed(t, e, this.moves.editErrorText(e), (now) => {
+          if (sameTime(now.deadline, t.deadline) || sameTime(now.deadline, d.toISOString())) this.apply(d, t);
+          else this.moves.outdated(t);
+        });
       },
+    });
+  }
+
+  private putBack(t: TaskSummary, deadline: string, undone: string): void {
+    this.tasks.patch(t.id, { deadline }, { ownFailure: true }).subscribe({
+      error: (e) => this.moves.failed(t, e, this.moves.editErrorText(e), (now) => {
+        if (sameTime(now.deadline, undone) || sameTime(now.deadline, deadline)) this.putBack(t, deadline, undone);
+        else this.moves.outdated(t);
+      }),
     });
   }
 
@@ -376,4 +393,8 @@ function dayMonthYear(d: Date): string {
 function isoDay(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function sameTime(a: string | undefined, b: string | undefined): boolean {
+  return a === b || (!!a && !!b && Date.parse(a) === Date.parse(b));
 }

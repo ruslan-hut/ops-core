@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
@@ -19,7 +19,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 @Component({
   selector: 'op-task-card',
   standalone: true,
-  imports: [DatePipe, RouterLink, TranslateModule, ButtonComponent, ChipComponent, IconComponent, PrioDotComponent],
+  imports: [LiveDatePipe, RouterLink, TranslateModule, ButtonComponent, ChipComponent, IconComponent, PrioDotComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tcard"
@@ -83,6 +83,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
       <!-- The card opens on a click anywhere; this button is that same click for
            the keyboard and a screen reader. -->
       <button type="button" class="tcard__title" [attr.data-task]="task().id"
+              [attr.tabindex]="tabStop() ? 0 : -1"
               aria-keyshortcuts="M" [attr.aria-pressed]="showCheckbox() ? selected() : null">{{ task().title }}</button>
 
       @if (task().processName) {
@@ -120,7 +121,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
       }
 
       @if (task().linkedRunId) {
-        <a class="tcard__run" [routerLink]="['/runs', task().linkedRunId]" draggable="false"
+        <a class="tcard__run" [routerLink]="['/runs', task().linkedRunId]" draggable="false" [attr.tabindex]="tabStop() ? 0 : -1"
            (click)="$event.stopPropagation()">
           <ds-icon name="rocket_launch" [size]="12" />
           <span class="tcard__run-name">{{ runName() || ('kanban.card.run' | translate) }}</span>
@@ -138,13 +139,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
         </div>
       }
 
-      @if (canAccept()) {
+      @if (decision(); as d) {
         <div class="tcard__answer" (click)="$event.stopPropagation()">
-          <ds-button variant="primary" size="sm" [disabled]="busy()" (click)="accept.emit()">
-            {{ 'stages.awaiting_acceptance.cta.accept' | translate }}
+          <ds-button variant="primary" size="sm" [tabStop]="tabStop()" [disabled]="busy()" (click)="accept.emit()">
+            {{ (d === 'accept' ? 'myTasks.accept.take' : 'myTasks.review.accept') | translate }}
           </ds-button>
-          <ds-button variant="secondary" size="sm" [disabled]="busy()" (click)="sendBack.emit()">
-            {{ 'taskPanel.review.sendBack' | translate }}
+          <ds-button variant="secondary" size="sm" [tabStop]="tabStop()" [disabled]="busy()" (click)="sendBack.emit()">
+            {{ (d === 'accept' ? 'myTasks.accept.return' : 'myTasks.review.return') | translate }}
           </ds-button>
         </div>
       }
@@ -359,8 +360,11 @@ export class TaskCardComponent {
   readonly showCheckbox = input(false);
   /** The reader may drag it — only then does it look draggable. */
   readonly grabbable = input(false);
-  /** The task waits for the reader to accept it. */
-  readonly canAccept = input(false);
+  /** What the task waits for from the reader: taking it on, or signing the
+   *  finished work off. */
+  readonly decision = input<'accept' | 'review' | null>(null);
+  /** The board is one tab stop: the title of its current card. */
+  readonly tabStop = input(true);
   readonly busy = input(false);
   /** True right after an optimistic status move — plays the settle flash. */
   readonly settled = input(false);

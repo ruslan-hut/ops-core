@@ -48,7 +48,9 @@ describe('TaskCardComponent', () => {
   it('offers the answer only to whoever the task waits for', () => {
     expect(render({ status: 'awaiting_acceptance' }).querySelector('.tcard__answer')).toBeNull();
     TestBed.resetTestingModule();
-    expect(render({ status: 'awaiting_acceptance' }, { canAccept: true }).querySelectorAll('.tcard__answer button').length).toBe(2);
+    expect(render({ status: 'awaiting_acceptance' }, { decision: 'accept' }).querySelector('.tcard__answer')!.textContent).toContain('myTasks.accept.take');
+    TestBed.resetTestingModule();
+    expect(render({ status: 'awaiting_review' }, { decision: 'review' }).querySelector('.tcard__answer')!.textContent).toContain('myTasks.review.accept');
   });
 
   it('never shows a raw run id', () => {

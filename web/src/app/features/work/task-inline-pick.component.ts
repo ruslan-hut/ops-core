@@ -6,6 +6,7 @@ import { TasksStore } from '../../state/tasks.store';
 import { PermissionService } from '../../core/permissions.service';
 import { MoveOption, TaskMovesService, toastTitle } from './task-moves.service';
 import { restoreRowFocus } from './row-focus';
+import { openListOnKey } from './select-keys';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { PrioDotComponent } from '../../../ui/primitives/prio-dot.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
@@ -41,7 +42,7 @@ import { ToastService } from '../../../ui/primitives/toast.service';
         <!-- The current value is the selected option: bound per option,
              because a [value] on the select lands before the options exist
              and the browser shows the first one instead. -->
-        <select class="tip__select" [disabled]="busy()" (change)="onChange($event)">
+        <select class="tip__select" [disabled]="busy()" (keydown)="openListOnKey($event)" (change)="onChange($event)">
           <option [value]="current()" [selected]="true">{{ label(current()) | translate }}</option>
           @if (field() === 'status') {
             @for (o of statusOptions(); track o.to) {
@@ -123,6 +124,7 @@ export class TaskInlinePickComponent {
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
+  protected readonly openListOnKey = openListOnKey;
   protected readonly busy = signal(false);
   protected readonly loud = computed(() => this.field() === 'priority' && this.task().priority === 'critical');
 
@@ -175,10 +177,9 @@ export class TaskInlinePickComponent {
     else await this.move(value as TaskStatus);
   }
 
-  private setPriority(p: Priority): void {
-    const t = this.task();
+  private setPriority(p: Priority, t = this.task()): void {
     this.busy.set(true);
-    this.tasks.patch(t.id, { priority: p }).subscribe({
+    this.tasks.patch(t.id, { priority: p }, { ownFailure: true }).subscribe({
       next: () => {
         this.settle();
         this.toasts.success(this.translate.instant('taskInline.priorityChanged', {
@@ -188,8 +189,10 @@ export class TaskInlinePickComponent {
       },
       error: (e) => {
         this.settle();
-        const text = this.moves.editErrorText(e);
-        if (text) this.toasts.danger(text);
+        this.moves.failed(t, e, this.moves.editErrorText(e), (now) => {
+          if (now.priority === t.priority || now.priority === p) this.setPriority(p, t);
+          else this.moves.outdated(t);
+        });
       },
     });
   }

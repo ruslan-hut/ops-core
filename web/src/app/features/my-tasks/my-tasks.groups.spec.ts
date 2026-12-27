@@ -1,5 +1,5 @@
 import { Task, TaskSummary, toSummary } from '../../shared/models';
-import { HeldRow, MyTaskGroup, groupMyTasks, myTaskOrder, recentlyDone } from './my-tasks.groups';
+import { HeldRow, MyTaskGroup, countMyTasks, groupMyTasks, myTaskOrder, recentlyDone } from './my-tasks.groups';
 
 function task(id: string, over: Partial<Task>): Task {
   return { id, title: id, status: 'in_progress', responsible: [], createdBy: 'boss@x', ...over } as Task;
@@ -54,6 +54,12 @@ describe('groupMyTasks', () => {
       expect(ids(groupMyTasks([...rest, moved], me, order, hold(before, 'doing')).doing)).toEqual(['a', 'b', 'c']);
     });
 
+    it('counts where its task is now', () => {
+      const taken = task('t', { status: 'awaiting_start', responsible: [meP] });
+      expect(countMyTasks([taken, ...rest], me)).toEqual({ accept: 0, review: 0, doing: 3, drafts: 0, watching: 0 });
+      expect(groupMyTasks([taken], me, order, hold(taken, 'accept')).accept.length).toBe(1);
+    });
+
     it('stays after its group is done with it, uncounted', () => {
       const review = tasks[1];
       const g = groupMyTasks([{ ...review, status: 'closed' }], me, order, hold(review, 'review'));
@@ -75,8 +81,20 @@ describe('groupMyTasks', () => {
 });
 
 describe('myTaskOrder', () => {
+  const now = Date.parse('2026-11-20T10:00:00Z');
   const sorted = (mode: Parameters<typeof myTaskOrder>[0], group: MyTaskGroup, list: Task[]) =>
-    [...list].sort((a, b) => myTaskOrder(mode)(a, b, group)).map((t) => t.id);
+    [...list].sort((a, b) => myTaskOrder(mode, now)(a, b, group)).map((t) => t.id);
+
+  it('puts late work the caller does above the rest, and only there', () => {
+    const list = [
+      task('stuck', { status: 'blocked', deadline: '2026-12-24T10:00:00Z' }),
+      task('late', { status: 'awaiting_start', deadline: '2026-11-18T10:00:00Z' }),
+      task('late-stuck', { status: 'blocked', deadline: '2026-11-19T10:00:00Z' }),
+      task('handed-in', { status: 'awaiting_review', deadline: '2026-11-01T10:00:00Z' }),
+    ];
+    expect(sorted('status', 'doing', list)).toEqual(['late-stuck', 'late', 'stuck', 'handed-in']);
+    expect(sorted('status', 'watching', list)).toEqual(['late-stuck', 'stuck', 'late', 'handed-in']);
+  });
 
   it('breaks ties by deadline, then priority; no deadline goes last', () => {
     const list = [

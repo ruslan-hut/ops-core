@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { DeadlinePickComponent } from '../work/deadline-pick.component';
 import { PartOfComponent } from '../work/part-of.component';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import { TaskInlinePickComponent } from '../work/task-inline-pick.component';
 import { TaskCommentBoxComponent } from '../work/task-comment-box.component';
 import { FormsModule } from '@angular/forms';
@@ -12,6 +12,7 @@ import { TasksStore } from '../../state/tasks.store';
 import { taskPanelUrlState } from '../../core/task-panel-url';
 import { UsersStore } from '../../state/users.store';
 import { SessionStore } from '../../state/session.store';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { OrgStore } from '../../state/org.store';
 import { ProjectsStore } from '../../state/projects.store';
@@ -103,7 +104,7 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
   selector: 'op-tasks-table',
   standalone: true,
   imports: [PartOfComponent, 
-    DeadlinePickComponent, FormsModule, DatePipe, NgTemplateOutlet, TranslateModule,
+    DeadlinePickComponent, FormsModule, LiveDatePipe, NgTemplateOutlet, TranslateModule,
     TaskPanelComponent, TaskInlinePickComponent, TaskCommentBoxComponent,
     CardComponent, ChipComponent, IconComponent, ButtonComponent, SegComponent,
     FieldHelpDirective, HelpTipComponent, FilterSheetComponent, FilterToggleComponent,
