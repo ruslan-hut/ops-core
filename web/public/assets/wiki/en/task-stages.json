@@ -94,7 +94,8 @@
       "type": "list",
       "items": [
         "Close the task → Closed",
-        "Send back to the assignee → Awaiting start"
+        "Send back to the assignee → Awaiting start",
+        "Take back from review → In progress"
       ]
     },
     {

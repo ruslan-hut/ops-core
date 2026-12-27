@@ -89,7 +89,8 @@
       },
       "actions": [
         { "kind": "move", "to": "closed", "labelKey": "stages.awaiting_review.cta.close", "gate": "finalClose", "when": "" },
-        { "kind": "move", "to": "awaiting_start", "labelKey": "stages.awaiting_review.cta.return", "gate": "start", "when": "" }
+        { "kind": "move", "to": "awaiting_start", "labelKey": "stages.awaiting_review.cta.return", "gate": "start", "when": "" },
+        { "kind": "move", "to": "in_progress", "labelKey": "stages.awaiting_review.cta.recall", "gate": "recall", "when": "" }
       ]
     },
     "closed": {

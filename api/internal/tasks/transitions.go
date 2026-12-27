@@ -19,14 +19,15 @@ import "strings"
 // and closed keep their own ways back. Work sent back from review waits in
 // awaiting_start, not in_progress: the doer may not have seen it come back yet,
 // and the automatic time count runs on in_progress — it starts again when they
-// press Start.
+// press Start. awaiting_review → in_progress is the doer taking their own
+// hand-in back (RecallsReview): as if it had not been handed in.
 var Transitions = map[string][]string{
 	StatusDraft:              {StatusAwaitingAcceptance, StatusAwaitingStart},
 	StatusAwaitingAcceptance: {StatusDraft},
 	StatusAwaitingStart:      {StatusInProgress, StatusDraft, StatusAwaitingAcceptance},
 	StatusInProgress:         {StatusAwaitingReview, StatusBlocked, StatusAwaitingStart, StatusDraft, StatusAwaitingAcceptance},
 	StatusBlocked:            {StatusInProgress, StatusAwaitingStart, StatusDraft, StatusAwaitingAcceptance},
-	StatusAwaitingReview:     {StatusClosed, StatusAwaitingStart},
+	StatusAwaitingReview:     {StatusClosed, StatusAwaitingStart, StatusInProgress},
 	StatusClosed:             {StatusAwaitingReview, StatusArchived},
 	StatusArchived:           {},
 }
@@ -39,6 +40,13 @@ func ReturnsToPrep(from, to string) bool {
 		return to == StatusDraft || to == StatusAwaitingAcceptance
 	}
 	return false
+}
+
+// RecallsReview reports whether the move is the doer taking back work they
+// handed in (auth.CanRecallReview). Unlike a return it is nobody's verdict: the
+// work goes on where it was, with the deadline it had.
+func RecallsReview(from, to string) bool {
+	return from == StatusAwaitingReview && to == StatusInProgress
 }
 
 // CanMove reports whether a task may move from one status to another.

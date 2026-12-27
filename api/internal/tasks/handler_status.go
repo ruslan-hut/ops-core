@@ -86,8 +86,9 @@ func (h *Handler) Move(w http.ResponseWriter, r *http.Request) {
 	// regardless of dep state. Missing deps (deleted tasks) count as
 	// satisfied per the DependsOn doc-comment. One probe covers a whole
 	// route: DepsSatisfied reads this task's dependsOn and the other tasks'
-	// statuses, neither of which a step of this route changes.
-	if contains(path, StatusInProgress) && len(t.DependsOn) > 0 &&
+	// statuses, neither of which a step of this route changes. Taking a
+	// hand-in back starts nothing: the work was under way before it.
+	if contains(path, StatusInProgress) && !RecallsReview(t.Status, req.Status) && len(t.DependsOn) > 0 &&
 		!DepsSatisfied(r.Context(), h.repo, t) {
 		httpx.Error(w, http.StatusUnprocessableEntity, "deps_not_satisfied",
 			"this task has unfinished dependencies — close them before starting", nil)
@@ -304,6 +305,10 @@ func (h *Handler) applyMove(w http.ResponseWriter, r *http.Request, t Task, path
 		recipients := changedRecipients(t2, claims.Email, h.chiefEmailFor(t2))
 		// Work sent for review is the reviewer's cue to come and sign it off.
 		if target == StatusAwaitingReview && t2.Reviewer != nil {
+			recipients = emailsExcept(appendMissing(recipients, t2.Reviewer.Email), claims.Email)
+		}
+		// And work taken back is no longer theirs to check.
+		if RecallsReview(t.Status, target) && t2.Reviewer != nil {
 			recipients = emailsExcept(appendMissing(recipients, t2.Reviewer.Email), claims.Email)
 		}
 		if len(recipients) > 0 {
@@ -524,6 +529,11 @@ func moveDenied(claims *httpx.Claims, t Task, to string) string {
 			return "only the responsible person, the reviewer, or an admin can return this task"
 		}
 		return ""
+	case RecallsReview(t.Status, to):
+		if !auth.CanRecallReview(claims, z) {
+			return "only the people doing this task can take it back from review; to send it back, return it to awaiting_start"
+		}
+		return ""
 	}
 	// Moving a task along is the assignee's job, so responsible / owner
 	// qualify even though they can't reshape the task (CanManageTask).
@@ -660,6 +670,12 @@ func (h *Handler) BulkMove(w http.ResponseWriter, r *http.Request) {
 		// So is taking accepted work back: it tells the people on it why and
 		// notes what it leaves open, which this write does not do either.
 		if ReturnsToPrep(t.Status, req.Status) {
+			skipped++
+			continue
+		}
+		// And taking work back from review: the reviewer is told, which this
+		// write does not do.
+		if RecallsReview(t.Status, req.Status) {
 			skipped++
 			continue
 		}

@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
-import { Task, TaskSummary, TaskStatus, allowedTransitions, returnsToPrep, toSummary } from '../../shared/models';
+import { Task, TaskSummary, TaskStatus, allowedTransitions, recallsReview, returnsToPrep, toSummary } from '../../shared/models';
 import { MENU_STATUSES, RouteBlock } from '../../shared/status-route';
 import { returnToPrepPrompt } from '../../shared/return-to-prep';
 import { SessionStore } from '../../state/session.store';
@@ -134,6 +134,8 @@ export class TaskMovesService {
     // Going back to acceptance would open a new round of it.
     return t.status !== 'blocked' && t.status !== 'awaiting_acceptance' && !returnsToPrep(to, t.status)
       && !(to === 'awaiting_review' && t.status === 'awaiting_start')
+      // Handing in again is a new review, not an undo.
+      && !recallsReview(t.status, to)
       && allowedTransitions(moved).includes(t.status) && this.perms.canMoveTask(moved, t.status);
   }
 

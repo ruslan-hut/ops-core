@@ -39,8 +39,11 @@ describe('statusRoute', () => {
   it('never sends reviewed work back on the way somewhere else', () => {
     const t = shape({ status: 'awaiting_review', reviewer });
     // Sent back, it waits for the doer to start it: never straight into work.
+    const notDoer = (from: TaskStatus, to: TaskStatus) => !(from === 'awaiting_review' && to === 'in_progress');
     expect(statusRoute(t, 'awaiting_start', any)).toEqual({ path: ['awaiting_start'] });
-    expect(statusRoute(t, 'in_progress', any)).toEqual({ block: 'inReview' });
+    expect(statusRoute(t, 'in_progress', notDoer)).toEqual({ block: 'inReview' });
+    // The doer takes their hand-in back, and only as the whole move.
+    expect(statusRoute(t, 'in_progress', any)).toEqual({ path: ['in_progress'] });
     expect(statusRoute(t, 'blocked', any)).toEqual({ block: 'inReview' });
   });
 

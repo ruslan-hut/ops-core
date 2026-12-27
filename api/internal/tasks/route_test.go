@@ -82,8 +82,14 @@ func TestRoute_SpecParity(t *testing.T) {
 			path: []string{StatusAwaitingStart},
 		},
 		{
-			name: "never starts reviewed work on the doer's behalf",
+			name: "takes a hand-in back as the whole move",
 			task: routeTask(Task{Status: StatusAwaitingReview, Reviewer: reviewer}), to: StatusInProgress, gate: anyStep,
+			path: []string{StatusInProgress},
+		},
+		{
+			name: "never starts reviewed work on the doer's behalf",
+			task: routeTask(Task{Status: StatusAwaitingReview, Reviewer: reviewer}), to: StatusInProgress,
+			gate:  func(from, to string) bool { return !RecallsReview(from, to) },
 			block: BlockInReview,
 		},
 		{

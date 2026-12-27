@@ -16,7 +16,7 @@ import { UsersStore } from '../../state/users.store';
 import { PlaybooksStore } from '../../state/playbooks.store';
 import { ProjectsStore } from '../../state/projects.store';
 import { OrgStore } from '../../state/org.store';
-import { PRIORITIES, Priority, STATUSES, TaskSummary, TaskStatus, isOpsTags } from '../../shared/models';
+import { PRIORITIES, Priority, STATUSES, TaskSummary, TaskStatus, isOpsTags, singleTaskMove } from '../../shared/models';
 import { awaitsSignOffBy, taskDoneBy, taskIsMine } from '../../shared/task-mine';
 import { TaskCardComponent } from './task-card.component';
 import { TaskPanelComponent } from './task-panel.component';
@@ -759,7 +759,8 @@ export class KanbanComponent implements OnInit {
   readonly bulkStatus = signal<TaskStatus | ''>('');
   readonly bulkPriority = signal<Priority | ''>('');
   /** Each status with how many of the picked cards can go there: a bulk move
-   *  is one move per task, and the server skips the rest. */
+   *  is one move per task, and the server skips the rest, the moves it makes
+   *  only for a single task included. */
   readonly bulkStatusOptions = computed<DsSelectOption[]>(() => {
     this.i18n.lang();
     const ids = new Set(this.selectedIds());
@@ -767,7 +768,8 @@ export class KanbanComponent implements OnInit {
     return this.statuses.map((s) => {
       const status = this.translate.instant(s.labelKey);
       if (!picked.length) return { value: s.key, label: status };
-      const count = picked.filter((t) => t.status !== s.key && this.perms.canMoveTask(t, s.key)).length;
+      const count = picked.filter((t) => t.status !== s.key
+        && !singleTaskMove(t.status, s.key) && this.perms.canMoveTask(t, s.key)).length;
       return {
         value: s.key, disabled: count === 0,
         label: this.translate.instant('kanban.bulkCan', { status, count, total: picked.length }),

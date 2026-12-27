@@ -173,7 +173,7 @@ func TestTaskActions(t *testing.T) {
 		{"close without a reviewer", responsible, tasks.Task{Status: tasks.StatusInProgress, CreatedBy: author, Responsible: mine}, []string{tasks.StatusClosed}},
 		{"unblock", responsible, tasks.Task{Status: tasks.StatusBlocked, CreatedBy: author, Responsible: mine}, []string{tasks.StatusInProgress}},
 		{"reviewer signs off or returns", reviewer, tasks.Task{Status: tasks.StatusAwaitingReview, CreatedBy: author, Responsible: mine, Reviewer: rev}, []string{tasks.StatusClosed, tasks.StatusAwaitingStart}},
-		{"doer can only pull back", responsible, tasks.Task{Status: tasks.StatusAwaitingReview, CreatedBy: author, Responsible: mine, Reviewer: rev}, []string{tasks.StatusAwaitingStart}},
+		{"doer can only pull back", responsible, tasks.Task{Status: tasks.StatusAwaitingReview, CreatedBy: author, Responsible: mine, Reviewer: rev}, []string{tasks.StatusInProgress}},
 		{"responsible releases", responsible, tasks.Task{Status: tasks.StatusDraft, CreatedBy: author, Responsible: mine}, []string{tasks.StatusAwaitingStart}},
 		{"author hands their draft over for acceptance", &httpx.Claims{Email: author}, tasks.Task{Status: tasks.StatusDraft, CreatedBy: author, Responsible: mine}, []string{tasks.StatusAwaitingAcceptance}},
 		{"author releases a draft only they do", &httpx.Claims{Email: author}, tasks.Task{Status: tasks.StatusDraft, CreatedBy: author, Responsible: []tasks.Person{{Email: author}}}, []string{tasks.StatusAwaitingStart}},

@@ -34,15 +34,15 @@ const (
 //   - `to` is where the task already is: no route.
 //   - `to` is one legal move away: that move, and nothing else. This is what
 //     keeps a one-step request exactly what it was before routes existed, and
-//     it is how `archived` and the two deliberate moves below stay reachable
+//     it is how `archived` and the deliberate moves below stay reachable
 //     while being kept out of every chain. A direct move the caller may not
 //     make is a refusal, never a detour: routing around a gate would let an
 //     ops task reach awaiting_start through in_progress and so past
 //     CanReleaseTask.
 //   - otherwise the shortest chain of moves, each one allowed by the
 //     transition table and by `canStep`, which is asked with the status the
-//     task would have at that step. Sending reviewed work back and reopening a
-//     closed task are someone's decision with a comment, so they are never a
+//     task would have at that step. Sending reviewed work back, taking one's
+//     hand-in back and reopening a closed task are someone's decision with a comment, so they are never a
 //     step on the way, nor is taking accepted work back to preparation; and
 //     nothing routes through `archived`.
 //
@@ -177,6 +177,7 @@ func allowedFrom(t Task) []string {
 // rather than a step of it. These are offered whole or not at all.
 func isDecision(from, to string) bool {
 	return (from == StatusAwaitingReview && to == StatusAwaitingStart) ||
+		RecallsReview(from, to) ||
 		(from == StatusClosed && to == StatusAwaitingReview) ||
 		(from == StatusAwaitingAcceptance && to == StatusDraft) ||
 		ReturnsToPrep(from, to)

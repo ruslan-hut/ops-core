@@ -259,7 +259,9 @@ pins them as gate vocabulary: `CanStartTask` (→ `in_progress` /
 `awaiting_review`) is `CanProgressTask`; `CanUnpackTask` and `CanDeleteTask`
 are `CanManageTask`. `CanFinalCloseTask` is a real narrowing (table above), and
 `CanReturnTask` (`awaiting_review → awaiting_start`) is `CanStartTask` or
-`CanFinalCloseTask`. `CanAssignTask` is the exception that keys off a different
+`CanFinalCloseTask`; `CanRecallReview` (`awaiting_review → in_progress`) is the
+people doing the task only — the responsible, the legacy owner, the agent that
+filed it. `CanAssignTask` is the exception that keys off a different
 unit: admin, or a chief over the **target** unit.
 
 **A chief has full authority over their subtree.** Over a task owned by a unit
@@ -575,7 +577,7 @@ Optional:
 
 **Ops tasks.** A task tagged `ops` is a lightweight operations item (infrastructure, support tickets): it may be created without a deadline (then no escalations, no `original_deadline`), may move `draft → in_progress` without unpacking, and gets no reviewer by default — so it closes straight from work (*Review* below). The full COO workflow stays available. Server: `tasks.OpsTag`, `tasks.OpsTransitions`, `tasks.CanMoveTask`; client mirror `OPS_TAG` / `OPS_TRANSITIONS` in `shared/models.ts`.
 
-**Review.** `Task.reviewer` decides how work finishes. With a reviewer, the doer sends it `in_progress → awaiting_review`; the reviewer (or an admin) signs it off `→ closed` or rejects it `→ in_progress` — the author and the chief cannot skip a reviewer the author named. With `reviewer: null`, `in_progress → closed` and `blocked → closed` are open to whoever does the work (`CanStartTask`). A task sent to review without a reviewer is signed off by `CanManageTask`, as before reviewers existed. Moving to `awaiting_review` adds the reviewer to the `changed` inbox ping. Existing tasks are backfilled on boot by `mongox.MigrateTaskReviewer` with the same default; the field is always written (`null` included). Server: `tasks.NoReviewTransitions`, `auth.CanFinalCloseTask`, `auth.CanReturnTask`; client mirror `NO_REVIEW_TRANSITIONS`.
+**Review.** `Task.reviewer` decides how work finishes. With a reviewer, the doer sends it `in_progress → awaiting_review`; the reviewer (or an admin) signs it off `→ closed` or rejects it `→ awaiting_start` — the author and the chief cannot skip a reviewer the author named. With `reviewer: null`, `in_progress → closed` and `blocked → closed` are open to whoever does the work (`CanStartTask`). A task sent to review without a reviewer is signed off by `CanManageTask`, as before reviewers existed. Moving to `awaiting_review` adds the reviewer to the `changed` inbox ping. Existing tasks are backfilled on boot by `mongox.MigrateTaskReviewer` with the same default; the field is always written (`null` included). Server: `tasks.NoReviewTransitions`, `auth.CanFinalCloseTask`, `auth.CanReturnTask`; client mirror `NO_REVIEW_TRANSITIONS`.
 
 422 on missing mandatories.
 
@@ -621,7 +623,7 @@ never carries the reason of a block it has left.
 Three cases, in this order: the status the task is already on is refused; a
 status **one legal move away** is that move and nothing else — same checks,
 same order, same messages as before routes existed, which is also how
-`archived` and the two deliberate moves below stay reachable while being kept
+`archived` and the deliberate moves below stay reachable while being kept
 out of every chain; anything else is the **shortest chain** of ordinary moves,
 each one gated as if it had been asked for on its own (`tasks.CanMoveAs` with
 the status the task would have at that step). A direct move the caller may not
@@ -636,7 +638,10 @@ return and at least one working day — the new `deadline` is
 max(current, return + (deadline − `review_requested_at`), return + one working
 day), `original_deadline` stays, and a moved deadline is a `deadline_changes`
 row with `via: "review_return"` by the reviewer, which is no postponement:
-`EffectiveMoves` and the move counters leave it out) and
+`EffectiveMoves` and the move counters leave it out), the doer taking their
+hand-in back (`awaiting_review → in_progress`: the deadline and its log are left
+alone, `dependsOn[]` is not asked again, the reviewer gets a `changed` inbox
+row) and
 reopening a closed
 task (`→ awaiting_review`) are never a step on the way, and nothing routes
 through or to `archived` beyond its one direct move. 422 `illegal_transition`
@@ -656,7 +661,8 @@ is 200 if they moved it where this caller was going, otherwise 409
 
 Authority (`tasks.moveDenied`, shared with bulk-move): out of `awaiting_review`,
 `→ closed` needs `CanFinalCloseTask` (the reviewer or an admin; with no
-reviewer, admin / author / chief) and `→ in_progress` needs `CanReturnTask`.
+reviewer, whoever manages the task), `→ awaiting_start` needs `CanReturnTask`
+and `→ in_progress` needs `CanRecallReview` (bulk-move skips it).
 Every other move needs `CanProgressTask`; into `in_progress` /
 `awaiting_review` additionally `CanStartTask`; the direct close of a task
 without a reviewer `CanStartTask`. Never the assignee signing off their own

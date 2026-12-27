@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import {TaskSummary, TaskStatus, allowedTransitions, closesWithoutReview, returnsToPrep, effectiveVisibility, needsAcceptance, pendingAcceptors, projectCircle} from '../shared/models';
+import {TaskSummary, TaskStatus, allowedTransitions, closesWithoutReview, returnsToPrep, effectiveVisibility, needsAcceptance, pendingAcceptors, projectCircle, recallsReview} from '../shared/models';
 import { StatusRoute, statusRoute } from '../shared/status-route';
 import { SessionStore } from '../state/session.store';
 import { UsersStore } from '../state/users.store';
@@ -333,6 +333,15 @@ export class PermissionService {
   }
 
   /**
+   * canRecallReview: awaiting_review → in_progress — the people doing the work
+   * take back what they handed in, with the deadline it had. Nobody does it for
+   * them. Mirrors auth.CanRecallReview.
+   */
+  canRecallReview(t: TaskSummary): boolean {
+    return !this.outsideProject(t) && (this.amongst(t.responsible) || this.isMe(t.ownerEmail) || this.agentAuthor(t));
+  }
+
+  /**
    * canAcceptTask: accepting a task sent to the caller or sending it back to
    * its author — only the people it still waits for, each for themselves;
    * admins don't accept on anyone's behalf. Mirrors auth.CanAcceptTask.
@@ -390,7 +399,7 @@ export class PermissionService {
    * canMoveTask: whether the caller may move `t` to `to` — the transition
    * table (allowedTransitions) plus the server's per-move gate (moveDenied):
    * the sign-off out of review is the reviewer's, sending it back the
-   * submitter's or the reviewer's, releasing a draft the manager's, a direct
+   * submitter's or the reviewer's, taking a hand-in back the doer's, releasing a draft the manager's, a direct
    * close of an unreviewed task the doer's; everything else needs
    * canProgressTask. Shared by the task panel and the My Tasks list so the
    * two never offer different moves.
@@ -415,6 +424,7 @@ export class PermissionService {
     }
     if (t.status === 'awaiting_review' && to === 'closed') return this.canFinalCloseTask(t);
     if (t.status === 'awaiting_review' && to === 'awaiting_start') return this.canReturnTask(t);
+    if (recallsReview(t.status, to)) return this.canRecallReview(t);
     if (t.status === 'draft' && to === 'awaiting_start') {
       return this.canManageTask(t) || (!this.outsideProject(t) && this.agentAuthor(t));
     }

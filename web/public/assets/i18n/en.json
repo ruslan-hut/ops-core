@@ -716,7 +716,8 @@
       },
       "cta": {
         "close": "Close the task",
-        "return": "Send back to the assignee"
+        "return": "Send back to the assignee",
+        "recall": "Take back from review"
       }
     },
     "closed": {

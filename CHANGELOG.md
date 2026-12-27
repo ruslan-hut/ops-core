@@ -4,6 +4,15 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Added — taking a hand-in back from review
+
+- Whoever does a task can take it back from review themselves: "Undo" right
+  after handing it in, "Take back from review" in the status menu and in the
+  Telegram bot. The work goes on with the deadline it had and the reviewer is
+  told. Sending work back stays the reviewer's move, with its comment.
+- Board: the bulk status list no longer counts moves the server makes for one
+  task at a time only.
+
 ### Changed — the board, My Tasks and Today after the second review
 
 - A change to a task that did not reach the server says so, names the task and

@@ -1435,7 +1435,7 @@ export const TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
   awaiting_start:      ['in_progress', 'draft', 'awaiting_acceptance'],
   in_progress:     ['awaiting_review', 'blocked', 'awaiting_start', 'draft', 'awaiting_acceptance'],
   blocked:         ['in_progress', 'awaiting_start', 'draft', 'awaiting_acceptance'],
-  awaiting_review: ['closed', 'awaiting_start'],
+  awaiting_review: ['closed', 'awaiting_start', 'in_progress'],
   closed:          ['awaiting_review', 'archived'],
   archived:        []
 };
@@ -1445,6 +1445,18 @@ export const TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
 export function returnsToPrep(from: TaskStatus, to: TaskStatus): boolean {
   return (from === 'awaiting_start' || from === 'in_progress' || from === 'blocked')
     && (to === 'draft' || to === 'awaiting_acceptance');
+}
+
+/** Whether the move is the doer taking back what they handed in
+ *  (canRecallReview). Mirror of tasks.RecallsReview. */
+export function recallsReview(from: TaskStatus, to: TaskStatus): boolean {
+  return from === 'awaiting_review' && to === 'in_progress';
+}
+
+/** Whether the server makes this move for one task at a time only and skips it
+ *  in a bulk move (tasks.BulkMove): it tells people something, or asks why. */
+export function singleTaskMove(from: TaskStatus, to: TaskStatus): boolean {
+  return from === 'awaiting_acceptance' || to === 'awaiting_acceptance' || returnsToPrep(from, to) || recallsReview(from, to);
 }
 
 /** Lightweight operations task marker — mirror of tasks.OpsTag. An ops task

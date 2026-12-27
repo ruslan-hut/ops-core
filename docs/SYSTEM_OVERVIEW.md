@@ -130,7 +130,7 @@ the client-side mirror is `web/src/app/shared/models.ts`):
 - `awaiting_start → in_progress`
 - `in_progress → awaiting_review | blocked | awaiting_start`
 - `blocked → in_progress | awaiting_start`
-- `awaiting_review → closed | in_progress`
+- `awaiting_review → closed | awaiting_start | in_progress` (the last one only for the people doing the task: they take their own hand-in back)
 - `closed → awaiting_review | archived`
 - `archived →` (no transitions)
 - without a reviewer, additionally: `in_progress | blocked → closed` (`NoReviewTransitions`)
@@ -280,6 +280,8 @@ A task's miss counter is lifelong: it stays even after L1 is closed (automatical
 **A review that drags on is the reviewer's business.** A review counts as overdue when the task's deadline has passed and a working day has passed since the work was handed in (that is, the later of two moments: the deadline, or the hand-in + 1 working day; working days are the same as in time tracking). Then, once per hand-in, an automatic L1 "The review is dragging on" is created — in Telegram it goes to the reviewer and the team lead over them (if there is no team lead — their chief), and not to the assignee. The reviewer sees the "Waiting past due" mark in their review section on "Today" and in the bot.
 
 **A return from review gives the assignee their time back.** When the reviewer sends the work back (`awaiting_review → awaiting_start`), the new deadline is the moment of the return plus the time that was left before the deadline at the moment of the hand-in, but at least one working day, and not earlier than the previous deadline. The move is recorded in the deadline history as "after a return from review" and does not count as the assignee moving the deadline; the original deadline does not change.
+
+**Taking a hand-in back is not a return.** Whoever does the task may take it back from review themselves (`awaiting_review → in_progress`, "Undo" right after handing it in or "Take back from review" in the status menu and the bot). The work goes on with the deadline it had — nothing is added and nothing is written to the deadline history; the status history keeps the move, and the reviewer gets an inbox notice. If the deadline has passed meanwhile, the task is overdue for its assignee again.
 
 ### 8.4. The "Activity" tab
 

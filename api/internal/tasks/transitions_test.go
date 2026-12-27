@@ -26,6 +26,7 @@ func TestTransitions_COOModel(t *testing.T) {
 		{StatusAwaitingReview, StatusClosed},
 		// Sent back, it waits for the doer to start it again.
 		{StatusAwaitingReview, StatusAwaitingStart},
+		{StatusAwaitingReview, StatusInProgress}, // the doer's own hand-in, taken back
 		{StatusClosed, StatusAwaitingReview},
 		{StatusClosed, StatusArchived},
 	}
@@ -44,7 +45,6 @@ func TestTransitions_COOModel(t *testing.T) {
 		{StatusClosed, StatusInProgress},    // reopen goes via review
 		{StatusAwaitingReview, StatusDraft}, // review has its own way back
 		{StatusAwaitingReview, StatusAwaitingAcceptance},
-		{StatusAwaitingReview, StatusInProgress},        // sent back, it waits to be started
 		{StatusClosed, StatusDraft},                     // so has closed
 		{StatusAwaitingAcceptance, StatusAwaitingStart}, // only through acceptance
 	}

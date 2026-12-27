@@ -57,6 +57,7 @@ type Stage struct {
 //	unpack     → auth.CanUnpackTask
 //	accept     → auth.CanAcceptTask
 //	returnToPrep → auth.CanReturnToPrep
+//	recall     → auth.CanRecallReview
 //
 // When restricts visibility by task shape: "" (always), "unpacked",
 // "notUnpacked", "hasReviewer", "noReviewer" (Task.Reviewer — whether
@@ -82,7 +83,7 @@ var RequiredLineSlots = []string{"creator", "responsible", "manager", "participa
 // Known vocabularies — spec_test rejects anything outside these so the
 // client-side switch statements stay a closed surface.
 var (
-	KnownGates = map[string]bool{"any": true, "progress": true, "manage": true, "start": true, "finalClose": true, "unpack": true, "accept": true, "returnToPrep": true}
+	KnownGates = map[string]bool{"any": true, "progress": true, "manage": true, "start": true, "finalClose": true, "unpack": true, "accept": true, "returnToPrep": true, "recall": true}
 	KnownWhens = map[string]bool{"": true, "unpacked": true, "notUnpacked": true, "hasReviewer": true, "noReviewer": true, "needsAcceptance": true, "noAcceptance": true}
 	KnownKinds = map[string]bool{"move": true, "tab": true, "accept": true, "return": true}
 	// Only the panel's real tabs. "checkins" / "escalations" were folded

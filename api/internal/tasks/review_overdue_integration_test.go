@@ -196,6 +196,46 @@ func TestReturnFromReviewGivesTimeBack(t *testing.T) {
 	}
 }
 
+// The doer takes a hand-in back: the work goes on with the deadline it had,
+// whatever it waits for, and nothing lands in the deadline log. Only one at a
+// time — a bulk move leaves it.
+func TestRecallFromReviewKeepsTheDeadline(t *testing.T) {
+	repo := testRepo(t)
+	ctx := context.Background()
+	h := NewHandler(repo, nil, nil, nil, nil)
+	doer := &httpx.Claims{Email: "doer@x"}
+	qa := &httpx.Claims{Email: "qa@x"}
+	passed := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	handedIn := passed.Add(-time.Hour)
+
+	insertTask(t, repo, Task{ID: "RC0", Status: StatusInProgress, CreatedBy: "doer@x"})
+	insertTask(t, repo, Task{
+		ID: "RC1", Status: StatusAwaitingReview, Deadline: &passed, ReviewRequestedAt: &handedIn, CreatedBy: "boss@x",
+		Responsible: []Person{{Email: "doer@x"}}, Reviewer: &Person{Email: "qa@x"}, UnitID: "u1", DependsOn: []string{"RC0"},
+	})
+	if got := call(t, h.Move, qa, "POST", "RC1", `{"status":"in_progress"}`); got != http.StatusForbidden {
+		t.Errorf("recall by the reviewer: %d, want 403", got)
+	}
+	call(t, h.BulkMove, doer, "POST", "", `{"ids":["RC1"],"status":"in_progress"}`)
+	if cur, err := repo.Get(ctx, "RC1"); err != nil || cur.Status != StatusAwaitingReview {
+		t.Fatalf("after a bulk move: %q (%v), want still in review", cur.Status, err)
+	}
+	if got := call(t, h.Move, doer, "POST", "RC1", `{"status":"in_progress"}`); got != http.StatusOK {
+		t.Fatalf("recall: %d", got)
+	}
+	back, err := repo.Get(ctx, "RC1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Status != StatusInProgress || back.Deadline == nil || !back.Deadline.Equal(passed) || len(back.DeadlineChanges) != 0 {
+		t.Errorf("status %q, deadline %v, log %+v; want in_progress with the deadline untouched",
+			back.Status, back.Deadline, back.DeadlineChanges)
+	}
+	if n := len(back.History); n == 0 || back.History[n-1].From != StatusAwaitingReview || back.History[n-1].By != "doer@x" {
+		t.Errorf("history = %+v, want the recall by doer@x", back.History)
+	}
+}
+
 // The MCP "overdue" lens (Query.OverdueAt) leaves out work in review, and keeps
 // the caller's own status filter and search beside it.
 func TestOverdueQueryLeavesOutReview(t *testing.T) {

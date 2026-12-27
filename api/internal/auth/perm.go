@@ -596,6 +596,16 @@ func CanReturnTask(c *httpx.Claims, t TaskZone) bool {
 	return CanStartTask(c, t) || CanFinalCloseTask(c, t)
 }
 
+// CanRecallReview gates the doer taking back what they handed in:
+// awaiting_review → in_progress. Only the people doing the work (the agent that
+// filed the task included): it puts the work under way again with the deadline
+// it had, which nobody does on a doer's behalf — a reviewer, a chief or an admin
+// sends it back instead (CanReturnTask).
+func CanRecallReview(c *httpx.Claims, t TaskZone) bool {
+	return c != nil && !outsideProject(c, t) &&
+		(isOneOf(c, t.Responsible) || sameEmail(c.Email, t.OwnerEmail) || agentAuthor(c, t))
+}
+
 // CanReturnToPrep gates taking accepted work back to preparation (awaiting_start,
 // in_progress or blocked → draft or awaiting_acceptance): an admin, or the chief
 // whose scope holds the task's unit. Narrower than CanManageTask on purpose —

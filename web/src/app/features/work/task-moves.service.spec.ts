@@ -69,6 +69,16 @@ describe('TaskMovesService', () => {
     expect(toasts.warning).toHaveBeenCalledOnceWith('statusRoute.movedMeanwhile');
   });
 
+  it('takes a hand-in back, and does not offer to hand it in again', async () => {
+    store.byId.and.returnValue(row('awaiting_review'));
+    await moves.move(row('in_progress'), 'awaiting_review');
+    undoOf()!();
+    expect(prompt).not.toHaveBeenCalled();
+    expect(store.move.calls.mostRecent().args.slice(0, 2)).toEqual(['T1', 'in_progress']);
+    await moves.move(row('awaiting_review'), 'in_progress');
+    expect(undoOf()).toBeUndefined();
+  });
+
   it('offers no undo back into acceptance', async () => {
     await moves.move(row('awaiting_acceptance'), 'draft');
     expect(undoOf()).toBeUndefined();

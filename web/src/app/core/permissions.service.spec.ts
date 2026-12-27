@@ -464,6 +464,13 @@ describe('PermissionService (org-tree model)', () => {
     expect(svc.canManageTask(task({ unitId: 'sales' }))).toBe(false);
   });
 
+  it('only a doer takes a hand-in back', () => {
+    const t = { ...task(), status: 'awaiting_review' as const, reviewer: { email: 'qa@x', name: 'QA' } };
+    expect(svc.canMoveTask(t, 'in_progress')).toBe(svc.canRecallReview(t));
+    expect(svc.canRecallReview(t)).toBe(true);
+    expect(svc.canRecallReview({ ...t, ownerEmail: '', responsible: [{ email: 'other@x', name: 'O' }] })).toBe(false);
+  });
+
   it('statusRoute: the assignee sends reviewed work in, never closes it', () => {
     const t = task({ reviewer: { email: 'boss@x', name: 'B' } });
     expect(svc.statusRoute(t, 'awaiting_review')).toEqual({ path: ['awaiting_review'] });
@@ -479,11 +486,12 @@ describe('PermissionService (org-tree model)', () => {
   it('canMoveTask: only the reviewer signs off; without one the doer closes', () => {
     const inReview = task({ status: 'awaiting_review', reviewer: { email: 'boss@x', name: 'B' } });
     expect(svc.canMoveTask(inReview, 'closed')).toBe(false);
-    // Pulling it back puts it in awaiting_start; it is started again from there.
     expect(svc.canMoveTask(inReview, 'awaiting_start')).toBe(true);
-    expect(svc.canMoveTask(inReview, 'in_progress')).toBe(false);
+    expect(svc.canMoveTask(inReview, 'in_progress')).toBe(true);
     me = 'boss@x';
     expect(svc.canMoveTask(inReview, 'closed')).toBe(true);
+    // Taking a hand-in back is the doer's alone.
+    expect(svc.canMoveTask(inReview, 'in_progress')).toBe(false);
     me = 'dev@x';
     expect(svc.canMoveTask(task({ reviewer: undefined }), 'closed')).toBe(true);
   });

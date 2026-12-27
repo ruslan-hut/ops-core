@@ -11,7 +11,7 @@ export interface StageAction {
   /** With tab 'activity': which kind the feed's composer opens on. */
   composer?: 'comment' | 'checkin' | 'escalation';
   labelKey: string;
-  gate: 'any' | 'progress' | 'manage' | 'start' | 'finalClose' | 'unpack' | 'accept' | 'returnToPrep';
+  gate: 'any' | 'progress' | 'manage' | 'start' | 'finalClose' | 'unpack' | 'accept' | 'returnToPrep' | 'recall';
   /** needsAcceptance / noAcceptance are evaluated with the viewer as the
    *  sender (tasks.ReleaseNeedsAcceptance). */
   when: '' | 'unpacked' | 'notUnpacked' | 'hasReviewer' | 'noReviewer' | 'needsAcceptance' | 'noAcceptance';

@@ -22,7 +22,7 @@ describe('task status TRANSITIONS (client mirror of transitions.go)', () => {
     awaiting_start: ['in_progress', 'draft', 'awaiting_acceptance'],
     in_progress: ['awaiting_review', 'blocked', 'awaiting_start', 'draft', 'awaiting_acceptance'],
     blocked: ['in_progress', 'awaiting_start', 'draft', 'awaiting_acceptance'],
-    awaiting_review: ['closed', 'awaiting_start'],
+    awaiting_review: ['closed', 'awaiting_start', 'in_progress'],
     closed: ['awaiting_review', 'archived'],
     archived: [],
   };

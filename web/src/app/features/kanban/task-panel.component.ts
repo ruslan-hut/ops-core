@@ -4529,6 +4529,7 @@ export class TaskPanelComponent {
       case 'unpack':     return this.perms.canUnpackTask(t);
       case 'accept':     return this.perms.canAcceptTask(t);
       case 'returnToPrep': return this.perms.canReturnToPrep(t);
+      case 'recall':     return this.perms.canRecallReview(t);
       default:           return false;
     }
   }

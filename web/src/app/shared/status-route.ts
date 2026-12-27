@@ -1,4 +1,4 @@
-import { TaskSummary, TaskStatus, allowedTransitions, returnsToPrep } from './models';
+import { TaskSummary, TaskStatus, allowedTransitions, recallsReview, returnsToPrep } from './models';
 
 /** The statuses a task's status menu always lists, in reading order. */
 export const MENU_STATUSES: TaskStatus[] = [
@@ -27,13 +27,13 @@ type RouteShape = Pick<TaskSummary, 'status' | 'tags' | 'reviewer'>;
  *   the caller may not make is a refusal, never a detour — routing around a
  *   gate would let an ops task reach "awaiting start" through "in progress"
  *   and so past the release gate. This case is also what keeps archiving, and
- *   the two deliberate moves below, reachable while being kept out of chains.
+ *   the deliberate moves below, reachable while being kept out of chains.
  * - otherwise the shortest chain of ordinary moves, each step allowed by the
  *   transition table and by `canStep` (the caller's per-move gate, asked with
  *   the status the task would have at that step).
  *
- * Sending reviewed work back (review -> in progress), returning accepted work
- * to preparation (-> draft or acceptance) and reopening a closed task
+ * Sending reviewed work back (review -> awaiting start), the doer taking a
+ * hand-in back (review -> in progress), returning accepted work to preparation (-> draft or acceptance) and reopening a closed task
  * (closed -> review) are someone's decision with a comment, so they are only
  * ever the whole route, never a step on the way, and nothing routes through
  * "archived".
@@ -104,6 +104,7 @@ function shortest(
 /** A move that is a person's decision rather than a step of the work. */
 function decision(from: TaskStatus, to: TaskStatus): boolean {
   return (from === 'awaiting_review' && to === 'awaiting_start') ||
+    recallsReview(from, to) ||
     (from === 'closed' && to === 'awaiting_review') ||
     (from === 'awaiting_acceptance' && to === 'draft') ||
     returnsToPrep(from, to);

@@ -354,6 +354,11 @@ func taskActions(c *httpx.Claims, t tasks.Task) []taskAction {
 	case tasks.StatusBlocked:
 		candidates = []taskAction{{Label: "▶️ Продовжити", To: tasks.StatusInProgress}}
 	case tasks.StatusAwaitingReview:
+		// The doer takes the work back as it was; sending it back, with its new
+		// deadline, is the reviewer's.
+		if tasks.CanMoveAs(c, t, tasks.StatusInProgress) && !tasks.CanMoveAs(c, t, tasks.StatusClosed) {
+			return []taskAction{{Label: "↩️ Забрати з перевірки", To: tasks.StatusInProgress}}
+		}
 		candidates = []taskAction{
 			{Label: "✅ Прийняти", To: tasks.StatusClosed, Confirm: "Прийняти роботу й закрити задачу?"},
 			{Label: "↩️ Повернути", To: tasks.StatusAwaitingStart},
