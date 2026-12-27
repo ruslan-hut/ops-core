@@ -47,7 +47,7 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
         <ds-seg [manual]="true" class="mt__views" [inline]="true" iconOnly="mobile"
                 [options]="viewOptions()" [value]="'materials'"
                 [ariaLabel]="'projects.views.label' | translate"
-                [style.--seg-accent]="'var(--domain-work)'"
+                [style.--seg-accent]="'var(--accent-soft-fg)'"
                 [style.--seg-accent-soft]="'var(--domain-work-soft)'"
                 (change)="switchView($any($event))" />
         @if (canCreate()) {

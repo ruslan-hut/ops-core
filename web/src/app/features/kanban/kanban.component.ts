@@ -1,10 +1,11 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, Injector, OnInit, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { rememberedSignal } from '../../core/remembered';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { CdkDrag, CdkDragDrop, CdkDropList, DragDropModule } from '@angular/cdk/drag-drop';
+import { CdkScrollable } from '@angular/cdk/scrolling';
 import { ActivatedRoute, ParamMap } from '@angular/router';
-import { distinctUntilChanged } from 'rxjs';
+import { distinctUntilChanged, firstValueFrom } from 'rxjs';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { TasksStore } from '../../state/tasks.store';
@@ -12,13 +13,17 @@ import { taskPanelUrlState } from '../../core/task-panel-url';
 import { ViewsStore } from '../../state/views.store';
 import { SessionStore } from '../../state/session.store';
 import { UsersStore } from '../../state/users.store';
+import { PlaybooksStore } from '../../state/playbooks.store';
 import { ProjectsStore } from '../../state/projects.store';
 import { OrgStore } from '../../state/org.store';
-import {NO_REVIEW_TRANSITIONS, OPS_TRANSITIONS, PRIORITIES, Priority, STATUSES, TaskSummary, TaskStatus, TRANSITIONS, allowedTransitions, closesWithoutReview, isOpsTags, returnsToPrep} from '../../shared/models';
-import { returnToPrepPrompt } from '../../shared/return-to-prep';
+import { PRIORITIES, Priority, STATUSES, TaskSummary, TaskStatus, isOpsTags } from '../../shared/models';
 import { taskDoneBy, taskIsMine } from '../../shared/task-mine';
 import { TaskCardComponent } from './task-card.component';
 import { TaskPanelComponent } from './task-panel.component';
+import { liveNow } from '../today/today.clock';
+import { TaskMovesService } from '../work/task-moves.service';
+import { TaskMoveDialogComponent } from '../work/task-move-dialog.component';
+import { dialogOpen } from '../../../ui/overlay';
 
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { TooltipDirective } from '../../../ui/primitives/tooltip.directive';
@@ -27,7 +32,6 @@ import { SegComponent } from '../../../ui/primitives/seg.component';
 import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
-import { FieldHelpDirective } from '../../../ui/primitives/field-help.directive';
 import { HelpTipComponent } from '../../../ui/primitives/help-tip.component';
 import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
 import { TranslationService } from '../../core/i18n/translation.service';
@@ -39,6 +43,20 @@ import {
   WORK_FILTER_KEYS, WorkFilters, rememberWorkFilters, reachFilteredTasks, sameWorkFilters, shownOfTotal, taskMatchesSearch,
 } from '../work/work-filters';
 import { WorkFilterFieldsComponent } from '../work/work-filter-fields.component';
+
+/** Lanes that hold no live work: folded to a strip until the reader opens
+ *  them, so the lanes that do fit on one screen. */
+const FOLDABLE: readonly TaskStatus[] = ['draft', 'closed', 'archived'];
+const OPEN_LANES_KEY = 'kanban.openLanes';
+
+function storedOpenLanes(): ReadonlySet<TaskStatus> {
+  try {
+    const raw = (localStorage.getItem(OPEN_LANES_KEY) ?? '').split(',');
+    return new Set(FOLDABLE.filter((k) => raw.includes(k)));
+  } catch {
+    return new Set();
+  }
+}
 
 type KanbanSort = 'default' | 'priority' | 'deadline';
 
@@ -57,19 +75,20 @@ function filterParamsKey(qp: ParamMap): string {
   selector: 'op-kanban',
   standalone: true,
   imports: [
-    FormsModule, DragDropModule, TranslateModule,
-    TaskCardComponent, TaskPanelComponent,
+    FormsModule, DragDropModule, CdkScrollable, TranslateModule,
+    TaskCardComponent, TaskPanelComponent, TaskMoveDialogComponent,
     ButtonComponent, TooltipDirective, IconComponent, SegComponent,
     FilterSheetComponent, FilterToggleComponent,
-    FieldHelpDirective, HelpTipComponent, SelectComponent, WorkFilterFieldsComponent
+    HelpTipComponent, SelectComponent, WorkFilterFieldsComponent
   ],
+  host: { '(document:keydown.escape)': 'onEscape($event)' },
   template: `
     <div class="kb">
       <!-- Toolbar only: the page header (eyebrow, title, help, "new task")
            belongs to the Work screen that hosts this view. One row on every
            width — scope lens, search, the filters toggle; everything else
            waits in the filter sheet (an inline panel from 768px). -->
-      <div class="kb__head">
+      <div class="kb__head" [class.kb__head--search]="searchShown()">
         <!-- Scope lens: Mine (personal) → My team → All (company), shared
              with the other Work views. "My team" only renders when the user
              has at least one direct report. Active pill adopts the Work
@@ -77,21 +96,31 @@ function filterParamsKey(qp: ParamMap): string {
         <div class="kb__scope-row">
           <ds-seg class="kb__scope"
                   [inline]="true"
-                  iconOnly="mobile"
+                  iconOnly="mobile-rest"
                   [options]="scopeOptions()"
                   [value]="scope()"
                   [ariaLabel]="'kanban.scope.label' | translate"
-                  [style.--seg-accent]="'var(--domain-work)'"
+                  [style.--seg-accent]="'var(--accent-soft-fg)'"
                   [style.--seg-accent-soft]="'var(--domain-work-soft)'"
                   (change)="setScope($event)" />
           <ds-help-tip class="kb__scope-help" [text]="'fieldHelp.kanban.scope' | translate" />
         </div>
+        <!-- Phone: an icon that opens the box over the whole row. -->
+        <button #searchBtn type="button" class="kb__search-open"
+                [attr.aria-label]="'common.search' | translate" (click)="openSearch()">
+          <ds-icon name="search" [size]="20" />
+        </button>
         <div class="kb__search">
           <ds-icon name="search" [size]="16" />
-          <input type="search" [ngModel]="wf.query()" (ngModelChange)="wf.query.set($event)"
+          <input #searchInput type="search" [ngModel]="wf.query()" (ngModelChange)="wf.query.set($event)"
                  [placeholder]="'kanban.search' | translate"
                  [attr.aria-label]="'kanban.search' | translate"
+                 (focus)="searchOpen.set(true)"
                  class="kb__search-input" />
+          <button type="button" class="kb__search-close"
+                  [attr.aria-label]="'kanban.closeSearch' | translate" (click)="closeSearch()">
+            <ds-icon name="close" [size]="20" />
+          </button>
         </div>
         <ds-filter-toggle [sheet]="filters" />
       </div>
@@ -103,7 +132,8 @@ function filterParamsKey(qp: ParamMap): string {
         <div class="kb__tools">
           <ds-select class="kb__sort"
                      [options]="sortOptions()"
-                     [ariaLabel]="'kanban.sort.label' | translate"
+                     [label]="'kanban.sort.label' | translate"
+                     [help]="'fieldHelp.kanban.sort' | translate"
                      [ngModel]="sortMode()"
                      (ngModelChange)="chooseSort($event || 'default')" />
           <ds-button variant="secondary" size="sm" (click)="filters.hide(); saveCurrentView()"
@@ -143,12 +173,33 @@ function filterParamsKey(qp: ParamMap): string {
            scroll below "Draft"; the strip keeps every count in view and the
            board shows the lane picked. Hidden from 768px, where the columns
            sit side by side. -->
-      <div class="kb__lanes" role="tablist" [attr.aria-label]="'kanban.lanes' | translate">
+      @if (nothingFound(); as why) {
+        <div class="kb__none" role="status">
+          <ds-icon [name]="why === 'search' ? 'search_off' : 'inbox'" [size]="32" />
+          <p class="kb__none-title">
+            {{ 'kanban.none.' + why | translate:{ query: wf.query().trim(), scope: ('work.scope.' + scope() | translate) } }}
+          </p>
+          <div class="kb__none-actions">
+            @if (wf.query().trim()) {
+              <ds-button variant="secondary" size="sm" (click)="clearSearch()">{{ 'kanban.none.clearSearch' | translate }}</ds-button>
+            }
+            @if (wf.count() > 0) {
+              <ds-button variant="secondary" size="sm" (click)="resetFilters()">{{ 'kanban.none.resetFilters' | translate }}</ds-button>
+            }
+            @if (scope() !== 'all') {
+              <ds-button variant="secondary" size="sm" (click)="setScope('all')">{{ 'kanban.none.showAll' | translate }}</ds-button>
+            }
+          </div>
+        </div>
+      } @else {
+      <div #lanes class="kb__lanes" role="radiogroup" [attr.aria-label]="'kanban.lanes' | translate"
+           (keydown)="onLaneKey($event)">
         @for (st of statuses; track st.key) {
-          <button type="button" role="tab" class="kb__lane"
+          <button type="button" role="radio" class="kb__lane"
                   [class.kb__lane--on]="activeLane() === st.key"
-                  [attr.aria-selected]="activeLane() === st.key"
-                  [attr.aria-label]="st.labelKey | translate"
+                  [attr.aria-checked]="activeLane() === st.key"
+                  [attr.tabindex]="activeLane() === st.key ? 0 : -1"
+                  [attr.aria-label]="(st.labelKey | translate) + ': ' + filtered(st.key).length"
                   (click)="lane.set(st.key)">
             <ds-icon [name]="st.icon" [size]="16" />
             @if (activeLane() === st.key) {
@@ -159,29 +210,41 @@ function filterParamsKey(qp: ParamMap): string {
         }
       </div>
 
-      <div class="kb__board" [class.kb__board--bulk]="bulkMode()">
+      <div class="kb__stage">
+      <div #board cdkScrollable class="kb__board" [class.kb__board--bulk]="bulkMode()" (scroll)="measureEdge()">
         @for (st of statuses; track st.key; let ci = $index) {
-          <section class="kanban-col kb__col"
+          <section class="kb__col"
                    [class.kb__col--off]="activeLane() !== st.key"
-                   [class.kb__col--empty]="filtered(st.key).length === 0"
+                   [class.kb__col--strip]="filtered(st.key).length === 0 || folded(st.key)"
+                   [class.kb__col--refuses]="refuses(st.key)"
                    [style.animation-delay]="(ci * 30) + 'ms'"
+                   [attr.aria-labelledby]="'kb-h-' + st.key"
                    cdkDropList
                    [cdkDropListData]="st.key"
                    [id]="st.key"
-                   [cdkDropListConnectedTo]="allowedDrops(st.key)"
+                   [cdkDropListConnectedTo]="otherLanes[st.key]"
                    [cdkDropListEnterPredicate]="canEnter"
                    (cdkDropListDropped)="drop($event)">
             <header class="kb__col-head" [class.kb__col-head--bulk]="bulkMode()">
-              <div class="kb__col-title">
+              <h2 class="kb__col-title" [id]="'kb-h-' + st.key">
                 <ds-icon [name]="st.icon" [size]="14" />
-                {{ st.labelKey | translate }}
-              </div>
-              @if (bulkMode() && filtered(st.key).length > 0) {
+                @if (canFold(st.key)) {
+                  <button type="button" class="kb__fold" [attr.data-lane]="st.key"
+                          [attr.aria-expanded]="!folded(st.key)" (click)="toggleFold(st.key)">
+                    <span>{{ st.labelKey | translate }}</span>
+                    <ds-icon [name]="folded(st.key) ? 'chevron_right' : 'chevron_left'" [size]="14" />
+                  </button>
+                } @else {
+                  {{ st.labelKey | translate }}
+                }
+              </h2>
+              @if (bulkMode() && filtered(st.key).length > 0 && !folded(st.key)) {
                 <button type="button" class="kb__col-selectall"
                         (click)="toggleSelectAllInColumn(st.key)"
+                        [attr.aria-pressed]="isAllSelectedInColumn(st.key)"
                         [attr.aria-label]="'kanban.selectAllInColumn' | translate"
                         [title]="'kanban.selectAllInColumn' | translate">
-                  <ds-icon [name]="isAllSelectedInColumn(st.key) ? 'check_box' : 'check_box_outline_blank'" [size]="14" />
+                  <ds-icon [name]="isAllSelectedInColumn(st.key) ? 'check_box' : 'check_box_outline_blank'" [size]="16" />
                 </button>
               }
               <!-- Keyed on the figure itself, so a changed count is a new
@@ -195,23 +258,26 @@ function filterParamsKey(qp: ParamMap): string {
 
             <div class="kb__col-body">
               @for (t of filtered(st.key); track t.id; let i = $index) {
-                <!-- Touch needs a hold before the drag starts, or a vertical
-                     swipe through the stacked mobile columns grabs a card. -->
                 <div cdkDrag [cdkDragData]="t"
-                     [cdkDragDisabled]="!canDrag(t)"
+                     [cdkDragDisabled]="phone() || !canDrag(t)"
                      [cdkDragStartDelay]="{ touch: 250, mouse: 0 }"
                      class="kb__card"
                      [style.--kb-i]="i"
-                     role="button" tabindex="0"
-                     [attr.aria-pressed]="bulkMode() ? isSelected(t.id) : null"
+                     (cdkDragStarted)="dragged.set(t)"
+                     (cdkDragEnded)="dragged.set(null)"
                      (click)="onCardClick(t.id)"
-                     (keydown.enter)="onCardKey($event, t.id)"
-                     (keydown.space)="onCardKey($event, t.id)">
+                     (keydown)="onCardKey($event, t)">
                   <op-task-card
                     [task]="t"
+                    [now]="now()"
                     [showCheckbox]="bulkMode()"
                     [selected]="isSelected(t.id)"
-                    [settled]="settledTaskId() === t.id" />
+                    [grabbable]="!phone() && canDrag(t)"
+                    [canAccept]="!bulkMode() && perms.canAcceptTask(t)"
+                    [busy]="busy()"
+                    [settled]="settledTaskId() === t.id"
+                    (accept)="acceptTask(t)"
+                    (sendBack)="sendBackTask(t)" />
                 </div>
               } @empty {
                 <p class="ds-body-sm kb__lane-empty">{{ 'kanban.laneEmpty' | translate }}</p>
@@ -220,6 +286,15 @@ function filterParamsKey(qp: ParamMap): string {
           </section>
         }
       </div>
+      @if (lanesPastEdge() > 0) {
+        <button type="button" class="kb__edge" (click)="scrollRight()"
+                [dsTooltip]="'kanban.moreLanes' | translate:{ count: lanesPastEdge() }"
+                [attr.aria-label]="'kanban.moreLanes' | translate:{ count: lanesPastEdge() }">
+          <ds-icon name="chevron_right" [size]="20" />
+        </button>
+      }
+      </div>
+      }
 
       @if (bulkMode()) {
         <div class="kb__bulk">
@@ -228,76 +303,78 @@ function filterParamsKey(qp: ParamMap): string {
             <span class="ds-tabular">{{ selectedIds().length }}</span>
           </div>
           <div class="kb__bulk-sep"></div>
-          <label class="kb__bulk-field">
-            <span>{{ 'task.fields.status' | translate }}<ds-help-tip [text]="'fieldHelp.kanban.bulkStatus' | translate" />:</span>
-            <select (change)="onBulkStatus($event)"
-                    [disabled]="selectedIds().length === 0 || busy()"
-                    [dsTooltip]="selectedIds().length === 0 ? ('disabledReason.noTasksSelected' | translate) : null"
-                    class="kb__bulk-select">
-              <option value="" disabled selected>—</option>
-              @for (s of statuses; track s.key) {
-                <option [value]="s.key">{{ s.labelKey | translate }}</option>
-              }
-            </select>
-          </label>
-          <label class="kb__bulk-field">
-            <span>{{ 'task.fields.priority' | translate }}<ds-help-tip [text]="'fieldHelp.kanban.bulkPriority' | translate" />:</span>
-            <select (change)="onBulkPriority($event)"
-                    [disabled]="selectedIds().length === 0 || busy()"
-                    [dsTooltip]="selectedIds().length === 0 ? ('disabledReason.noTasksSelected' | translate) : null"
-                    class="kb__bulk-select">
-              <option value="" disabled selected>—</option>
-              @for (p of priorities; track p.key) {
-                <option [value]="p.key">{{ p.labelKey | translate }}</option>
-              }
-            </select>
-          </label>
-          <button type="button" (click)="selectAllVisible()" class="kb__bulk-action"
-                  [disabled]="visibleCount() === 0"
-                  [dsTooltip]="visibleCount() === 0 ? ('disabledReason.noVisibleTasks' | translate) : null">
+          <ds-select class="kb__bulk-pick" [options]="bulkStatusOptions()"
+                     [placeholder]="'task.fields.status' | translate" [ariaLabel]="'task.fields.status' | translate"
+                     [help]="'fieldHelp.kanban.bulkStatus' | translate"
+                     [ngModel]="bulkStatus()" (ngModelChange)="bulkStatus.set($event ?? '')" [clearable]="true" />
+          <ds-select class="kb__bulk-pick" [options]="bulkPriorityOptions()"
+                     [placeholder]="'task.fields.priority' | translate" [ariaLabel]="'task.fields.priority' | translate"
+                     [help]="'fieldHelp.kanban.bulkPriority' | translate"
+                     [ngModel]="bulkPriority()" (ngModelChange)="bulkPriority.set($event ?? '')" [clearable]="true" />
+          <ds-button class="kb__bulk-apply" variant="primary" size="toolbar" (click)="applyBulk()"
+                     [disabled]="busy() || selectedIds().length === 0 || !(bulkStatus() || bulkPriority())">
+            {{ 'kanban.bulkApply' | translate:{ count: selectedIds().length } }}
+          </ds-button>
+          <ds-button variant="ghost" size="toolbar" (click)="selectAllVisible()" [disabled]="visibleCount() === 0">
             {{ 'kanban.selectAllVisible' | translate: { count: visibleCount() } }}
-          </button>
+          </ds-button>
           @if (canBulkDelete()) {
-            <button type="button" (click)="applyBulkDelete()" class="kb__bulk-danger"
-                    [disabled]="selectedIds().length === 0 || busy()"
-                    [dsTooltip]="selectedIds().length === 0 ? ('disabledReason.noTasksSelected' | translate) : null">
-              <ds-icon name="delete" [size]="14" />
+            <ds-button variant="danger" size="toolbar" (click)="applyBulkDelete()"
+                       [disabled]="selectedIds().length === 0 || busy()">
+              <ds-icon ds-button-leading name="delete" [size]="16" />
               {{ 'kanban.bulkDelete' | translate }}
-            </button>
+            </ds-button>
           }
-          <button (click)="clearSelection()" class="kb__bulk-clear">
+          <ds-button variant="ghost" size="toolbar" (click)="clearSelection()" [disabled]="selectedIds().length === 0">
             {{ 'kanban.bulkClear' | translate }}
-          </button>
+          </ds-button>
+          <ds-button class="kb__bulk-exit" variant="ghost" size="icon" (click)="toggleBulk()"
+                     [ariaLabel]="'kanban.exitSelect' | translate" [title]="'kanban.exitSelect' | translate">
+            <ds-icon name="close" [size]="18" />
+          </ds-button>
         </div>
+      }
+
+      @if (moving(); as t) {
+        <op-task-move-dialog [task]="t" (picked)="moveTo(t, $event)" (closed)="moving.set(null)" />
       }
 
       @if (openTaskId()) {
         <op-task-panel [taskId]="openTaskId()!"
                        [embedded]="true"
+                       [startReturn]="returning() === openTaskId()"
                        (close)="panel.close()"
                        (switchTo)="panel.open($event)" />
       }
     </div>
   `,
   styles: [`
+    :host { display: flex; flex-direction: column; }
+    /* From 768px the board fills what the header leaves and its lanes scroll;
+       on a window too low for that the page scrolls instead. */
+    @media (min-width: 768px) { :host { flex: 1 1 0; min-height: 24rem; } }
     .kb {
       padding: 0.75rem 1.25rem 1.25rem;
       display: flex; flex-direction: column;
       gap: 0.75rem;
-      height: 100%;
+      flex: 1; min-height: 0;
     }
-    @media (min-width: 768px) { .kb { padding: 1rem 2rem 1.5rem; gap: 0.75rem; } }
+    @media (min-width: 768px) { .kb { padding: 1rem 2rem 0; gap: 0.75rem; } }
     .kb__head { display: flex; align-items: center; gap: 0.5rem; }
     @media (min-width: 768px) {
-      .kb__head { flex-wrap: wrap; gap: 0.5rem; }
       .kb__head .kb__search { margin-left: auto; }
     }
-    .kb__tools { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    .kb__tools { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
 
     /* Scope lens — first filter the user sees. */
     .kb__scope { max-width: 100%; overflow-x: auto; }
-    .kb__scope-row { display: flex; align-items: center; gap: 0.25rem; flex: 0 0 auto; max-width: 100%; }
+    .kb__scope-row { display: flex; align-items: center; gap: 0.25rem; flex: 0 1 auto; min-width: 0; }
     .kb__scope-row .kb__scope { min-width: 0; }
+    /* Beside the open sidebar the row can't hold the lens in words. */
+    @media (min-width: 768px) and (max-width: 1023.98px) {
+      .kb__head { flex-wrap: wrap; }
+      .kb__scope-row { flex-shrink: 0; max-width: 100%; }
+    }
     /* The tip is a hover affordance; on a phone it is a 16px target that
        costs search box width. The lens labels sit in aria-label there. */
     .kb__scope-help { display: none; }
@@ -324,10 +401,24 @@ function filterParamsKey(qp: ParamMap): string {
       width: 100%;
       min-width: 0;
     }
+    .kb__search-input::placeholder { color: var(--text-muted); opacity: 1; }
     .kb__search { flex: 1 1 auto; min-width: 0; height: 40px; }
+    .kb__search-open, .kb__search-close {
+      display: inline-flex; align-items: center; justify-content: center;
+      flex: 0 0 auto; width: 40px; height: 40px; padding: 0;
+      border: none; border-radius: var(--radius-md);
+      background: transparent; color: var(--text-secondary); cursor: pointer;
+    }
+    .kb__search-open { background: var(--surface-raised); border: 1px solid var(--border-strong); margin-left: auto; }
+    .kb__search-close { margin-right: -0.625rem; }
+    .kb__search-open:focus-visible, .kb__search-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    @media (min-width: 768px) { .kb__search-open, .kb__search-close { display: none; } }
+    @media (max-width: 767.98px) {
+      .kb__head:not(.kb__head--search) .kb__search,
+      .kb__head--search > :not(.kb__search) { display: none; }
+    }
     @media (min-width: 768px) {
-      .kb__search { flex: 0 0 auto; height: 32px; }
-      .kb__search-input { width: 200px; }
+      .kb__search { flex: 0 1 244px; min-width: 8rem; height: 32px; }
     }
 
     /* Lane strip (phone only). */
@@ -370,16 +461,17 @@ function filterParamsKey(qp: ParamMap): string {
     }
     @media (min-width: 768px) { .kb__lanes { display: none; } }
 
+    .kb__stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
     .kb__board {
-      flex: 1;
+      flex: 1; min-height: 0;
       display: flex; flex-direction: column; gap: 0.75rem;
       padding-bottom: 0.5rem;
     }
     /* The fixed bulk bar sits over the bottom of the page — leave room so
        the last cards can scroll out from under it (it wraps to several
        rows on a phone). */
-    .kb__board--bulk { padding-bottom: 10rem; }
-    @media (min-width: 768px) { .kb__board--bulk { padding-bottom: 5rem; } }
+    .kb__board--bulk { padding-bottom: 14rem; }
+    @media (min-width: 768px) { .kb__board--bulk { padding-bottom: 2rem; } }
     .kb__card { border-radius: var(--radius-md); }
     /* A card that joins a lane — first paint, a filter letting it back in, a
        move into the lane — rises into place. Only a new node animates (the
@@ -397,9 +489,24 @@ function filterParamsKey(qp: ParamMap): string {
     @keyframes kb-card-in {
       from { opacity: 0; translate: 0 6px; scale: 0.98; }
     }
-    .kb__card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .kb__loading { color: var(--text-muted); }
     .kb__shown { margin: 0; color: var(--text-muted); }
+    .kb__none {
+      display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
+      padding: 3rem 1rem; text-align: center; color: var(--text-secondary);
+    }
+    .kb__none-title { margin: 0; color: var(--text-primary); overflow-wrap: anywhere; }
+    .kb__none-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
+    .kb__edge {
+      display: none; position: absolute; right: 0.25rem; top: 50%;
+      width: 36px; height: 36px; padding: 0;
+      align-items: center; justify-content: center;
+      border: none; border-radius: var(--radius-pill);
+      background: var(--surface-overlay); color: var(--text-primary);
+      box-shadow: var(--shadow-3); cursor: pointer;
+    }
+    .kb__edge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    @media (min-width: 768px) { .kb__edge { display: inline-flex; } }
     .kb__failed {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
       padding: 2rem 1rem; text-align: center;
@@ -428,16 +535,20 @@ function filterParamsKey(qp: ParamMap): string {
       to   { opacity: 1; transform: translateY(0); }
     }
     @media (min-width: 768px) {
-      .kb__col { flex-shrink: 0; width: 264px; }
+      .kb__col { flex: 1 1 264px; min-width: 216px; max-width: 320px; }
     }
-    /* From 768px an empty lane folds to a strip with its title on end, so a
-       filter that empties most lanes leaves the ones with work side by side.
+    /* From 768px a lane that is empty, or holds no live work, folds to a strip
+       with its title on end, so the lanes with work sit side by side.
        It stays a drop target; the card's placeholder isn't drawn in it — a
        264px card in a 44px strip — the strip lights up instead. */
     @media (min-width: 768px) {
-      .kb__col { transition: width var(--motion-base) var(--motion-ease); }
-      .kb__col.kb__col--empty { width: 44px; }
-      .kb__col--empty .kb__col-head {
+      .kb__col {
+        position: relative;
+        transition: flex var(--motion-base) var(--motion-ease), min-width var(--motion-base) var(--motion-ease),
+                    opacity var(--motion-fast) var(--motion-ease);
+      }
+      .kb__col.kb__col--strip { flex: 0 0 44px; min-width: 44px; }
+      .kb__col--strip .kb__col-head {
         flex-direction: column; justify-content: flex-start; gap: 0.5rem;
         padding: 0.5rem 0;
       }
@@ -445,27 +556,38 @@ function filterParamsKey(qp: ParamMap): string {
          names so the class flip restarts the fade either way, instead of the
          title jumping from one layout to the other mid-width-transition. */
       .kb__col-head { animation: kb-head-in var(--motion-base) var(--motion-ease) backwards; }
-      .kb__col--empty .kb__col-head { animation-name: kb-strip-in; }
+      .kb__col--strip .kb__col-head { animation-name: kb-strip-in; }
       @keyframes kb-head-in  { from { opacity: 0; translate: -4px 0; } }
       @keyframes kb-strip-in { from { opacity: 0; translate: 0 -4px; } }
-      .kb__col--empty .kb__col-count { order: -1; }
-      .kb__col--empty .kb__col-title {
+      .kb__col--strip .kb__col-count { order: -1; }
+      .kb__col--strip .kb__col-title {
         writing-mode: vertical-rl;
         white-space: nowrap;
       }
-      .kb__col--empty .kb__col-body { overflow: hidden; padding: 0; }
-      .kb__col--empty .cdk-drag-placeholder { display: none; }
-      .kb__col--empty.cdk-drop-list-dragging {
-        outline: 2px dashed var(--accent);
-        outline-offset: -2px;
-        background: var(--accent-soft);
-      }
+      .kb__col--strip .kb__col-title ds-icon { writing-mode: horizontal-tb; }
+      .kb__col--strip .kb__col-body { display: none; }
+      /* The whole strip is the press that opens it. */
+      .kb__col--strip .kb__fold::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius-lg); }
+      .kb__col--strip .kb__fold ds-icon { display: none; }
+      .kb__col--strip .cdk-drag-placeholder { display: none; }
+      /* While a card is up: lanes that take it say so, the rest step back. */
+      .kb__col.cdk-drop-list-receiving { outline: 2px dashed var(--border-strong); outline-offset: -2px; }
+      .kb__col.cdk-drop-list-dragging.kb__col { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
+      .kb__col--refuses { opacity: 0.5; }
     }
     .kb__col-head {
       display: flex; align-items: center; justify-content: space-between;
       padding: 0.375rem 0.5rem 0.4375rem;
     }
+    .kb__fold {
+      display: inline-flex; align-items: center; gap: 0.25rem; min-height: 24px;
+      padding: 0; border: none; background: transparent; cursor: pointer;
+      font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit;
+    }
+    .kb__fold:hover { color: var(--text-primary); }
+    .kb__fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
     .kb__col-title {
+      margin: 0; min-width: 0;
       display: inline-flex; align-items: center; gap: 0.375rem;
       font-family: var(--font-display);
       font-weight: 600;
@@ -520,59 +642,30 @@ function filterParamsKey(qp: ParamMap): string {
       border-radius: var(--radius-lg);
       box-shadow: var(--shadow-3);
       font-size: 0.8125rem;
-      animation: kb-bulk-in-m var(--motion-base) var(--motion-ease);
+      animation: kb-bulk-in var(--motion-base) var(--motion-ease);
     }
     @media (min-width: 768px) {
       .kb__bulk {
         bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
-        left: 50%; right: auto;
-        transform: translateX(-50%);
+        left: 0; right: 0; margin-inline: auto;
+        width: fit-content;
         max-width: calc(100vw - 2 * (1.25rem + 52px + 0.75rem));
-        animation-name: kb-bulk-in;
       }
     }
-    @keyframes kb-bulk-in-m {
+    @keyframes kb-bulk-in {
       from { opacity: 0; transform: translateY(8px); }
       to   { opacity: 1; transform: translateY(0); }
     }
-    @keyframes kb-bulk-in {
-      from { opacity: 0; transform: translate(-50%, 8px); }
-      to   { opacity: 1; transform: translate(-50%, 0); }
-    }
     .kb__bulk-count { font-weight: 500; }
     .kb__bulk-sep   { width: 1px; height: 20px; background: var(--border-subtle); }
-    .kb__bulk-field { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--text-muted); }
-    .kb__bulk-select {
-      background: var(--surface-raised);
-      color: var(--text-primary);
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius-sm);
-      padding: 0.1875rem 0.375rem;
-      font: inherit; font-size: 0.75rem;
+    .kb__bulk-pick { width: 10rem; }
+    @media (max-width: 767.98px) {
+      .kb__bulk-sep { display: none; }
+      .kb__bulk-exit { order: -1; margin-left: auto; }
+      .kb__bulk-count { order: -2; flex: 1 1 60%; }
+      .kb__bulk-pick { flex: 1 1 40%; min-width: 0; }
+      .kb__bulk-apply { flex: 1 1 100%; }
     }
-    .kb__bulk-clear, .kb__bulk-action {
-      background: transparent; border: none; cursor: pointer;
-      font: inherit; font-size: 0.75rem; color: var(--text-muted);
-    }
-    .kb__bulk-clear:hover, .kb__bulk-action:hover { color: var(--text-primary); }
-    .kb__bulk-action:disabled { opacity: 0.5; cursor: not-allowed; }
-
-    /* Admin-only bulk delete — kept visually distinct (danger tone) so
-       it never blends with the regular bulk actions and gets fired by
-       accident. */
-    .kb__bulk-danger {
-      display: inline-flex; align-items: center; gap: 0.25rem;
-      padding: 0.1875rem 0.5rem;
-      background: var(--status-blocked-bg);
-      color: var(--status-blocked-fg);
-      border: 1px solid var(--status-blocked-border);
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      font: inherit; font-size: 0.75rem; font-weight: 500;
-      transition: filter var(--motion-fast) var(--motion-ease);
-    }
-    .kb__bulk-danger:hover { filter: brightness(1.05); }
-    .kb__bulk-danger:disabled { opacity: 0.5; cursor: not-allowed; }
 
     /* "Select all in column" checkbox icon — appears in column header
        only when bulkMode is on. Layout flips justify-content from
@@ -580,13 +673,14 @@ function filterParamsKey(qp: ParamMap): string {
        so the new icon sits next to the title, not centred. */
     .kb__col-selectall {
       background: transparent; border: none; cursor: pointer;
-      padding: 0.125rem;
-      display: inline-flex; align-items: center;
+      width: 28px; height: 28px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
       color: var(--text-muted);
       border-radius: var(--radius-sm);
       transition: color var(--motion-fast) var(--motion-ease),
                   background var(--motion-fast) var(--motion-ease);
     }
+    .kb__col-selectall:focus-visible { outline: 2px solid var(--accent); }
     .kb__col-selectall:hover { color: var(--accent); background: var(--surface-sunken); }
     .kb__col-head:has(.kb__col-selectall) .kb__col-count { margin-left: auto; }
   `]
@@ -601,7 +695,15 @@ export class KanbanComponent implements OnInit {
   private readonly toasts = inject(ToastService);
   private readonly dialogs = inject(ConfirmService);
   private readonly session = inject(SessionStore);
-  private readonly perms = inject(PermissionService);
+  protected readonly perms = inject(PermissionService);
+  private readonly moves = inject(TaskMovesService);
+  private readonly playbooks = inject(PlaybooksStore);
+  private readonly injector = inject(Injector);
+  protected readonly now = liveNow();
+
+  private readonly sheet = viewChild(FilterSheetComponent);
+  /** Below 768px: one lane at a time, no drag. */
+  readonly phone = computed(() => this.sheet()?.mobile() ?? false);
   private readonly views = inject(ViewsStore);
   private readonly route = inject(ActivatedRoute);
 
@@ -629,7 +731,133 @@ export class KanbanComponent implements OnInit {
 
   readonly bulkMode = signal(false);
   private readonly _selected = signal<Set<string>>(new Set());
-  readonly selectedIds = computed(() => Array.from(this._selected()));
+  /** What a bulk action would touch: picked, and on screen. A card hidden by
+   *  a filter, a folded lane or a phone's other lanes stays picked but sits
+   *  the action out. */
+  readonly selectedIds = computed(() => {
+    const picked = this._selected();
+    return this.onScreen().map((t) => t.id).filter((id) => picked.has(id));
+  });
+  readonly bulkStatus = signal<TaskStatus | ''>('');
+  readonly bulkPriority = signal<Priority | ''>('');
+  readonly bulkStatusOptions = computed<DsSelectOption[]>(() => {
+    this.i18n.lang();
+    return this.statuses.map((s) => ({ value: s.key, label: this.translate.instant(s.labelKey) }));
+  });
+  readonly bulkPriorityOptions = computed<DsSelectOption[]>(() => {
+    this.i18n.lang();
+    return this.priorities.map((p) => ({ value: p.key, label: this.translate.instant(p.labelKey) }));
+  });
+
+  // ── Lanes ───────────────────────────────────────────────────────────
+
+  private readonly openLanes = signal<ReadonlySet<TaskStatus>>(storedOpenLanes());
+
+  /** Whether the lane has a fold to offer: not while a search is on, which
+   *  opens every lane with a match in it. */
+  canFold(st: TaskStatus): boolean {
+    return FOLDABLE.includes(st) && !this.phone() && !this.wf.query().trim() && this.filtered(st).length > 0;
+  }
+
+  folded(st: TaskStatus): boolean { return this.canFold(st) && !this.openLanes().has(st); }
+
+  toggleFold(st: TaskStatus): void {
+    this.openLanes.update((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(st)) next.add(st);
+      return next;
+    });
+    try {
+      localStorage.setItem(OPEN_LANES_KEY, [...this.openLanes()].join(','));
+    } catch { /* private mode — the choice just won't survive a reload */ }
+  }
+
+  private readonly board = viewChild<ElementRef<HTMLElement>>('board');
+  private readonly laneStrip = viewChild<ElementRef<HTMLElement>>('lanes');
+  /** Lanes wholly or mostly past the board's right edge. */
+  readonly lanesPastEdge = signal(0);
+
+  measureEdge(): void {
+    const el = this.board()?.nativeElement;
+    if (!el) { this.lanesPastEdge.set(0); return; }
+    const right = el.getBoundingClientRect().right;
+    this.lanesPastEdge.set(Array.from(el.children)
+      .filter((c) => { const b = c.getBoundingClientRect(); return b.left + b.width / 2 > right; }).length);
+  }
+
+  scrollRight(): void {
+    const el = this.board()?.nativeElement;
+    el?.scrollBy({ left: el.clientWidth * 0.8, behavior: 'smooth' });
+  }
+
+  private readonly watchEdge = effect((onCleanup) => {
+    const el = this.board()?.nativeElement;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => this.measureEdge());
+    ro.observe(el);
+    for (const c of Array.from(el.children)) ro.observe(c);
+    onCleanup(() => ro.disconnect());
+  });
+
+  /** The strip scrolls sideways; the lane being shown stays in sight. */
+  private readonly showActiveLane = effect(() => {
+    this.activeLane();
+    // Until the reader picks a lane, the counts arriving still widen the pills.
+    if (this.lane() === null) this.laneTasks();
+    const strip = this.laneStrip()?.nativeElement;
+    if (!strip || !this.phone()) return;
+    const show = () => {
+      const on = strip.querySelector<HTMLElement>('.kb__lane--on');
+      if (on) strip.scrollTo({ left: on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2 });
+    };
+    afterNextRender(() => {
+      show();
+      // An icon is as wide as its name until the icon font is in.
+      if (document.fonts.status === 'loading') void document.fonts.ready.then(show);
+    }, { injector: this.injector });
+  });
+
+  onLaneKey(e: KeyboardEvent): void {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const n = this.statuses.length;
+    const to = (this.statuses.findIndex((s) => s.key === this.activeLane()) + step + n) % n;
+    this.lane.set(this.statuses[to].key);
+    (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.kb__lane')[to].focus();
+  }
+
+  // ── Search ──────────────────────────────────────────────────────────
+
+  private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
+  private readonly searchBtn = viewChild<ElementRef<HTMLButtonElement>>('searchBtn');
+  protected readonly searchOpen = signal(false);
+  /** Phone: the box is over the row while in use or holding a search. */
+  readonly searchShown = computed(() => this.searchOpen() || !!this.wf.query());
+
+  openSearch(): void {
+    this.searchOpen.set(true);
+    afterNextRender(() => this.searchInput()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  closeSearch(): void {
+    this.clearSearch();
+    afterNextRender(() => this.searchBtn()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  clearSearch(): void {
+    this.wf.query.set('');
+    this.searchOpen.set(false);
+  }
+
+  /** Why the board has nothing to show; null while it has, or can't tell. */
+  readonly nothingFound = computed<'search' | 'filters' | 'scope' | null>(() => {
+    if (this.tasksLoading() || (this.tasks.capped() && this.tasks.querying() && this.tasks.filtered() === null) || (this.tasksFailed() && this.tasksEmpty())) return null;
+    if (this.statuses.some((s) => this.laneTasks()[s.key].length > 0)) return null;
+    if (this.wf.query().trim()) return 'search';
+    return this.wf.count() > 0 ? 'filters' : 'scope';
+  });
 
   /** The Work scope lens, shared with the table, calendar and timeline and
    *  remembered per device (work-scope.ts). `scope` is the lens in effect:
@@ -644,7 +872,8 @@ export class KanbanComponent implements OnInit {
   readonly scopeOptions = computed(() => {
     this.i18n.lang();
     const c = this.scopeCounts();
-    return workScopeOptions(this.translate, this.hasReports(), { doing: c.doing, mine: c.mine, team: c.reports });
+    return workScopeOptions(this.translate, this.hasReports(),
+      this.phone() ? undefined : { doing: c.doing, mine: c.mine, team: c.reports });
   });
 
   /** People, tags, units and projects — the axes shared with the task list. */
@@ -718,12 +947,12 @@ export class KanbanComponent implements OnInit {
    *  anything in it. Not persisted — a fresh visit starts on the live work. */
   readonly lane = signal<TaskStatus | null>(null);
 
-  activeLane(): TaskStatus {
+  readonly activeLane = computed<TaskStatus>(() => {
     const picked = this.lane();
     if (picked) return picked;
     if (this.filtered('in_progress').length > 0) return 'in_progress';
     return this.statuses.find((s) => this.filtered(s.key).length > 0)?.key ?? 'in_progress';
-  }
+  });
 
   /** What the filter toggle advertises: every narrowing that lives in the
    *  sheet. Scope and search stay on screen, so they are not counted. */
@@ -839,12 +1068,16 @@ export class KanbanComponent implements OnInit {
 
   private readonly served = reachFilteredTasks(this.wf, { scope: this.scope, match: this.match });
 
-  filtered(status: TaskStatus): TaskSummary[] {
-    const list = this.byStatus()[status] ?? [];
+  private readonly laneTasks = computed<Record<TaskStatus, TaskSummary[]>>(() => {
+    const by = this.byStatus();
     // The server's answer is the filter's own result; the test runs only over
     // the window, which holds everything.
-    return this.sortTasks(this.served() ? list : list.filter(this.match()));
-  }
+    const match = this.served() ? null : this.match();
+    return Object.fromEntries(this.statuses.map(({ key }) =>
+      [key, this.sortTasks(match ? by[key].filter(match) : by[key])])) as Record<TaskStatus, TaskSummary[]>;
+  });
+
+  filtered(status: TaskStatus): TaskSummary[] { return this.laneTasks()[status]; }
 
   /** Apply the active sortMode to a column's tasks. Returns a new
    *  array — never mutates the store list. 'default' keeps incoming
@@ -867,11 +1100,10 @@ export class KanbanComponent implements OnInit {
     return copy;
   }
 
-  /** Column wiring is per status, so it admits the ops and no-review
-   *  shortcuts too; drop() re-checks against the dragged task itself. */
-  allowedDrops(from: TaskStatus): string[] {
-    return [...new Set([...TRANSITIONS[from], ...(OPS_TRANSITIONS[from] ?? []), ...(NO_REVIEW_TRANSITIONS[from] ?? [])])];
-  }
+  /** Every lane is wired to every other; which of them takes the card in hand
+   *  is canEnter's call. */
+  readonly otherLanes = Object.fromEntries(STATUSES.map((s) =>
+    [s.key, STATUSES.filter((o) => o.key !== s.key).map((o) => o.key)])) as Record<TaskStatus, TaskStatus[]>;
 
   /** Whether the caller may pick this card up at all. A draft's only move
    *  is the release — to awaiting_acceptance when someone else is named,
@@ -889,86 +1121,140 @@ export class KanbanComponent implements OnInit {
     return this.perms.canProgressTask(t);
   }
 
-  /** Only columns this card may actually move to light up — the column
-   *  wiring above is per status and includes the ops shortcuts. */
+  readonly dragged = signal<TaskSummary | null>(null);
+
+  /** The lanes the card in hand may land in: any its status menu offers. */
+  private readonly targets = computed<ReadonlySet<TaskStatus>>(() => {
+    const t = this.dragged();
+    return new Set(t ? this.moves.options(t).filter((o) => !o.block).map((o) => o.to) : []);
+  });
+
+  refuses(st: TaskStatus): boolean {
+    const t = this.dragged();
+    return !!t && t.status !== st && !this.targets().has(st);
+  }
+
   readonly canEnter = (drag: CdkDrag<TaskSummary>, list: CdkDropList<TaskStatus>): boolean =>
-    drag.data.status === list.data || (allowedTransitions(drag.data).includes(list.data)
-      && (!returnsToPrep(drag.data.status, list.data) || this.perms.canMoveTask(drag.data, list.data)));
+    drag.data.status === list.data || 'path' in this.perms.statusRoute(drag.data, list.data);
 
   async drop(ev: CdkDragDrop<TaskStatus>): Promise<void> {
     const task = ev.item.data as TaskSummary;
     const target = ev.container.data;
-    if (task.status === target) return;
-    if (!this.canDrag(task)) {
-      this.toasts.danger(this.translate.instant('errors.moveDenied'));
+    // The CDK leaves the card in the last lane that took it, so a drop past
+    // that lane is not a drop into it.
+    if (ev.isPointerOverContainer) {
+      if (task.status !== target) await this.moves.move(task, target);
       return;
     }
-    if (!allowedTransitions(task).includes(target)) {
-      this.toasts.danger(this.translate.instant('errors.moveDenied'));
-      return;
+    const over = document.elementsFromPoint(ev.dropPoint.x - window.scrollX, ev.dropPoint.y - window.scrollY)
+      .map((el) => el.closest('.kb__col')?.id).find(Boolean) as TaskStatus | undefined;
+    if (!over || over === task.status) return;
+    const route = this.perms.statusRoute(task, over);
+    if (!('block' in route)) return;
+    this.toasts.warning(this.translate.instant('kanban.refused', {
+      status: this.translate.instant('task.status.' + over),
+      why: over === 'archived' && task.status !== 'closed'
+        ? this.translate.instant('kanban.archiveClosedFirst')
+        : this.moves.optionHint(task, { to: over, via: [], block: route.block }),
+    }));
+  }
+
+  // ── A card's own verbs ──────────────────────────────────────────────
+
+  /** The card the "Move to…" dialog is open for. */
+  readonly moving = signal<TaskSummary | null>(null);
+  /** The task whose panel should open on its send-back form. */
+  readonly returning = signal<string | null>(null);
+
+  async moveTo(t: TaskSummary, to: TaskStatus): Promise<void> {
+    this.moving.set(null);
+    await this.moves.move(t, to);
+    this.focusCard(t.id);
+  }
+
+  /** A move rebuilds the card in its new lane; the keyboard follows it, or
+   *  lands on the lane's strip when that is folded. */
+  private focusCard(id: string): void {
+    afterNextRender(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body) return;
+      const root = this.board()?.nativeElement;
+      const card = root?.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
+      card?.focus();
+      if (card && document.activeElement !== card) {
+        card.closest('.kb__col')?.querySelector<HTMLElement>('.kb__fold')?.focus();
+      }
+    }, { injector: this.injector });
+  }
+
+  /** The panel hands focus back to the card that opened it; when the task
+   *  moved meanwhile that card is gone, and its new one takes over. */
+  private lastOpen: string | null = null;
+  private readonly refocus = effect(() => {
+    const id = this.openTaskId();
+    if (!id) {
+      this.returning.set(null);
+      if (this.lastOpen) this.focusCard(this.lastOpen);
     }
-    // Out of Draft: the release (or the send for acceptance when someone
-    // else is named) is the author's call, and nothing skips acceptance —
-    // not even the ops shortcut. Taking a sent task back is the author's too
-    // (server: moveDenied).
-    if ((task.status === 'draft' || task.status === 'awaiting_acceptance' || returnsToPrep(task.status, target))
-      && !this.perms.canMoveTask(task, target)) {
-      this.toasts.danger(this.translate.instant('errors.moveDenied'));
-      return;
-    }
-    if (target === 'closed' && !(closesWithoutReview(task, target)
-      ? this.perms.canStartTask(task)
-      : this.perms.canFinalCloseTask(task))) {
-      this.toasts.danger(this.translate.instant('errors.moveDenied'));
-      return;
-    }
-    let reason = '';
-    if (target === 'blocked') {
-      reason = await this.dialogs.prompt({
-        label: this.translate.instant('kanban.blockedReasonPrompt'),
-        multiline: true,
-        confirmLabel: this.translate.instant('task.status.blocked'),
-      }) ?? '';
-      if (!reason) return;
-    }
-    if (returnsToPrep(task.status, target)) {
-      reason = (await this.dialogs.prompt(returnToPrepPrompt(this.translate, target)) ?? '').trim();
-      if (!reason) return;
-    }
-    this.tasks.move(task.id, target, reason).subscribe({
-      error: (e) => this.toasts.danger(e?.error?.error ?? this.translate.instant('kanban.moveError'))
+    this.lastOpen = id;
+  });
+
+  acceptTask(t: TaskSummary): void {
+    this.busy.set(true);
+    this.tasks.respondAcceptance(t.id, { decision: 'accept' }).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.toasts.success(this.translate.instant('taskPanel.acceptance.accepted'));
+        this.focusCard(t.id);
+      },
+      error: (e) => {
+        this.busy.set(false);
+        this.toastError(e);
+      },
     });
   }
+
+  sendBackTask(t: TaskSummary): void {
+    this.returning.set(t.id);
+    this.panel.open(t.id);
+  }
+
+  private toastError(e: unknown): void {
+    const text = this.moves.errorText(e);
+    if (text) this.toasts.danger(text);
+  }
+
+  /** Run names for the cards that came out of a playbook, once one shows. */
+  private runsAsked = false;
+  private readonly loadRuns = effect(() => {
+    if (this.runsAsked || !this.tasks.tasks().some((t) => t.linkedRunId)) return;
+    this.runsAsked = true;
+    untracked(() => {
+      if (this.playbooks.runs().length === 0) this.playbooks.loadRuns().subscribe({ error: () => {/* a generic label shows */} });
+    });
+  });
 
   toggleBulk(): void {
     const next = !this.bulkMode();
     this.bulkMode.set(next);
     if (!next) this.clearSelection();
+    this.bulkStatus.set('');
+    this.bulkPriority.set('');
   }
 
-  /** Enter/Space on a focused card — same as a click. Ignores keys that
-   *  bubbled up from a control inside the card. */
-  onCardKey(e: Event, id: string): void {
-    if (e.target !== e.currentTarget) return;
+  /** Esc leaves selection, unless something above the board owns the key. */
+  onEscape(e: Event): void {
+    if (!this.bulkMode() || this.openTaskId() || dialogOpen() || e.defaultPrevented) return;
+    if (this.phone() && this.sheet()?.open()) return;
+    if (e.target instanceof HTMLInputElement) return;
+    this.toggleBulk();
+  }
+
+  /** `M` on a focused card. By key position: the letter differs by layout. */
+  onCardKey(e: KeyboardEvent, t: TaskSummary): void {
+    if (e.code !== 'KeyM' || e.metaKey || e.ctrlKey || e.altKey || this.bulkMode()) return;
     e.preventDefault();
-    this.onCardClick(id);
-  }
-
-  /** The bulk selects are action pickers, not state: apply, then snap the
-   *  control back to the placeholder so it doesn't show a stale value and
-   *  picking the same option again still fires. */
-  onBulkStatus(e: Event): void {
-    const el = e.target as HTMLSelectElement;
-    const v = el.value as TaskStatus;
-    el.value = '';
-    void this.applyBulkMove(v);
-  }
-
-  onBulkPriority(e: Event): void {
-    const el = e.target as HTMLSelectElement;
-    const v = el.value as Priority;
-    el.value = '';
-    this.applyBulkPriority(v);
+    this.moving.set(t);
   }
 
   onCardClick(id: string): void {
@@ -987,24 +1273,15 @@ export class KanbanComponent implements OnInit {
   isSelected(id: string): boolean { return this._selected().has(id); }
   clearSelection(): void { this._selected.set(new Set()); }
 
-  /** Total count of tasks visible across all columns under current
-   *  filters. Drives the label on the "select all visible" button so
-   *  the user knows what they're about to select. */
-  visibleCount(): number {
-    let n = 0;
-    for (const st of this.statuses) n += this.filtered(st.key).length;
-    return n;
-  }
+  /** The cards on screen: every open lane, or the one lane a phone shows. */
+  private readonly onScreen = computed<TaskSummary[]>(() => this.phone()
+    ? this.filtered(this.activeLane())
+    : this.statuses.filter((s) => !this.folded(s.key)).flatMap((s) => this.filtered(s.key)));
 
-  /** Select every task currently visible across all columns. Respects
-   *  search, tag, role, and zone filters — the user gets exactly what
-   *  they see, nothing hidden. */
+  visibleCount(): number { return this.onScreen().length; }
+
   selectAllVisible(): void {
-    const next = new Set<string>();
-    for (const st of this.statuses) {
-      for (const t of this.filtered(st.key)) next.add(t.id);
-    }
-    this._selected.set(next);
+    this._selected.update((cur) => new Set([...cur, ...this.onScreen().map((t) => t.id)]));
   }
 
   /** Toggle: if every visible task in the column is already selected,
@@ -1061,45 +1338,58 @@ export class KanbanComponent implements OnInit {
       },
       error: (e) => {
         this.busy.set(false);
-        this.toasts.danger(e?.error?.error ?? this.translate.instant('kanban.bulkDeleteError'));
+        if ((e?.status ?? 0) > 0 && e.status < 500) this.toasts.danger(this.translate.instant('kanban.bulkDeleteError'));
       }
     });
   }
 
-  async applyBulkMove(status: TaskStatus): Promise<void> {
-    if (!status) return;
-    const ids = this.selectedIds();
-    if (ids.length === 0) return;
+  /** Applies the picked priority, then the picked status, to the selection.
+   *  What the server skipped stays selected. */
+  async applyBulk(): Promise<void> {
+    const status = this.bulkStatus();
+    const priority = this.bulkPriority();
+    const picked = this.selectedIds();
     let reason = '';
     if (status === 'blocked') {
-      reason = await this.dialogs.prompt({
+      reason = (await this.dialogs.prompt({
         label: this.translate.instant('kanban.blockedReasonBulkPrompt'),
         multiline: true,
         confirmLabel: this.translate.instant('task.status.blocked'),
-      }) ?? '';
+      }) ?? '').trim();
       if (!reason) return;
     }
-    this.busy.set(true);
-    this.tasks.bulkMove(ids, status, reason).subscribe({
-      next: () => { this.busy.set(false); this.clearSelection(); },
-      error: (e) => {
-        this.busy.set(false);
-        this.toasts.danger(e?.error?.error ?? this.translate.instant('kanban.moveError'));
-      }
+    const left = (test: (t: TaskSummary) => boolean) => picked.filter((id) => {
+      const t = this.tasks.byId(id);
+      return !!t && test(t);
     });
+    this.busy.set(true);
+    try {
+      let skipped = new Set<string>();
+      if (priority) {
+        const ids = left((t) => t.priority !== priority);
+        const res = ids.length ? await firstValueFrom(this.tasks.bulkPriority(ids, priority)) : null;
+        this.reportBulk(res);
+        skipped = new Set(left((t) => t.priority !== priority));
+      }
+      if (status) {
+        const ids = left((t) => t.status !== status);
+        const res = ids.length ? await firstValueFrom(this.tasks.bulkMove(ids, status, reason)) : null;
+        this.reportBulk(res);
+        skipped = new Set([...skipped, ...left((t) => t.status !== status)]);
+      }
+      this._selected.update((cur) => new Set([...cur].filter((id) => skipped.has(id) || !picked.includes(id))));
+      this.bulkStatus.set('');
+      this.bulkPriority.set('');
+    } catch (e) {
+      this.toastError(e);
+    } finally {
+      this.busy.set(false);
+    }
   }
 
-  applyBulkPriority(priority: Priority): void {
-    if (!priority) return;
-    const ids = this.selectedIds();
-    if (ids.length === 0) return;
-    this.busy.set(true);
-    this.tasks.bulkPriority(ids, priority).subscribe({
-      next: () => { this.busy.set(false); this.clearSelection(); },
-      error: (e) => {
-        this.busy.set(false);
-        this.toasts.danger(e?.error?.error ?? this.translate.instant('errors.savePriorityFailed'));
-      }
-    });
+  private reportBulk(r: { updated: number; skipped: number } | null): void {
+    if (!r) this.toasts.show(this.translate.instant('kanban.bulkNothing'));
+    else if (r.skipped > 0) this.toasts.warning(this.translate.instant('kanban.bulkSkipped', r), { duration: 8000 });
+    else this.toasts.success(this.translate.instant('kanban.bulkDone', { count: r.updated }));
   }
 }

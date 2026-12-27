@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
 
-import { TaskSummary, TaskStatus, returnsToPrep } from '../../shared/models';
+import { TaskSummary, TaskStatus, allowedTransitions, returnsToPrep } from '../../shared/models';
+import { MENU_STATUSES, RouteBlock } from '../../shared/status-route';
 import { returnToPrepPrompt } from '../../shared/return-to-prep';
 import { TasksStore } from '../../state/tasks.store';
 import { PermissionService } from '../../core/permissions.service';
@@ -9,10 +10,22 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { movedMeanwhileTo, openPartsRefused } from '../../shared/task-parts';
 
+/** A status in a move menu: the steps on the way to it, or why it is off. */
+export interface MoveOption { to: TaskStatus; via: TaskStatus[]; block?: RouteBlock }
+
+/** Refusals the server names that the reader can act on. */
+const MOVE_ERRORS: Record<string, string> = {
+  not_authorized: 'errors.move.notAuthorized',
+  illegal_transition: 'errors.move.illegal',
+  deps_not_satisfied: 'errors.move.deps',
+  nobody_to_accept: 'errors.move.nobodyToAccept',
+  not_found: 'errors.move.notFound',
+};
+
 /**
- * One status move from a list row, with the questions the move needs asked
+ * One status move from a list row or a board card, with the questions the move needs asked
  * first: a reason for "blocked", a comment for sending reviewed work back.
- * Shared by the inline status pick and the review buttons on My Tasks, so a
+ * Shared by the inline status pick, the board and the review buttons on My Tasks, so a
  * send-back reads the same wherever it starts. The server still decides.
  */
 @Injectable({ providedIn: 'root' })
@@ -23,12 +36,65 @@ export class TaskMovesService {
   private readonly toasts = inject(ToastService);
   private readonly translate = inject(TranslateService);
 
+  /** Every status but the current one, with its route or why not. */
+  options(t: TaskSummary): MoveOption[] {
+    const out: MoveOption[] = MENU_STATUSES.filter((to) => to !== t.status).map((to) => {
+      const r = this.perms.statusRoute(t, to);
+      return 'path' in r ? { to, via: r.path.slice(0, -1) } : { to, via: [], block: r.block };
+    });
+    // Archiving is not a status to route to: one move, from a closed task.
+    if (this.perms.canMoveTask(t, 'archived')) out.push({ to: 'archived', via: [] });
+    return out;
+  }
+
+  /** The route or the reason beside a status in a menu; "" for a plain move. */
+  optionHint(t: TaskSummary, o: MoveOption): string {
+    if (o.block) {
+      return this.translate.instant('statusRoute.block.' + o.block, {
+        name: t.reviewer?.name || t.reviewer?.email || '',
+      });
+    }
+    if (!o.via.length) return '';
+    return this.translate.instant('statusRoute.via', {
+      steps: o.via.map((s) => this.translate.instant('task.status.' + s)).join(' → '),
+    });
+  }
+
+  /** What a refused move tells the reader; null when the API interceptor has
+   *  already said it (no connection, a server error). */
+  errorText(e: unknown): string | null {
+    const err = e as { status?: number; error?: { code?: string } };
+    if (err?.status === 0 || (err?.status ?? 0) >= 500) return null;
+    return this.translate.instant(MOVE_ERRORS[err?.error?.code ?? ''] ?? 'kanban.moveError');
+  }
+
+  /** Whether the move back is one legal step that asks nothing. */
+  private canUndo(t: TaskSummary, to: TaskStatus): boolean {
+    const moved = { ...t, status: to };
+    // Going back to acceptance would open a new round of it.
+    return t.status !== 'blocked' && t.status !== 'awaiting_acceptance' && !returnsToPrep(to, t.status)
+      && !(to === 'awaiting_review' && t.status === 'awaiting_start')
+      && allowedTransitions(moved).includes(t.status) && this.perms.canMoveTask(moved, t.status);
+  }
+
+  private undo(before: TaskSummary, to: TaskStatus): void {
+    const now = this.tasks.byId(before.id) ?? { ...before, status: to };
+    if (now.status === to) { void this.move(now, before.status); return; }
+    this.toasts.warning(this.translate.instant('statusRoute.movedMeanwhile', {
+      status: this.translate.instant('task.status.' + now.status),
+    }));
+  }
+
   /** Resolves true once the move is done, false when it was cancelled,
    *  refused, or failed (a toast already said why). One request, whatever the
    *  distance: a status several moves away is walked by the server, which
    *  makes the moves between in order and records each one. */
   async move(t: TaskSummary, to: TaskStatus): Promise<boolean> {
-    if ('block' in this.perms.statusRoute(t, to)) return false;
+    const route = this.perms.statusRoute(t, to);
+    if ('block' in route) {
+      this.toasts.warning(this.optionHint(t, { to, via: [], block: route.block }));
+      return false;
+    }
     let reason = '';
     if (to === 'blocked') {
       reason = (await this.dialogs.prompt({
@@ -54,9 +120,14 @@ export class TaskMovesService {
     return new Promise<boolean>((resolve) => {
       const doMove = (withOpenParts = false) => this.tasks.move(t.id, to, reason, undefined, { withOpenParts }).subscribe({
         next: () => {
+          const undo = this.canUndo(t, to);
           this.toasts.success(this.translate.instant('taskInline.statusChanged', {
             status: this.translate.instant('task.status.' + to),
-          }));
+          }), undo ? {
+            duration: 8000,
+            actionLabel: this.translate.instant('deadlinePick.undo'),
+            onAction: () => this.undo(t, to),
+          } : {});
           resolve(true);
         },
         error: async (e) => {
@@ -80,7 +151,8 @@ export class TaskMovesService {
             resolve(false);
             return;
           }
-          this.toasts.danger(e?.error?.error ?? this.translate.instant('kanban.moveError'));
+          const text = this.errorText(e);
+          if (text) this.toasts.danger(text);
           resolve(false);
         },
       });

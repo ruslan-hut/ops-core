@@ -14,7 +14,7 @@
         "steps": {
           "columns": {
             "title": "Read the columns",
-            "body": "Each column is a status — draft, awaiting start, in progress, review, done. A card's position is its current state; the column counts show the load at each stage."
+            "body": "Each column is a status: draft, awaiting acceptance, awaiting start, in progress, blocked, awaiting review, closed, archived. Drafts, closed and archived are folded to strips with a count — press one to open it."
           },
           "scope": {
             "title": "Set scope and filters",
@@ -26,15 +26,15 @@
           },
           "move": {
             "title": "Drag to advance",
-            "body": "Drag a card to another column to change its status — only moves allowed from the current status take. Blocked moves bounce back."
+            "body": "Drag a card to another column to change its status: the columns that take it light up. On the keyboard, press M on a card. When a move is not available, the board says why."
           },
           "bulk": {
             "title": "Act on many",
-            "body": "Select turns on multi-pick; choose several cards, then move or re-prioritise them at once. Cards you can't manage are skipped."
+            "body": "Filters → Select turns on multi-pick: tick cards, choose a status or priority and press Apply. It touches only the cards you can see; skipped ones stay selected. Esc leaves."
           },
           "create": {
             "title": "Add a task",
-            "body": "New task opens the creation page. The new card lands in draft for its assignees."
+            "body": "The \"+\" button at the bottom right opens task creation. The new card lands in draft."
           }
         }
       },
@@ -224,7 +224,9 @@
     "editMode": "View / edit",
     "editPriority": "Change priority (in edit mode)",
     "editDeadline": "Change deadline (in edit mode)",
-    "primaryAction": "Primary action (start / submit / approve)"
+    "primaryAction": "Primary action (start / submit / approve)",
+    "board": "On the board",
+    "moveCard": "Move the focused card"
   },
   "integrations": {
     "actions": {
@@ -1587,13 +1589,33 @@
       "overdue": "Overdue",
       "overdueDays": "Overdue · {count}d",
       "deadline": "Deadline",
-      "stepsCount": "{done}/{total} steps"
+      "stepsCount": "{done}/{total} steps",
+      "dueToday": "Today, {time}",
+      "dueTomorrow": "Tomorrow, {time}",
+      "reviewOverdue": "Review overdue",
+      "run": "Playbook"
     },
     "scope": {
       "label": "Scope"
     },
     "lanes": "Statuses",
-    "laneEmpty": "No tasks in this status"
+    "laneEmpty": "No tasks in this status",
+    "closeSearch": "Close search",
+    "moreLanes": "More columns to the right: {count}",
+    "refused": "Can't go to \"{status}\": {why}",
+    "archiveClosedFirst": "only a closed task can be archived",
+    "bulkApply": "Apply ({count})",
+    "bulkDone": "Tasks changed: {count}",
+    "bulkSkipped": "Changed: {updated}, skipped: {skipped} — the move is not allowed or you lack the rights. The skipped ones stay selected.",
+    "bulkNothing": "The selected tasks already have this",
+    "none": {
+      "search": "Nothing found for \"{query}\"",
+      "filters": "No tasks match these filters",
+      "scope": "No tasks in \"{scope}\"",
+      "clearSearch": "Clear search",
+      "resetFilters": "Reset filters",
+      "showAll": "Show \"All\""
+    }
   },
   "task": {
     "title": "Task",
@@ -2448,7 +2470,14 @@
       "parentProjectMismatch": "A subtask of a task in a closed project stays in that project.",
       "parentRestricted": "An initiative inside a closed product is closed too."
     },
-    "assignTaskForbidden": "This person is not in the org structure: only an admin or a member of the same project can put a task on them"
+    "assignTaskForbidden": "This person is not in the org structure: only an admin or a member of the same project can put a task on them",
+    "move": {
+      "notAuthorized": "You don't have the rights for this move",
+      "illegal": "This move is not possible from the current status",
+      "deps": "Close the tasks this one depends on first",
+      "nobodyToAccept": "There is nobody to accept the task: only its author is named",
+      "notFound": "The task was not found — it may have been deleted"
+    }
   },
   "pwa": {
     "updateAvailable": "Update available",
@@ -3725,7 +3754,8 @@
     "kanban": {
       "scope": "Whose tasks to show: \"Doing\" — only those you do (responsible or owner); \"Mine\" — also those you take part in, watch or review (authorship does not count); \"My team\" — tasks of the people you lead; \"All\" — everything you can see. The choice is shared by the board, table, calendar, timeline and dashboard.",
       "bulkStatus": "Move all selected tasks to this status. Tasks where the move is not allowed or you lack the rights are skipped.",
-      "bulkPriority": "Set this priority on all selected tasks. Tasks you cannot manage are skipped."
+      "bulkPriority": "Set this priority on all selected tasks. Tasks you cannot manage are skipped.",
+      "sort": "The order of cards in the columns. \"Default\" puts the newest first."
     },
     "tasksTable": {
       "groupBy": "Split the table into groups by the chosen field: status, priority, process, department and so on. Groups can be collapsed; the choice is remembered."
@@ -9127,5 +9157,8 @@
       "mcp": "MCP",
       "guide": "Bot-guide"
     }
+  },
+  "taskMove": {
+    "title": "Move to…"
   }
 }

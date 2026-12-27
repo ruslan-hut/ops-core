@@ -15,6 +15,8 @@
   animation: tp-slide var(--motion-base) var(--motion-ease);
   transition: max-width var(--motion-base) var(--motion-ease);
 }
+/* Focused by script when it opens; the drawer itself needs no ring. */
+.tp:focus { outline: none; }
 /* Fullscreen: stretch to the whole viewport (minus a small gutter
    on desktop so the scrim still reads as "modal"). */
 .tp--full { max-width: 100%; }

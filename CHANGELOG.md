@@ -4,6 +4,27 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — the board: lanes, moves and bulk edits
+
+- Draft, Closed and Archived are strips with a count until opened (remembered
+  per device; a search opens the ones with a match). The board fits the window
+  and only its lanes scroll; an arrow says when more lanes are to the right.
+- While a card is dragged, the lanes that take it are outlined; dropping it on
+  one that doesn't says why. A card reaches every status its menu offers,
+  through the same prompts. `M` on a focused card opens "Move to…".
+- Fixed: a card dropped past the last lane that took it (on Archived, beside
+  Closed) no longer lands in that lane.
+- A move is confirmed with a toast, with Undo where one move takes it back.
+- Bulk edits run on "Apply", touch only the cards on the board and say how many
+  were skipped; those stay selected. Esc or the close button leaves selection.
+- Whoever a task waits for accepts it or sends it back from the card.
+- Cards say "Today" / "Tomorrow" for a near deadline and mark a late review.
+- An empty board says whether the search, the filters or the lens emptied it.
+- On a phone: the search is an icon that opens over the row, the chosen lens
+  keeps its word, the open lane stays in sight, and there is no drag.
+- The task panel takes keyboard focus on every screen, keeps it while open,
+  returns it on close, and is announced by the task's title.
+
 ### Changed — Today on a phone, by keyboard and past midnight
 
 - On a phone a task's title takes the full width, up to two lines, above its

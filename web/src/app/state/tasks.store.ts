@@ -1,5 +1,5 @@
 import { DestroyRef, Injectable, Signal, computed, inject, signal } from '@angular/core';
-import { Observable, Subject, catchError, debounceTime, forkJoin, map, of, switchMap, tap } from 'rxjs';
+import { Observable, Subject, catchError, debounceTime, forkJoin, map, of, switchMap, take, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { TimerStore } from './timer.store';
 import { NotificationsStore } from './notifications.store';
@@ -81,6 +81,9 @@ function paramsKey(p: Record<string, string>): string {
   return Object.keys(p).filter((k) => p[k] !== '').sort().map((k) => `${k}=${p[k]}`).join('&');
 }
 
+/** What a batch did: tasks changed, and those it may not change. */
+export interface BulkResult { updated: number; skipped: number }
+
 @Injectable({ providedIn: 'root' })
 export class TasksStore {
   private readonly api = inject(ApiService);
@@ -108,6 +111,8 @@ export class TasksStore {
   private queryParams: Record<string, string>[] = [];
   private queryMatch: ((t: TaskSummary) => boolean) | null = null;
   private readonly queries = new Subject<Record<string, string>[] | null>();
+  /** Fires once a query has settled, answered or failed. */
+  private readonly asked = new Subject<void>();
   /** Tasks read one by one (`fetchOne`) — a deep link, a notification, a
    *  closed or restricted task outside the window. `load()` replaces the
    *  window, so without this a reload after a socket reconnect dropped the
@@ -145,7 +150,10 @@ export class TasksStore {
           // Asked again on the next change or load rather than never.
           catchError(() => of(null)),
         )),
-    ).subscribe((res) => { if (res) this.answer(res.sets, res.replies); });
+    ).subscribe((res) => {
+      if (res) this.answer(res.sets, res.replies);
+      this.asked.next();
+    });
   }
 
   /** True when the last `load()` did not come back.
@@ -665,14 +673,23 @@ export class TasksStore {
     );
   }
 
-  bulkMove(ids: string[], status: TaskStatus, reason?: string): Observable<{ updated: number }> {
-    return this.api.post<{ updated: number }>('/tasks/bulk-move', { ids, status, reason })
-      .pipe(tap(() => this.load().subscribe()));
+  /** Answers once the list, and the filter's own answer when there is one,
+   *  have been read again, so the caller sees which
+   *  tasks the batch left where they were. */
+  private thenReload() {
+    return switchMap((r: BulkResult) => this.load().pipe(
+      switchMap(() => this._capped() && this.queryKey ? this.asked.pipe(take(1)) : of(null)),
+      map(() => r),
+      catchError(() => of(r)),
+    ));
   }
 
-  bulkPriority(ids: string[], priority: Priority): Observable<{ updated: number }> {
-    return this.api.post<{ updated: number }>('/tasks/bulk-priority', { ids, priority })
-      .pipe(tap(() => this.load().subscribe()));
+  bulkMove(ids: string[], status: TaskStatus, reason?: string): Observable<BulkResult> {
+    return this.api.post<BulkResult>('/tasks/bulk-move', { ids, status, reason }).pipe(this.thenReload());
+  }
+
+  bulkPriority(ids: string[], priority: Priority): Observable<BulkResult> {
+    return this.api.post<BulkResult>('/tasks/bulk-priority', { ids, priority }).pipe(this.thenReload());
   }
 
   /** Admin-only: permanently remove every task whose id is in `ids`.

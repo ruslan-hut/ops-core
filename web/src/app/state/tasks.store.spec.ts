@@ -47,6 +47,23 @@ describe('TasksStore.query', () => {
     expect(store.total()).toBe(7);
   });
 
+  it('settles a bulk edit only after the filter has been answered again', fakeAsync(() => {
+    loadCapped();
+    store.query(owner, { search: 'GLS' });
+    tick(300);
+    http.expectOne(withSearch('GLS')).flush([task('T5000')], { headers: { 'X-Total-Count': '1' } });
+
+    let done = false;
+    store.bulkPriority(['T5000'], 'high').subscribe(() => { done = true; });
+    http.expectOne((r) => r.url.endsWith('/tasks/bulk-priority')).flush({ updated: 1, skipped: 0 });
+    http.expectOne(isWindow).flush(fullPage(), { headers: { 'X-Total-Count': '5000' } });
+    expect(done).toBeFalse();
+    tick(300);
+    http.expectOne(withSearch('GLS')).flush([{ ...task('T5000'), priority: 'high' }], { headers: { 'X-Total-Count': '1' } });
+    expect(done).toBeTrue();
+    expect(store.byId('T5000')?.priority).toBe('high');
+  }));
+
   it('asks nothing while the window is the whole set', fakeAsync(() => {
     store.load().subscribe();
     http.expectOne(isWindow).flush([task('T1')], { headers: { 'X-Total-Count': '1' } });

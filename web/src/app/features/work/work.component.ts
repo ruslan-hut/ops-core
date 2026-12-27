@@ -52,7 +52,7 @@ import { WORK_VIEWS, WorkView, viewFromUrl, rememberWorkView } from './work.view
               [options]="viewOptions()"
               [value]="activeView()"
               [ariaLabel]="'work.views.label' | translate"
-              [style.--seg-accent]="'var(--domain-work)'"
+              [style.--seg-accent]="'var(--accent-soft-fg)'"
               [style.--seg-accent-soft]="'var(--domain-work-soft)'"
               (change)="switchTo($any($event))" />
     </header>
@@ -62,9 +62,9 @@ import { WORK_VIEWS, WorkView, viewFromUrl, rememberWorkView } from './work.view
   styles: [`
     /* The header carries the page's horizontal padding; each view keeps its
        own, so the view's padding-top is what separates it from the switcher.
-       Nothing here sizes the routed child — the outlet's sibling is outside
-       this component's style scope, and reaching into it would need ::ng-deep,
-       which this codebase does not use anywhere. */
+       The routed child sizes itself: the host is a full-height column, and a
+       view that fills the screen (the board) grows in it. */
+    :host { display: flex; flex-direction: column; min-height: 100%; }
     .wk__head {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;

@@ -138,7 +138,8 @@ Not violations but the reference for other boards:
 | Columns on the first render | `kb-col-in`, `--motion-slow`, a 30ms stagger per column |
 | A card entered a column (first render, brought back by a filter, moved) | `kb-card-in`: `opacity` + `translate: 0 6px` + `scale: 0.98`, `--motion-base`, stagger `min(index, 6) × 20ms` |
 | A column's counter changed | `kb-count-tick`: the new number drops by 4px; the node is recreated through `@for (n of [count]; track n)` — an unchanged counter is not animated |
-| An empty column (from 768px) | collapses into a 44px strip with a vertical heading (`writing-mode: vertical-rl`), the width is a `transition` on `--motion-base`; the heading fades in anew (`kb-head-in` / `kb-strip-in` — two names, so that the class change restarts the animation). It stays a drop target: no placeholder is drawn in it, the strip is highlighted with a dashed line |
+| An empty column (from 768px), and Draft / Closed / Archived until the reader opens them | a 44px strip with a count and a vertical heading (`writing-mode: vertical-rl`); a press on a strip with cards opens it, remembered per device (`kanban.openLanes`), and a search opens every lane with a match; the width is a `transition` on `--motion-base`; the heading fades in anew (`kb-head-in` / `kb-strip-in` — two names, so that the class change restarts the animation). It stays a drop target: no placeholder is drawn in it |
+| A card is being dragged | the columns that take it get a dashed outline, the one under the pointer an accent one, the rest fade to 0.5; a drop on a column that doesn't take it says why |
 | "Landing" after a move | `tcard-settle` in `task-card`, `--motion-slow` |
 
 Expected side effects, not bugs: a cancelled drag plays the card's entrance in place; on a phone, switching the column tab plays the entrance of its cards (`display: none` → visible restarts CSS animations).

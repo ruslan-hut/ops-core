@@ -4,8 +4,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { PRIORITIES, Priority, TaskSummary, TaskStatus } from '../../shared/models';
 import { TasksStore } from '../../state/tasks.store';
 import { PermissionService } from '../../core/permissions.service';
-import { TaskMovesService } from './task-moves.service';
-import { MENU_STATUSES, RouteBlock } from '../../shared/status-route';
+import { MoveOption, TaskMovesService } from './task-moves.service';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
@@ -97,17 +96,7 @@ export class TaskInlinePickComponent {
     this.field() === 'status' ? this.task().status : this.task().priority);
 
   /** Every status but the current one, with its route or why not. */
-  protected readonly statusOptions = computed(() => {
-    const t = this.task();
-    const out: { to: TaskStatus; via: TaskStatus[]; block?: RouteBlock }[] =
-      MENU_STATUSES.filter((to) => to !== t.status).map((to) => {
-        const r = this.perms.statusRoute(t, to);
-        return 'path' in r ? { to, via: r.path.slice(0, -1) } : { to, via: [], block: r.block };
-      });
-    // Archiving is not a status to route to: one move, from a closed task.
-    if (this.perms.canMoveTask(t, 'archived')) out.push({ to: 'archived', via: [] });
-    return out;
-  });
+  protected readonly statusOptions = computed(() => this.moves.options(this.task()));
 
   /** The values offered besides the current one; for status, the ones that
    *  can be picked (no select at all when there are none). */
@@ -117,18 +106,10 @@ export class TaskInlinePickComponent {
     return this.perms.canEditTask(t) ? PRIORITIES.map((p) => p.key).filter((k) => k !== t.priority) : [];
   });
 
-  protected statusText(o: { to: TaskStatus; via: TaskStatus[]; block?: RouteBlock }): string {
+  protected statusText(o: MoveOption): string {
     const name = this.translate.instant('task.status.' + o.to);
-    const t = this.task();
-    if (o.block) {
-      return name + ' — ' + this.translate.instant('statusRoute.block.' + o.block, {
-        name: t.reviewer?.name || t.reviewer?.email || '',
-      });
-    }
-    if (!o.via.length) return name;
-    return name + ' — ' + this.translate.instant('statusRoute.via', {
-      steps: o.via.map((s) => this.translate.instant('task.status.' + s)).join(' → '),
-    });
+    const hint = this.moves.optionHint(this.task(), o);
+    return hint ? name + ' — ' + hint : name;
   }
 
   protected label(v: string): string {

@@ -2,12 +2,13 @@ import { finalize } from 'rxjs';
 import { accessErrorText } from '../../core/access-errors';
 import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener,
-  computed, effect, inject, input, output, signal, untracked, viewChild
+  Injector, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild
 } from '@angular/core';
 import { DatePipe, NgTemplateOutlet, formatDate } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { mentionAudience as audienceOf } from '../work/task-mentions';
+import { CdkTrapFocus } from '@angular/cdk/a11y';
 import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-drop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
@@ -41,6 +42,7 @@ import { AccessBlockComponent } from '../../../ui/primitives/access-block.compon
 import { formatElapsed, formatMinutes } from '../../shared/duration';
 import { entryFlag, flagIcon, justLoggedEntry } from '../../shared/time-entry';
 import { TimelineDay, TimelineItem, buildTimeline, groupByDay, partRows, quoteText, timelineCounts } from './task-timeline';
+let nextPanelId = 0;
 const partRowsCount = (parts: Task[]) => partRows(parts).length;
 import { DeadlinePickComponent } from '../work/deadline-pick.component';
 import { SnoozePickComponent } from './snooze-pick.component';
@@ -110,7 +112,7 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
 @Component({
   selector: 'op-task-panel',
   standalone: true,
-  imports: [TaskPartsComponent, 
+  imports: [CdkTrapFocus, TaskPartsComponent,
     AccessBlockComponent,
     DeadlinePickComponent,
     SnoozePickComponent,
@@ -901,7 +903,8 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
     <div class="tp__scrim" (click)="close.emit()" role="presentation"></div>
 
     <aside class="tp" [class.tp--full]="fullscreen()" [class.tp--view]="!editMode()"
-           [attr.data-field-help]="editMode() ? null : 'off'" role="dialog" aria-modal="true">
+           [attr.data-field-help]="editMode() ? null : 'off'" role="dialog" aria-modal="true"
+           #dialog tabindex="-1" cdkTrapFocus [attr.aria-labelledby]="titleId">
       @if (task(); as t) {
         <header class="tp__head">
           <div class="tp__head-main">
@@ -1060,7 +1063,7 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
               </div>
             }
             @if (editingTitle()) {
-              <input class="tp__title-edit"
+              <input class="tp__title-edit" [id]="titleId"
                      [(ngModel)]="titleDraft"
                      (keyup.enter)="commitTitle(t)"
                      (keydown.escape)="cancelTitle(); $event.stopPropagation()"
@@ -1068,7 +1071,7 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
                      [attr.aria-label]="'task.fields.title' | translate"
                      autofocus />
             } @else {
-              <h2 class="ds-h2 tp__title"
+              <h2 class="ds-h2 tp__title" [id]="titleId"
                   [class.tp__title--editable]="canEdit(t)"
                   (click)="canEdit(t) && startEditTitle(t)">{{ t.title }}</h2>
             }
@@ -2214,6 +2217,13 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
   ],
 })
 export class TaskPanelComponent {
+  constructor() {
+    const opener = document.activeElement as HTMLElement | null;
+    inject(DestroyRef).onDestroy(() => {
+      if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
+    });
+  }
+
   readonly taskId = input.required<string>();
   readonly close = output<void>();
   /** Emitted when the user clicks the parent breadcrumb or a subtask
@@ -2223,6 +2233,24 @@ export class TaskPanelComponent {
   /** Set true by hosts that handle (switchTo) in-place (e.g. kanban).
    *  Default false → openParent navigates to /kanban and closes. */
   readonly embedded = input(false);
+
+  /** Opens on the send-back form — for a host whose own button already asked
+   *  for it. */
+  readonly startReturn = input(false);
+
+  protected readonly titleId = `tp-title-${nextPanelId++}`;
+  private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
+  private readonly injector = inject(Injector);
+
+  /** The drawer is modal: focus goes into it when it opens or swaps to
+   *  another task, and back to where it was when it closes. */
+  private readonly holdFocus = effect(() => {
+    this.taskId();
+    afterNextRender(() => {
+      const el = this.dialog()?.nativeElement;
+      if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    }, { injector: this.injector });
+  });
 
   private readonly tasks     = inject(TasksStore);
   readonly session   = inject(SessionStore);
@@ -3836,6 +3864,13 @@ export class TaskPanelComponent {
 
   protected readonly returnReasons = RETURN_REASONS;
   protected readonly returnForm = signal(false);
+  private returnOpenedFor = '';
+  private readonly openReturnFor = effect(() => {
+    const t = this.task();
+    if (!this.startReturn() || !t || t.id === this.returnOpenedFor || !this.perms.canAcceptTask(t)) return;
+    this.returnOpenedFor = t.id;
+    untracked(() => this.openReturn());
+  });
   protected readonly returnReason = signal<ReturnReason | ''>('');
   protected returnNote = '';
 

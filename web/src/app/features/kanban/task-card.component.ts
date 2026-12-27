@@ -1,36 +1,41 @@
-import { Component, Input, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { Router } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
-import { TaskSummary } from '../../shared/models';
+import { TaskSummary, isClosedStatus } from '../../shared/models';
 import { taskColor } from '../../shared/task-color';
 import { PlaybooksStore } from '../../state/playbooks.store';
 import { ProjectsStore } from '../../state/projects.store';
+import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { PrioDotComponent } from '../../../ui/primitives/prio-dot.component';
 import { markClass } from '../../../ui/colors';
-import { overdueForDoer } from '../../shared/task-overdue';
+import { deadlineOnDoer, overdueForDoer, reviewOverdue } from '../../shared/task-overdue';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Component({
   selector: 'op-task-card',
   standalone: true,
-  imports: [DatePipe, TranslateModule, ChipComponent, IconComponent, PrioDotComponent],
+  imports: [DatePipe, RouterLink, TranslateModule, ButtonComponent, ChipComponent, IconComponent, PrioDotComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="tcard task-card"
+    <div class="tcard"
          [class]="markClass(color())"
          [class.tcard--banded]="!!projectName()"
-         [class.tcard--selected]="selected"
-         [class.tcard--settled]="settled"
-         [class.tcard--corner]="showCheckbox || (settled && task.status === 'closed')">
-      @if (showCheckbox) {
-        <span class="tcard__check" [class.tcard__check--on]="selected">
-          @if (selected) { <ds-icon name="check" [size]="12" /> }
+         [class.tcard--selected]="selected()"
+         [class.tcard--grab]="grabbable()"
+         [class.tcard--settled]="settled()"
+         [class.tcard--corner]="showCheckbox() || (settled() && task().status === 'closed')">
+      @if (showCheckbox()) {
+        <span class="tcard__check" [class.tcard__check--on]="selected()">
+          @if (selected()) { <ds-icon name="check" [size]="12" /> }
         </span>
       }
 
-      @if (settled && task.status === 'closed') {
+      @if (settled() && task().status === 'closed') {
         <svg class="tcard__done" viewBox="0 0 24 24" aria-hidden="true">
           <path class="tcard__done-path" d="M5 12.5l4.5 4.5L19 7.5" fill="none" />
         </svg>
@@ -47,18 +52,21 @@ import { overdueForDoer } from '../../shared/task-overdue';
         </div>
       }
 
-      <ds-prio-dot class="tcard__prio" [priority]="task.priority" />
+      <ds-prio-dot class="tcard__prio" [priority]="task().priority" />
 
-      @if (task.restricted || task.kpiBonus || isOverdue()) {
+      @if (task().restricted || task().kpiBonus || isOverdue() || reviewLate()) {
       <div class="tcard__chips">
-        @if (task.restricted) {
+        @if (task().restricted) {
           <ds-chip variant="access" token="restricted" size="sm" [attr.title]="'task.restricted' | translate"
                    [attr.aria-label]="'task.restricted' | translate">
             <ds-icon name="lock" [size]="12" />
           </ds-chip>
         }
-        @if (task.kpiBonus) {
-          <ds-chip variant="neutral" size="sm">\${{ task.kpiBonus }}</ds-chip>
+        @if (task().kpiBonus) {
+          <ds-chip variant="neutral" size="sm">\${{ task().kpiBonus }}</ds-chip>
+        }
+        @if (reviewLate()) {
+          <ds-chip variant="status" token="blocked" size="sm">{{ 'kanban.card.reviewOverdue' | translate }}</ds-chip>
         }
         @if (isOverdue()) {
           <ds-chip variant="status" token="blocked" size="sm">
@@ -72,15 +80,22 @@ import { overdueForDoer } from '../../shared/task-overdue';
       </div>
       }
 
-      <div class="tcard__title">{{ task.title }}</div>
+      <!-- The card opens on a click anywhere; this button is that same click for
+           the keyboard and a screen reader. -->
+      <button type="button" class="tcard__title" [attr.data-task]="task().id"
+              aria-keyshortcuts="M" [attr.aria-pressed]="showCheckbox() ? selected() : null">{{ task().title }}</button>
 
-      @if (task.processName) {
-        <div class="tcard__meta">{{ task.processName }}</div>
+      @if (task().processName) {
+        <div class="tcard__meta">{{ task().processName }}</div>
       }
-      @if (task.deadline) {
-        <div class="tcard__meta tcard__meta--deadline ds-tabular">
+      @if (task().deadline) {
+        <div class="tcard__meta tcard__meta--deadline ds-tabular" [class.tcard__meta--soon]="dueSoon()">
           <ds-icon name="event" [size]="12" />
-          {{ task.deadline | date:'d MMM, HH:mm' }}
+          @switch (dueDay()) {
+            @case ('today') { {{ 'kanban.card.dueToday' | translate:{ time: (task().deadline | date:'HH:mm') } }} }
+            @case ('tomorrow') { {{ 'kanban.card.dueTomorrow' | translate:{ time: (task().deadline | date:'HH:mm') } }} }
+            @default { {{ task().deadline | date:'d MMM, HH:mm' }} }
+          }
         </div>
       }
 
@@ -97,31 +112,40 @@ import { overdueForDoer } from '../../shared/task-overdue';
         </div>
       }
 
-      @if (task.status === 'blocked' && task.blockedReason) {
+      @if (task().status === 'blocked' && task().blockedReason) {
         <div class="tcard__blocked">
           <ds-icon name="block" [size]="12" />
-          <span class="tcard__blocked-text">{{ task.blockedReason }}</span>
+          <span class="tcard__blocked-text">{{ task().blockedReason }}</span>
         </div>
       }
 
-      @if (task.linkedRunId) {
-        <div class="tcard__run" role="link" tabindex="0"
-             (click)="navigateToRun($event)"
-             (keydown.enter)="navigateToRun($event)"
-             (keydown.space)="navigateToRun($event)">
+      @if (task().linkedRunId) {
+        <a class="tcard__run" [routerLink]="['/runs', task().linkedRunId]" draggable="false"
+           (click)="$event.stopPropagation()">
           <ds-icon name="rocket_launch" [size]="12" />
-          <span class="tcard__run-name">{{ runName() }}</span>
-        </div>
+          <span class="tcard__run-name">{{ runName() || ('kanban.card.run' | translate) }}</span>
+        </a>
       }
 
-      @if (task.steps.length) {
+      @if (task().steps.length) {
         <div class="tcard__progress">
           <div class="tcard__progress-label">
-            {{ 'kanban.card.stepsCount' | translate:{ done: doneCount(), total: task.steps.length } }}
+            {{ 'kanban.card.stepsCount' | translate:{ done: doneCount(), total: task().steps.length } }}
           </div>
           <div class="tcard__bar">
             <div class="tcard__bar-fill" [style.width.%]="progress()"></div>
           </div>
+        </div>
+      }
+
+      @if (canAccept()) {
+        <div class="tcard__answer" (click)="$event.stopPropagation()">
+          <ds-button variant="primary" size="sm" [disabled]="busy()" (click)="accept.emit()">
+            {{ 'stages.awaiting_acceptance.cta.accept' | translate }}
+          </ds-button>
+          <ds-button variant="secondary" size="sm" [disabled]="busy()" (click)="sendBack.emit()">
+            {{ 'taskPanel.review.sendBack' | translate }}
+          </ds-button>
         </div>
       }
     </div>
@@ -135,7 +159,7 @@ import { overdueForDoer } from '../../shared/task-overdue';
       width: 18px; height: 18px; flex-shrink: 0;
       display: flex; align-items: center; justify-content: center;
       border-radius: var(--radius-pill);
-      background: var(--accent-soft); color: var(--accent);
+      background: var(--accent-soft); color: var(--accent-soft-fg);
       font-family: var(--font-compact-narrow);
       font-weight: 600; font-size: 0.5625rem; text-transform: uppercase;
     }
@@ -155,7 +179,7 @@ import { overdueForDoer } from '../../shared/task-overdue';
       border-radius: var(--radius-md);
       padding: var(--density-card-y) 0.75rem;
       box-shadow: var(--shadow-card);
-      cursor: grab;
+      cursor: pointer;
       transition: box-shadow var(--motion-fast) var(--motion-ease),
                   transform var(--motion-fast) var(--motion-ease),
                   background var(--motion-fast) var(--motion-ease);
@@ -177,7 +201,9 @@ import { overdueForDoer } from '../../shared/task-overdue';
       box-shadow: var(--shadow-card-hover);
       transform: translateY(-1px);
     }
-    .tcard:active { cursor: grabbing; }
+    .tcard--grab { cursor: grab; }
+    .tcard--grab:active { cursor: grabbing; }
+    .tcard:has(.tcard__title:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
     /* Selection is the one place a ring is the right answer: it has to beat
        the surface step, and inset keeps the card its own width. */
     .tcard--selected {
@@ -241,12 +267,18 @@ import { overdueForDoer } from '../../shared/task-overdue';
       color: var(--text-primary);
       line-height: 1.3;
       overflow-wrap: anywhere;
+      display: block; width: 100%;
+      background: none; border: none; padding-block: 0; padding-left: 0;
+      font-family: inherit; text-align: left; cursor: inherit;
     }
+    .tcard__title:focus-visible { outline: none; }
     .tcard__meta {
       font-size: 0.6875rem; color: var(--text-muted); margin-top: 0.25rem;
       display: inline-flex; align-items: center; gap: 0.25rem;
     }
     .tcard__meta--deadline { color: var(--text-secondary); }
+    .tcard__meta--soon { color: var(--priority-high-fg); font-weight: 600; }
+    .tcard__answer { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.5rem; }
 
     .tcard__progress { margin-top: 0.5rem; }
     .tcard__progress-label { font-size: 0.625rem; color: var(--text-muted); margin-bottom: 0.1875rem; }
@@ -279,8 +311,8 @@ import { overdueForDoer } from '../../shared/task-overdue';
     .tcard__run {
       margin-top: 0.25rem;
       display: inline-flex; align-items: center; gap: 0.25rem;
-      font-size: 0.625rem; color: var(--accent);
-      cursor: pointer;
+      font-size: 0.6875rem; color: var(--accent);
+      text-decoration: none; cursor: pointer;
       max-width: 100%; overflow: hidden;
     }
     .tcard__run:hover { text-decoration: underline; }
@@ -317,23 +349,38 @@ import { overdueForDoer } from '../../shared/task-overdue';
   `]
 })
 export class TaskCardComponent {
+  private readonly pbStore = inject(PlaybooksStore);
+  private readonly projectsStore = inject(ProjectsStore);
+
+  readonly task = input.required<TaskSummary>();
+  /** The board's clock: what "today" and "overdue" are measured against. */
+  readonly now = input.required<number>();
+  readonly selected = input(false);
+  readonly showCheckbox = input(false);
+  /** The reader may drag it — only then does it look draggable. */
+  readonly grabbable = input(false);
+  /** The task waits for the reader to accept it. */
+  readonly canAccept = input(false);
+  readonly busy = input(false);
+  /** True right after an optimistic status move — plays the settle flash. */
+  readonly settled = input(false);
+  readonly accept = output<void>();
+  readonly sendBack = output<void>();
 
   /** The first responsible person's display name, falling back to the
    *  explicit owner_email. Empty when nobody is on the task — which the
    *  template reads as "don't render the row". */
-  assignee(): string {
-    const first = (this.task.responsible ?? [])[0];
+  protected readonly assignee = computed(() => {
+    const first = (this.task().responsible ?? [])[0];
     if (first) return first.name || first.email;
-    return this.task.ownerEmail ?? '';
-  }
+    return this.task().ownerEmail ?? '';
+  });
 
   /** How many assignees beyond the first, for the "+N" affordance. */
-  extraAssignees(): number {
-    return Math.max(0, (this.task.responsible ?? []).length - 1);
-  }
+  protected readonly extraAssignees = computed(() => Math.max(0, (this.task().responsible ?? []).length - 1));
 
   /** Two-letter initials; falls back to the email's local part. */
-  initials(input: string): string {
+  protected initials(input: string): string {
     if (!input) return '?';
     const base = input.includes('@') ? input.split('@')[0] : input;
     const parts = base.split(/[\s.\-_]+/).filter(Boolean);
@@ -342,65 +389,58 @@ export class TaskCardComponent {
     return parts[0][0] + parts[1][0];
   }
 
-  private readonly pbStore = inject(PlaybooksStore);
-  private readonly projectsStore = inject(ProjectsStore);
-  private readonly router  = inject(Router);
-
-  @Input({ required: true }) task!: TaskSummary;
-  @Input() selected = false;
-  @Input() showCheckbox = false;
-  /** True right after an optimistic status move — plays the settle flash. */
-  @Input() settled = false;
-
-  runName(): string {
-    if (!this.task.linkedRunId) return '';
-    const run = this.pbStore.runs().find((r) => r.id === this.task.linkedRunId);
-    return run?.name ?? this.task.linkedRunId;
-  }
+  /** The run's name; empty until the runs have loaded, or when the reader
+   *  can't see this one. */
+  protected readonly runName = computed(() =>
+    this.pbStore.runs().find((r) => r.id === this.task().linkedRunId)?.name ?? '');
 
   /** The colour mark the card wears: the project's, or the task's own when
    *  it belongs to none (shared/task-color.ts). */
-  color(): string {
-    return taskColor(this.task, this.projectsStore.byId(this.task.linkedProjectId ?? ''));
-  }
+  protected readonly color = computed(() =>
+    taskColor(this.task(), this.projectsStore.byId(this.task().linkedProjectId ?? '')));
 
   protected readonly markClass = markClass;
 
   /** Project name for the card badge — resolved from ProjectsStore.
    *  Empty when the task isn't linked to a project or the project
    *  isn't loaded yet (the badge then doesn't render). */
-  projectName(): string {
-    const id = this.task.linkedProjectId;
-    if (!id) return '';
-    return this.projectsStore.byId(id)?.name ?? '';
-  }
+  protected readonly projectName = computed(() => {
+    const id = this.task().linkedProjectId;
+    return id ? this.projectsStore.byId(id)?.name ?? '' : '';
+  });
 
-  navigateToRun(e: Event): void {
-    e.stopPropagation();
-    e.preventDefault();
-    if (this.task.linkedRunId) {
-      this.router.navigate(['/runs', this.task.linkedRunId]);
-    }
-  }
-
-  doneCount(): number { return this.task.steps.filter((s) => s.done).length; }
-  progress(): number {
-    const total = this.task.steps.length;
+  protected readonly doneCount = computed(() => this.task().steps.filter((s) => s.done).length);
+  protected readonly progress = computed(() => {
+    const total = this.task().steps.length;
     return total === 0 ? 0 : (this.doneCount() / total) * 100;
-  }
-  isOverdue(): boolean {
-    return overdueForDoer(this.task);
-  }
+  });
 
-  /** Whole calendar-days the task is overdue. Returns 0 if not overdue
-   *  or if the deadline is later than the current moment but on the
-   *  same calendar day (so the chip stays as plain "overdue" within the
-   *  first 24h instead of jumping to "1d"). */
-  daysOverdue(): number {
-    if (!this.task.deadline) return 0;
-    const due = new Date(this.task.deadline).getTime();
-    const now = Date.now();
-    if (due >= now) return 0;
-    return Math.floor((now - due) / (24 * 60 * 60 * 1000));
-  }
+  protected readonly isOverdue = computed(() => overdueForDoer(this.task(), this.now()));
+  protected readonly reviewLate = computed(() => reviewOverdue(this.task(), this.now()));
+
+  /** Whole 24-hour spans past the deadline; 0 within the first, so the chip
+   *  stays a plain "overdue". */
+  protected readonly daysOverdue = computed(() => {
+    const d = this.task().deadline;
+    return d ? Math.max(0, Math.floor((this.now() - Date.parse(d)) / DAY_MS)) : 0;
+  });
+
+  /** Today and tomorrow are said in words while the task is open. */
+  protected readonly dueDay = computed<'today' | 'tomorrow' | 'later'>(() => {
+    const d = this.task().deadline;
+    if (!d || isClosedStatus(this.task().status)) return 'later';
+    const day = new Date(d).toDateString();
+    const next = new Date(this.now());
+    if (day === next.toDateString()) return 'today';
+    next.setDate(next.getDate() + 1);
+    return day === next.toDateString() ? 'tomorrow' : 'later';
+  });
+
+  /** Due within a day, and still the doers' to keep. */
+  protected readonly dueSoon = computed(() => {
+    const d = this.task().deadline;
+    if (!d || !deadlineOnDoer(this.task())) return false;
+    const left = Date.parse(d) - this.now();
+    return left >= 0 && left < DAY_MS;
+  });
 }

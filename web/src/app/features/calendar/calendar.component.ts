@@ -65,7 +65,7 @@ interface DayCell {
               [options]="scopeOptions()"
               [value]="scope()"
               [ariaLabel]="'kanban.scope.label' | translate"
-              [style.--seg-accent]="'var(--domain-work)'"
+              [style.--seg-accent]="'var(--accent-soft-fg)'"
               [style.--seg-accent-soft]="'var(--domain-work-soft)'"
               (change)="setScope($event)" />
       <ds-help-tip class="cal__scope-help" [text]="'fieldHelp.calendar.scope' | translate" />

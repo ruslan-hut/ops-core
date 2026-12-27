@@ -97,7 +97,7 @@ function readProjectsScope(): 'mine' | 'all' {
         <ds-seg [manual]="true" class="pj__views" [inline]="true" iconOnly="mobile"
                 [options]="viewOptions()" [value]="'projects'"
                 [ariaLabel]="'projects.views.label' | translate"
-                [style.--seg-accent]="'var(--domain-work)'"
+                [style.--seg-accent]="'var(--accent-soft-fg)'"
                 [style.--seg-accent-soft]="'var(--domain-work-soft)'"
                 (change)="switchView($any($event))" />
         <!-- An icon on a phone: the FAB there creates tasks, not projects. -->
@@ -118,7 +118,7 @@ function readProjectsScope(): 'mine' | 'all' {
                 [options]="scopeOptions()"
                 [value]="scope()"
                 [ariaLabel]="'projects.scope.label' | translate"
-                [style.--seg-accent]="'var(--domain-work)'"
+                [style.--seg-accent]="'var(--accent-soft-fg)'"
                 [style.--seg-accent-soft]="'var(--domain-work-soft)'"
                 (change)="setScope($event)" />
         <ds-help-tip class="ds-hide-phone" [text]="'fieldHelp.projects.scope' | translate" />
