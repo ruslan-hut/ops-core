@@ -4,6 +4,12 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Fixed — goods and services: VAT is a line, not a discrepancy (T7ce2e7ed)
+
+- An invoice with prices before VAT no longer asks for a check: when its lines
+  and the printed VAT make the total, the list, here and in 1C, gets a «ПДВ»
+  line. Files read before this stay as they were.
+
 ### Added — taking a hand-in back from review
 
 - Whoever does a task can take it back from review themselves: "Undo" right

@@ -303,6 +303,59 @@ func TestSummarize(t *testing.T) {
 	}
 }
 
+func TestSummarizeVAT(t *testing.T) {
+	doc := func(number, total, vat, name, amount string) ReceiptDoc {
+		return receiptDocOf(receiptAnswer{IsDocument: true, DocType: DocTypeInvoice, Number: number,
+			Total: total, VAT: vat, Lines: []DocLine{{Name: name, Quantity: "1", Amount: amount}}}, "")
+	}
+	const diff = "Розбіжність з підсумком Рахунок №1"
+	for _, tc := range []struct {
+		name  string
+		docs  []ReceiptDoc
+		items []ItemRow
+		check string
+		total string
+	}{
+		{"prices without VAT", []ReceiptDoc{doc("1", "1 200,00", " 200,00 ", "Папір", "1000.00")},
+			[]ItemRow{{Name: "Папір", Quantity: "1.000", Amount: "1000.00"}, {Name: "ПДВ", Amount: "200.00"}}, "", "1200.00"},
+		{"VAT in the prices", []ReceiptDoc{doc("1", "1200.00", "200.00", "Папір", "1200.00")},
+			[]ItemRow{{Name: "Папір", Quantity: "1.000", Amount: "1200.00"}}, "", "1200.00"},
+		{"VAT a kopeck off the gap", []ReceiptDoc{doc("1", "1200.00", "199.99", "Папір", "1000.00")},
+			[]ItemRow{{Name: "Папір", Quantity: "1.000", Amount: "1000.00"}, {Name: diff, Amount: "200.00", Difference: true}},
+			DocCheckMismatch, "1200.00"},
+		{"VAT not read", []ReceiptDoc{doc("1", "1200.00", "", "Папір", "1000.00")},
+			[]ItemRow{{Name: "Папір", Quantity: "1.000", Amount: "1000.00"}, {Name: diff, Amount: "200.00", Difference: true}},
+			DocCheckMismatch, "1200.00"},
+		{"two invoices", []ReceiptDoc{doc("1", "1200.00", "200.00", "Папір", "1000.00"), doc("2", "600.00", "100.00", "Фарба", "500.00")},
+			[]ItemRow{{Name: "Папір", Quantity: "1.000", Amount: "1000.00"}, {Name: "ПДВ", Amount: "300.00"},
+				{Name: "Фарба", Quantity: "1.000", Amount: "500.00"}}, "", "1800.00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var fs []AutoFile
+			for i, d := range tc.docs {
+				sha := fmt.Sprintf("s%d", i+1)
+				fs = append(fs, doneFile(sha, sha+".pdf", d))
+			}
+			s := Summarize(fs)
+			for sha, v := range s.Verdict {
+				if v.Check != tc.check {
+					t.Errorf("%s: check %q, want %q", sha, v.Check, tc.check)
+				}
+			}
+			var got []ItemRow
+			for _, it := range s.Items {
+				got = append(got, ItemRow{Name: it.Name, Quantity: it.Quantity, Amount: it.Amount, Difference: it.Difference})
+			}
+			if fmt.Sprint(got) != fmt.Sprint(tc.items) {
+				t.Errorf("items\n got %v\nwant %v", got, tc.items)
+			}
+			if fmt.Sprint(s.Totals) != fmt.Sprint([]CurrencyTotal{{"UAH", tc.total}}) {
+				t.Errorf("totals %v, want %s", s.Totals, tc.total)
+			}
+		})
+	}
+}
+
 func TestDuplicateBySellerMomentAndTotal(t *testing.T) {
 	a := ReceiptDoc{Type: DocTypeReceipt, SellerName: "ТОВ «Кава Плюс»", DateTime: "2026-12-03T10:15", Total: "40.00"}
 	b := a

@@ -52,6 +52,7 @@ type ReceiptDoc struct {
 	DateTime     string    `bson:"date_time,omitempty"     json:"dateTime,omitempty"`
 	Currency     string    `bson:"currency,omitempty"      json:"currency,omitempty"`
 	Total        string    `bson:"total,omitempty"         json:"total,omitempty"`
+	VAT          string    `bson:"vat,omitempty"           json:"vat,omitempty"`
 	Lines        []DocLine `bson:"lines,omitempty"         json:"lines,omitempty"`
 	Model        string    `bson:"model,omitempty"         json:"-"`
 }
@@ -66,6 +67,7 @@ type receiptAnswer struct {
 	DateTime     string    `json:"dateTime"`
 	Currency     string    `json:"currency"`
 	Total        string    `json:"total"`
+	VAT          string    `json:"vat"`
 	Lines        []DocLine `json:"lines"`
 }
 
@@ -81,6 +83,7 @@ var receiptSchema = map[string]any{
 		"dateTime":     str(),
 		"currency":     str(),
 		"total":        str(),
+		"vat":          str(),
 		"lines": map[string]any{
 			"type": "array",
 			"items": map[string]any{
@@ -94,7 +97,7 @@ var receiptSchema = map[string]any{
 		},
 	},
 	"required": []string{"isDocument", "docType", "sellerName", "sellerCode", "fiscalNumber", "number",
-		"dateTime", "currency", "total", "lines"},
+		"dateTime", "currency", "total", "vat", "lines"},
 	"additionalProperties": false,
 }
 
@@ -111,6 +114,7 @@ Fields:
 - dateTime: when it was issued, as YYYY-MM-DDTHH:MM, or YYYY-MM-DD when no time is printed.
 - currency: ISO 4217 code (UAH for грн, гривня); UAH for a Ukrainian document that prints no currency.
 - total: the document's total to pay (СУМА, ВСЬОГО, До сплати), as digits with a dot before kopecks (1234.50), no spaces, no currency.
+- vat: the document's total VAT as printed (Сума ПДВ, ПДВ 20%, у т.ч. ПДВ), written like total; empty when no VAT sum is printed. Never work it out from a rate.
 - lines: every line of goods or services in printed order: name as printed (without article codes and prices), quantity as printed (digits with a dot, empty when not printed), amount — the line's sum as printed (not the unit price). A discount or a return printed as its own line is a line with a negative amount (-15.00). Leave out lines that are not goods or services: VAT, change, card payment, rounding.
 
 Leave a field empty when it is not on the file or not legible.`
@@ -205,6 +209,7 @@ func receiptDocOf(a receiptAnswer, model string) ReceiptDoc {
 		DateTime:     normalDateTime(a.DateTime),
 		Currency:     CurrencyCode(a.Currency),
 		Total:        strings.TrimSpace(a.Total),
+		VAT:          strings.TrimSpace(a.VAT),
 		Model:        model,
 	}
 	switch d.Type {
@@ -351,8 +356,8 @@ type docLine struct {
 
 // docSums turns a read document into the lines the list counts and the
 // document's total, and says what a person should look at. The list always
-// adds up to the documents' totals: when the lines don't, a line for the
-// difference makes them.
+// adds up to the documents' totals: when the lines don't, a line for the VAT
+// the prices leave out, or else for the difference, makes them.
 func docSums(d ReceiptDoc, fileName string) (lines []docLine, total int64, check string) {
 	if !d.IsDocument {
 		return nil, 0, ""
@@ -374,10 +379,13 @@ func docSums(d ReceiptDoc, fileName string) (lines []docLine, total int64, check
 		sum += kop
 	}
 	total, read := parseKop(d.Total)
+	vat, vatRead := parseKop(d.VAT)
 	switch {
 	case read && len(lines) == 0:
 		// The sum is there, the goods are not legible: one line for the document.
 		lines = []docLine{{Name: label, Kop: total, Currency: d.Currency}}
+	case read && sum != total && vatRead && sum+vat == total:
+		lines = append(lines, docLine{Name: "ПДВ", Kop: vat, Currency: d.Currency})
 	case read && sum != total:
 		lines = append(lines, docLine{Name: "Розбіжність з підсумком " + label, Kop: total - sum, Currency: d.Currency})
 		check = DocCheckMismatch

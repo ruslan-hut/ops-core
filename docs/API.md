@@ -4206,8 +4206,12 @@ limit, upstream, truncated) is tried again at 30 s and 2 min, then the file is
 `failed` and `POST …/archive/retry` reads it again. Each file is a document or
 not (`doc.isDocument`); a document carries its type (`receipt`, `invoice`,
 `waybill`, `payment`, `other`), seller, fiscal number, number, date-time, currency (none
-read = UAH), total and lines `{name, quantity, amount}`. The model never adds
-up: the code does, in kopecks. A document whose lines do not make its total
+read = UAH), total, `vat` (the VAT sum as printed, absent when none is or the
+file was read before the field) and lines `{name, quantity, amount}`. The model
+never adds up: the code does, in kopecks. When the prices leave VAT out — the
+lines and `vat` make the total to the kopeck — the VAT is a line of its own,
+«ПДВ», without a quantity and with no `check`; several documents' VAT in one
+currency is one line. Any other document whose lines do not make its total
 gets `check: lines_mismatch` and a line "Difference from the total of <document>" (in Ukrainian)
 for the difference; no total read → `no_total`, the lines' sum is taken;
 neither → `no_amount`. A document with a total and no lines is one line named
