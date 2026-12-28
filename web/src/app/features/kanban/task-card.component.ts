@@ -141,11 +141,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
       @if (decision(); as d) {
         <div class="tcard__answer" (click)="$event.stopPropagation()">
-          <ds-button variant="primary" size="sm" [tabStop]="tabStop()" [disabled]="busy()" (click)="accept.emit()">
+          <ds-button variant="primary" size="toolbar" [tabStop]="tabStop()" [disabled]="busy()" (click)="accept.emit()">
             {{ (d === 'accept' ? 'myTasks.accept.take' : 'myTasks.review.accept') | translate }}
           </ds-button>
-          <ds-button variant="secondary" size="sm" [tabStop]="tabStop()" [disabled]="busy()" (click)="sendBack.emit()">
-            {{ (d === 'accept' ? 'myTasks.accept.return' : 'myTasks.review.return') | translate }}
+          @let back = (d === 'accept' ? 'myTasks.accept.return' : 'myTasks.review.return') | translate;
+          <ds-button variant="secondary" size="icon" [ariaLabel]="back" [title]="back"
+                     [tabStop]="tabStop()" [disabled]="busy()" (click)="sendBack.emit()">
+            <ds-icon name="undo" [size]="16" />
           </ds-button>
         </div>
       }
@@ -279,7 +281,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
     }
     .tcard__meta--deadline { color: var(--text-secondary); }
     .tcard__meta--soon { color: var(--priority-high-fg); font-weight: 600; }
-    .tcard__answer { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.5rem; }
+    .tcard__answer { display: flex; gap: 0.375rem; margin-top: 0.5rem; }
 
     .tcard__progress { margin-top: 0.5rem; }
     .tcard__progress-label { font-size: 0.625rem; color: var(--text-muted); margin-bottom: 0.1875rem; }

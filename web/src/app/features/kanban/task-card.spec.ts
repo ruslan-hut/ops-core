@@ -53,6 +53,13 @@ describe('TaskCardComponent', () => {
     expect(render({ status: 'awaiting_review' }, { decision: 'review' }).querySelector('.tcard__answer')!.textContent).toContain('myTasks.review.accept');
   });
 
+  it('names the icon-only send-back button', () => {
+    const back = (decision: string) => render({}, { decision }).querySelector('.tcard__answer .ds-btn--icon')!.getAttribute('aria-label');
+    expect(back('accept')).toBe('myTasks.accept.return');
+    TestBed.resetTestingModule();
+    expect(back('review')).toBe('myTasks.review.return');
+  });
+
   it('never shows a raw run id', () => {
     expect(render({ linkedRunId: 'RUN-abc123' }).querySelector('.tcard__run')!.textContent).toContain('kanban.card.run');
   });

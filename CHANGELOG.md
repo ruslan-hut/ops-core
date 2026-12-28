@@ -10,6 +10,11 @@ All notable changes to OpsCore will be documented here.
   and the printed VAT make the total, the list, here and in 1C, gets a «ПДВ»
   line. Files read before this stay as they were.
 
+### Changed — board cards: the answer takes one row
+
+- "Return to author" / "Send back" on a card is an icon button with a tooltip,
+  beside "Take the task" / "Approve work", which keeps its words.
+
 ### Added — taking a hand-in back from review
 
 - Whoever does a task can take it back from review themselves: "Undo" right
