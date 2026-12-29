@@ -43,18 +43,21 @@ type DocLine struct {
 // ReceiptDoc is what one file of an archive turned out to be. Sums are kept
 // as read; what they add up to is computed by the code (docSums).
 type ReceiptDoc struct {
-	IsDocument   bool      `bson:"is_document"             json:"isDocument"`
-	Type         string    `bson:"type,omitempty"          json:"type,omitempty"`
-	SellerName   string    `bson:"seller_name,omitempty"   json:"sellerName,omitempty"`
-	SellerCode   string    `bson:"seller_code,omitempty"   json:"sellerCode,omitempty"`
-	FiscalNumber string    `bson:"fiscal_number,omitempty" json:"fiscalNumber,omitempty"`
-	Number       string    `bson:"number,omitempty"        json:"number,omitempty"`
-	DateTime     string    `bson:"date_time,omitempty"     json:"dateTime,omitempty"`
-	Currency     string    `bson:"currency,omitempty"      json:"currency,omitempty"`
-	Total        string    `bson:"total,omitempty"         json:"total,omitempty"`
-	VAT          string    `bson:"vat,omitempty"           json:"vat,omitempty"`
-	Lines        []DocLine `bson:"lines,omitempty"         json:"lines,omitempty"`
-	Model        string    `bson:"model,omitempty"         json:"-"`
+	IsDocument   bool   `bson:"is_document"             json:"isDocument"`
+	Type         string `bson:"type,omitempty"          json:"type,omitempty"`
+	SellerName   string `bson:"seller_name,omitempty"   json:"sellerName,omitempty"`
+	SellerCode   string `bson:"seller_code,omitempty"   json:"sellerCode,omitempty"`
+	FiscalNumber string `bson:"fiscal_number,omitempty" json:"fiscalNumber,omitempty"`
+	Number       string `bson:"number,omitempty"        json:"number,omitempty"`
+	DateTime     string `bson:"date_time,omitempty"     json:"dateTime,omitempty"`
+	Currency     string `bson:"currency,omitempty"      json:"currency,omitempty"`
+	Total        string `bson:"total,omitempty"         json:"total,omitempty"`
+	VAT          string `bson:"vat,omitempty"           json:"vat,omitempty"`
+	// Discount is the discount on the whole document as printed: a sum
+	// (1758.75) or a percent of the lines (35%).
+	Discount string    `bson:"discount,omitempty" json:"discount,omitempty"`
+	Lines    []DocLine `bson:"lines,omitempty"         json:"lines,omitempty"`
+	Model    string    `bson:"model,omitempty"         json:"-"`
 }
 
 type receiptAnswer struct {
@@ -68,6 +71,7 @@ type receiptAnswer struct {
 	Currency     string    `json:"currency"`
 	Total        string    `json:"total"`
 	VAT          string    `json:"vat"`
+	Discount     string    `json:"discount"`
 	Lines        []DocLine `json:"lines"`
 }
 
@@ -84,6 +88,7 @@ var receiptSchema = map[string]any{
 		"currency":     str(),
 		"total":        str(),
 		"vat":          str(),
+		"discount":     str(),
 		"lines": map[string]any{
 			"type": "array",
 			"items": map[string]any{
@@ -97,7 +102,7 @@ var receiptSchema = map[string]any{
 		},
 	},
 	"required": []string{"isDocument", "docType", "sellerName", "sellerCode", "fiscalNumber", "number",
-		"dateTime", "currency", "total", "vat", "lines"},
+		"dateTime", "currency", "total", "vat", "discount", "lines"},
 	"additionalProperties": false,
 }
 
@@ -115,7 +120,8 @@ Fields:
 - currency: ISO 4217 code (UAH for грн, гривня); UAH for a Ukrainian document that prints no currency.
 - total: the document's total to pay (СУМА, ВСЬОГО, До сплати), as digits with a dot before kopecks (1234.50), no spaces, no currency.
 - vat: the document's total VAT as printed (Сума ПДВ, ПДВ 20%, у т.ч. ПДВ), written like total; empty when no VAT sum is printed. Never work it out from a rate.
-- lines: every line of goods or services in printed order: name as printed (without article codes and prices), quantity as printed (digits with a dot, empty when not printed), amount — the line's sum as printed (not the unit price). A discount or a return printed as its own line is a line with a negative amount (-15.00). Leave out lines that are not goods or services: VAT, change, card payment, rounding.
+- discount: the discount on the whole document printed under the lines (Знижка, Сума знижки): its sum written like total or, when only a percent is printed, the percent with its sign (35%). Never turn a percent into a sum. Empty when none is printed, when it is already a line in lines, or when it is a discount of single lines whose sums already include it.
+- lines: every line of goods or services in printed order: name as printed (without article codes and prices), quantity as printed (digits with a dot, empty when not printed), amount — the line's sum as printed (not the unit price). A discount or a return printed among the lines with a sum of its own is a line with a negative amount (-15.00). Leave out lines that are not goods or services: VAT, the discount on the whole document, change, card payment, rounding.
 
 Leave a field empty when it is not on the file or not legible.`
 
@@ -210,6 +216,7 @@ func receiptDocOf(a receiptAnswer, model string) ReceiptDoc {
 		Currency:     CurrencyCode(a.Currency),
 		Total:        strings.TrimSpace(a.Total),
 		VAT:          strings.TrimSpace(a.VAT),
+		Discount:     strings.TrimSpace(a.Discount),
 		Model:        model,
 	}
 	switch d.Type {
@@ -291,6 +298,28 @@ func parseKop(s string) (int64, bool) {
 	return v, true
 }
 
+// discountKop reads a printed discount as a positive sum: a percent is taken
+// of the lines' sum, to the nearest kopeck. 0 when there is none or it does
+// not read.
+func discountKop(s string, sum int64) int64 {
+	number, percent := strings.CutSuffix(strings.TrimSpace(s), "%")
+	v, ok := parseKop(number)
+	if !ok {
+		return 0
+	}
+	if v < 0 {
+		v = -v
+	}
+	if !percent {
+		return v
+	}
+	// v is hundredths of a percent.
+	if v > 100_00 || sum <= 0 {
+		return 0
+	}
+	return (sum*v + 50_00) / 100_00
+}
+
 // parseMilli reads a quantity into thousandths; false when none is printed
 // or it does not read.
 func parseMilli(s string) (int64, bool) {
@@ -356,8 +385,9 @@ type docLine struct {
 
 // docSums turns a read document into the lines the list counts and the
 // document's total, and says what a person should look at. The list always
-// adds up to the documents' totals: when the lines don't, a line for the VAT
-// the prices leave out, or else for the difference, makes them.
+// adds up to the documents' totals: when the lines don't, lines for the
+// printed discount and the VAT the prices leave out, or else one for the
+// difference, make them.
 func docSums(d ReceiptDoc, fileName string) (lines []docLine, total int64, check string) {
 	if !d.IsDocument {
 		return nil, 0, ""
@@ -380,12 +410,18 @@ func docSums(d ReceiptDoc, fileName string) (lines []docLine, total int64, check
 	}
 	total, read := parseKop(d.Total)
 	vat, vatRead := parseKop(d.VAT)
+	discount := discountKop(d.Discount, sum)
 	switch {
 	case read && len(lines) == 0:
 		// The sum is there, the goods are not legible: one line for the document.
 		lines = []docLine{{Name: label, Kop: total, Currency: d.Currency}}
 	case read && sum != total && vatRead && sum+vat == total:
 		lines = append(lines, docLine{Name: "ПДВ", Kop: vat, Currency: d.Currency})
+	case read && sum != total && discount > 0 && sum-discount == total:
+		lines = append(lines, docLine{Name: "Знижка", Kop: -discount, Currency: d.Currency})
+	case read && sum != total && discount > 0 && vatRead && sum-discount+vat == total:
+		lines = append(lines, docLine{Name: "Знижка", Kop: -discount, Currency: d.Currency},
+			docLine{Name: "ПДВ", Kop: vat, Currency: d.Currency})
 	case read && sum != total:
 		lines = append(lines, docLine{Name: "Розбіжність з підсумком " + label, Kop: total - sum, Currency: d.Currency})
 		check = DocCheckMismatch

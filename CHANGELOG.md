@@ -4,6 +4,13 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Fixed — goods and services: a discount is a line, not a discrepancy (T7ce2e7ed)
+
+- A document with a discount under its lines, printed as a sum or only as a
+  percent, no longer asks for a check: when the lines less the discount (and
+  the VAT, if it is apart) make the total, the list, here and in 1C, gets a
+  «Знижка» line. Files read before this stay as they were.
+
 ### Added — language versions of a document (T9542ff0d)
 
 - Documents that are one material in different languages are linked, not guessed

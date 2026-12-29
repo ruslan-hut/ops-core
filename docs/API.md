@@ -4235,11 +4235,16 @@ limit, upstream, truncated) is tried again at 30 s and 2 min, then the file is
 not (`doc.isDocument`); a document carries its type (`receipt`, `invoice`,
 `waybill`, `payment`, `other`), seller, fiscal number, number, date-time, currency (none
 read = UAH), total, `vat` (the VAT sum as printed, absent when none is or the
-file was read before the field) and lines `{name, quantity, amount}`. The model
+file was read before the field), `discount` (the discount on the whole
+document as printed, a sum `1758.75` or a percent `35%`; absent like `vat`) and
+lines `{name, quantity, amount}`. The model
 never adds up: the code does, in kopecks. When the prices leave VAT out — the
 lines and `vat` make the total to the kopeck — the VAT is a line of its own,
 «ПДВ», without a quantity and with no `check`; several documents' VAT in one
-currency is one line. Any other document whose lines do not make its total
+currency is one line. A discount works the same way: a percent is taken of the
+lines' sum, to the nearest kopeck, and when the lines less the discount (with
+`vat` added, if the prices leave it out) make the total, it is a «Знижка» line
+with a negative amount and no `check`. Any other document whose lines do not make its total
 gets `check: lines_mismatch` and a line "Difference from the total of <document>" (in Ukrainian)
 for the difference; no total read → `no_total`, the lines' sum is taken;
 neither → `no_amount`. A document with a total and no lines is one line named
