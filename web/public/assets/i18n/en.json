@@ -203,7 +203,6 @@
     "adminStatus": "System status",
     "adminJournal": "Change journal",
     "users": "Users",
-    "respImport": "Matrix import",
     "integrations": "Integrations",
     "integrationOnec": "1C",
     "integrationTelegram": "Telegram",
@@ -225,7 +224,6 @@
     "work": "Work",
     "library": "Library",
     "graph": "Knowledge graph",
-    "graphImport": "Graph import",
     "ai": "AI & bot-guide",
     "paymentRequests": "Payment requests",
     "accessSections": "Access",
@@ -2291,6 +2289,8 @@
       "priority": "By priority"
     },
     "col": {
+      "project": "Project",
+      "who": "From / done by",
       "status": "Status",
       "priority": "Priority",
       "task": "Task",
@@ -3555,6 +3555,22 @@
     }
   },
   "notifications": {
+    "categories": "Notification sections",
+    "category": {
+      "all": "All",
+      "talk": "Conversations",
+      "assign": "Assignments",
+      "deadline": "Deadlines",
+      "change": "Task changes",
+      "money": "Payments",
+      "onec": "1C",
+      "other": "Other"
+    },
+    "markCategoryRead": "Mark section as read",
+    "emptyCategory": "No notifications in this section.",
+    "emptyCategoryUnread": "Everything in this section is read.",
+    "unreadMark": "Unread",
+    "limit": "The latest {count} notifications are shown.",
     "title": "Notifications",
     "bell": "Notifications",
     "viewAll": "All notifications",
@@ -3720,6 +3736,30 @@
       "discardBody": "Close without saving? Your input will be lost.",
       "keepEditing": "Keep editing",
       "discard": "Close without saving"
+    },
+    "toolbar": {
+      "active": "Active filters",
+      "remove": "Remove filter “{filter}”",
+      "more": "{count} more: open filters",
+      "any": "All",
+      "from": "Date from",
+      "to": "Date to",
+      "group": {
+        "who": "Who",
+        "what": "What",
+        "when": "When",
+        "state": "State"
+      }
+    },
+    "pane": {
+      "label": "Open record",
+      "prev": "Previous record",
+      "next": "Next record",
+      "openPage": "Open as a full page",
+      "discardTitle": "Unsaved text",
+      "discardBody": "Leave this task without saving? What you typed will be lost.",
+      "leave": "Go",
+      "stay": "Stay"
     },
     "filterSheet": {
       "reset": "Reset",
@@ -4802,6 +4842,7 @@
     "changedAt": "changed in 1C:",
     "field": {
       "number": "Number",
+      "date": "Date",
       "applicant": "Applicant",
       "unit": "Department",
       "approver": "Approver",
@@ -4844,10 +4885,7 @@
     "filter": {
       "search": "Search: number, recipient, amount",
       "applicant": "Applicant",
-      "from": "Date from",
-      "to": "Date to",
       "period": "Period",
-      "reset": "Reset",
       "mine": "Mine",
       "deleted": "Deleted",
       "remarks": "With remarks"

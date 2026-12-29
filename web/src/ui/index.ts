@@ -46,6 +46,11 @@ export { ShowMoreComponent, PREVIEW_ROWS } from './primitives/show-more.componen
 export { ProgressComponent } from './primitives/progress.component';
 export { SegComponent } from './primitives/seg.component';
 export { FilterSheetComponent, FilterToggleComponent } from './primitives/filter-sheet.component';
+export { ToolbarComponent } from './primitives/toolbar.component';
+export type { DsFilter, DsFilterChange, DsFilterGroup } from './toolbar-filters';
+export { PageComponent } from './primitives/page.component';
+export { PageFrameService } from './primitives/page-frame.service';
+export { PaneNavComponent } from './primitives/pane-nav.component';
 export { SelectComponent } from './primitives/select.component';
 export type { DsSelectOption } from './primitives/select.component';
 export { PersonPickerComponent } from './primitives/person-picker.component';

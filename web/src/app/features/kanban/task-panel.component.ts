@@ -70,6 +70,7 @@ import { DsViewerImage, ImageViewerComponent } from '../../../ui/primitives/imag
 import { FileViewerComponent } from '../../../ui/primitives/file-viewer.component';
 import { FILE_ACCEPT, fileIcon, opensInViewer } from '../../../ui/file-view';
 import { StoredFileService, isPreviewableImage, namePastedFile } from '../../../ui/stored-file';
+import { PaneNavComponent } from '../../../ui/primitives/pane-nav.component';
 import { SkeletonComponent } from '../../../ui/primitives/skeleton.component';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 import { HelpComponent } from '../../../ui/help/help.component';
@@ -124,7 +125,7 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
     LiveDatePipe, NgTemplateOutlet, RouterLink, FormsModule, DragDropModule, TranslateModule,
     ButtonComponent, TooltipDirective, ChipComponent, IconComponent, FileDropComponent, SkeletonComponent,
     SegComponent, HelpComponent, FieldHelpDirective, HelpTipComponent, AiAssistComponent, RichTextareaComponent,
-    PersonPickerComponent, SelectComponent, FileSrcDirective, ImageViewerComponent, FileViewerComponent,
+    PaneNavComponent, PersonPickerComponent, SelectComponent, FileSrcDirective, ImageViewerComponent, FileViewerComponent,
     ColorPickerComponent
   ],
   template: `
@@ -903,11 +904,14 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
         </div>
       </form>
     </ng-template>
-    <div class="tp__scrim" (click)="close.emit()" role="presentation"></div>
+    @if (!inline()) {
+      <div class="tp__scrim" [class.ds-page-raise]="docked()" (click)="dismiss()" role="presentation"></div>
+    }
 
-    <aside class="tp" [class.tp--full]="fullscreen()" [class.tp--view]="!editMode()"
-           [attr.data-field-help]="editMode() ? null : 'off'" role="dialog" aria-modal="true"
-           #dialog tabindex="-1" cdkTrapFocus [attr.aria-labelledby]="titleId">
+    <aside class="tp" [class.tp--docked]="inline()" [class.tp--full]="fullscreen()" [class.tp--view]="!editMode()"
+           [attr.data-field-help]="editMode() ? null : 'off'"
+           [attr.role]="inline() ? null : 'dialog'" [attr.aria-modal]="inline() ? null : 'true'"
+           #dialog tabindex="-1" [cdkTrapFocus]="!inline()" [attr.aria-labelledby]="titleId">
       @if (task(); as t) {
         <header class="tp__head">
           <div class="tp__head-main">
@@ -1094,6 +1098,9 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
               <ds-icon name="edit" [size]="16" />
               <span class="tp__mode-label">{{ 'taskPanel.mode.edit' | translate }}</span>
             </button>
+          }
+          @if (inline()) {
+            <ds-pane-nav [ids]="siblings()" [current]="taskId()" (pick)="switchTo.emit($event)" />
           }
           <ds-help topic="task-flow" [size]="16" />
           <button class="tp__expand tp__resize" (click)="fullscreen.set(!fullscreen())"
@@ -2210,7 +2217,7 @@ type DetailsSection = 'wiki' | 'project' | 'dep' | 'participants' | 'kudos';
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:keydown.escape)': 'onEscape()' },
+  host: { '(document:keydown.escape)': 'onEscape($event)', '[class.tp-host--docked]': 'inline()' },
   // Split by area only to keep each stylesheet under the component-style
   // budget; order matters — the files cascade in this order.
   styleUrls: [
@@ -2224,6 +2231,8 @@ export class TaskPanelComponent {
   constructor() {
     const opener = document.activeElement as HTMLElement | null;
     inject(DestroyRef).onDestroy(() => {
+      // Docked, the page around it looks after the focus (ds-page).
+      if (this.inline()) return;
       if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
     });
   }
@@ -2237,6 +2246,13 @@ export class TaskPanelComponent {
   /** Set true by hosts that handle (switchTo) in-place (e.g. kanban).
    *  Default false → openParent navigates to /kanban and closes. */
   readonly embedded = input(false);
+  /** Beside the list in `<ds-page>`'s record column instead of a drawer over
+   *  the page: no scrim, no focus trap, and the list stays usable. Expanded
+   *  to full screen it is a dialog again. */
+  readonly docked = input(false);
+  /** The host's rows in the order shown, for previous / next while docked. */
+  readonly siblings = input<readonly string[]>([]);
+  readonly inline = computed(() => this.docked() && !this.fullscreen());
 
   /** Opens on the send-back form — for a host whose own button already asked
    *  for it. */
@@ -2250,6 +2266,7 @@ export class TaskPanelComponent {
    *  another task, and back to where it was when it closes. */
   private readonly holdFocus = effect(() => {
     this.taskId();
+    if (this.inline()) return;
     afterNextRender(() => {
       const el = this.dialog()?.nativeElement;
       if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
@@ -2764,11 +2781,13 @@ export class TaskPanelComponent {
    *  opened, not on every realtime echo, so a manager's typing survives an
    *  update landing mid-edit. */
   private purposeSeededFor = '';
+  private purposeSeed = { why: '', successCriteria: '' };
   private readonly seedPurposeFromTask = effect(() => {
     const t = this.task();
     if (!t || t.id === this.purposeSeededFor) return;
     this.purposeSeededFor = t.id;
-    this.up = { ...this.up, why: t.why ?? '', successCriteria: t.successCriteria ?? '' };
+    this.purposeSeed = { why: t.why ?? '', successCriteria: t.successCriteria ?? '' };
+    this.up = { ...this.up, ...this.purposeSeed };
   });
 
   private readonly seedCpFromTask = effect(() => {
@@ -3488,9 +3507,44 @@ export class TaskPanelComponent {
     return tabs;
   });
 
-  onEscape(): void {
+  /** The scrim: a docked panel that was expanded goes back to its column. */
+  protected dismiss(): void {
+    if (this.docked()) this.fullscreen.set(false); else this.close.emit();
+  }
+
+  /** Whether something typed here would be lost if another task took the
+   *  panel. The send-back form is not asked about: its draft is kept. */
+  hasUnsaved(): boolean {
+    const typed = (...texts: (string | undefined)[]) => texts.some((s) => !!s?.trim());
+    const t = this.task();
+    const same = (a: string, b: string | undefined) => a.trim() === (b ?? '').trim();
+    if (typed(this.cmt.text, ...Object.values(this.ck), this.esc.reason, this.newStepTitle, this.kudosText,
+      this.stopComment, this.manual.comment, this.up.howTo, this.up.resources, this.up.reportTo)) return true;
+    if (this.manual.hours || this.manual.minutes || this.editingEntry()) return true;
+    if (this.cmt.pendingFiles.length > 0 || this.editingStepId() || this.editingCommentId()) return true;
+    if (this.cpDrafts.some((c) => !c.id && typed(c.date, c.what))) return true;
+    if ([...this.resolveDrafts.values()].some((d) => typed(d.resolution))) return true;
+    if (!t) return false;
+    if (this.editingContent()) {
+      const d = this.contentDraft;
+      if (!same(d.description, t.description) || !same(d.why, t.why) || !same(d.successCriteria, t.successCriteria)) return true;
+    }
+    // Untouched, or saved since (by the content form, or by an unpack): neither is typing.
+    const kept = (key: 'why' | 'successCriteria') => same(this.up[key], this.purposeSeed[key]) || same(this.up[key], t[key]);
+    return !kept('why') || !kept('successCriteria');
+  }
+
+  onEscape(e: Event): void {
     // A dialog over the drawer (confirm, prompt, quick-create) owns Esc.
     if (dialogOpen()) return;
+    const at = e.target instanceof HTMLElement ? e.target : null;
+    // Beside a list Esc in a field only leaves the field: it may be the
+    // list's search, and here a slip would lose what was being typed.
+    if (this.inline() && at?.matches('input, textarea, select, [contenteditable="true"]')) {
+      if (this.host.nativeElement.contains(at)) at.blur();
+      return;
+    }
+    if (this.docked() && this.fullscreen()) { this.fullscreen.set(false); return; }
     // The send-back form is a step of its own: Esc leaves it, not the task.
     if (this.returnForm()) { this.hideReturn(); return; }
     this.close.emit();
@@ -4009,6 +4063,8 @@ export class TaskPanelComponent {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const el = e.target as HTMLElement | null;
     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+    // Beside a list the letters belong to whichever of the two has the focus.
+    if (this.inline() && !el?.closest('.ds-page__pane')) return;
     const t = this.task();
     if (!t) return;
     switch (e.key.toLowerCase()) {

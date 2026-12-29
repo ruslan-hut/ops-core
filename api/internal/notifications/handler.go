@@ -67,15 +67,21 @@ func (h *Handler) MarkRead(w http.ResponseWriter, r *http.Request) {
 }
 
 // MarkAllRead handles POST /notifications/read-all. Bulk-marks every
-// unread row for the caller as read. Returns the count for the UI
-// toast.
+// unread row for the caller as read, or only those named in the optional
+// body's `ids`. Returns the count for the UI toast.
 func (h *Handler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
 	claims, _ := httpx.FromContext(r.Context())
 	if claims == nil || claims.Email == "" {
 		httpx.Error(w, http.StatusUnauthorized, "unauthorized", "no claims", nil)
 		return
 	}
-	n, err := h.repo.MarkAllRead(r.Context(), claims.Email)
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if r.ContentLength != 0 && !httpx.ReadJSON(w, r, &req) {
+		return
+	}
+	n, err := h.repo.MarkAllRead(r.Context(), claims.Email, req.IDs)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "update failed", nil)
 		return

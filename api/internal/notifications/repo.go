@@ -96,17 +96,21 @@ func (r *Repo) MarkRead(ctx context.Context, id, email string) error {
 	return err
 }
 
-// MarkAllRead bulk-marks every unread row for the recipient. Used by
-// the "mark all read" button in the dropdown.
-func (r *Repo) MarkAllRead(ctx context.Context, email string) (int64, error) {
+// MarkAllRead bulk-marks the recipient's unread rows. ids narrows it to
+// those rows; nil means every one, an empty list none.
+func (r *Repo) MarkAllRead(ctx context.Context, email string, ids []string) (int64, error) {
 	now := time.Now().UTC()
-	res, err := r.coll.UpdateMany(ctx, bson.M{
+	filter := bson.M{
 		"recipient_email": strings.ToLower(strings.TrimSpace(email)),
 		"$or": []bson.M{
 			{"read_at": nil},
 			{"read_at": bson.M{"$exists": false}},
 		},
-	}, bson.M{"$set": bson.M{"read_at": now}})
+	}
+	if ids != nil {
+		filter["_id"] = bson.M{"$in": ids}
+	}
+	res, err := r.coll.UpdateMany(ctx, filter, bson.M{"$set": bson.M{"read_at": now}})
 	if err != nil {
 		return 0, err
 	}

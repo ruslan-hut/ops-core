@@ -77,6 +77,7 @@ export class NotificationsStore {
   private readonly _rows = signal<InboxNotification[]>([]);
   private readonly _unread = signal<number>(0);
   private readonly _loading = signal<boolean>(false);
+  private depth = 0;
 
   readonly rows = this._rows.asReadonly();
   readonly unread = this._unread.asReadonly();
@@ -90,6 +91,9 @@ export class NotificationsStore {
    *  noise; the /notifications page passes false to see history. */
   load(unreadOnly = false, limit = 50): Observable<InboxResponse> {
     this._loading.set(true);
+    // One list for the bell and the page: the bell's shorter read must not cut
+    // the page's.
+    limit = this.depth = Math.max(this.depth, limit);
     const qp = new URLSearchParams();
     if (unreadOnly) qp.set('unreadOnly', '1');
     if (limit) qp.set('limit', String(limit));
@@ -123,13 +127,17 @@ export class NotificationsStore {
     );
   }
 
-  /** Mark every unread row read. Same optimistic pattern. */
-  markAllRead(): Observable<{ updated: number }> {
+  /** Mark every unread row read, or only the named ones. Same optimistic
+   *  pattern. */
+  markAllRead(ids?: readonly string[]): Observable<{ updated: number }> {
+    const named = ids ? new Set(ids) : null;
+    const hit = (n: InboxNotification) => !n.readAt && (!named || named.has(n.id));
+    const count = this._rows().filter(hit).length;
     this._rows.update((cur) =>
-      cur.map((n) => (n.readAt ? n : { ...n, readAt: new Date().toISOString() }))
+      cur.map((n) => (hit(n) ? { ...n, readAt: new Date().toISOString() } : n))
     );
-    this._unread.set(0);
-    return this.api.post<{ updated: number }>('/notifications/read-all', {}).pipe(
+    this._unread.update((x) => (named ? Math.max(0, x - count) : 0));
+    return this.api.post<{ updated: number }>('/notifications/read-all', ids ? { ids } : {}).pipe(
       tap({ error: () => this.load(false, 50).subscribe() })
     );
   }

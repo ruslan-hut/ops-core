@@ -11,6 +11,7 @@ import { Task } from '../../shared/models';
 import { justLoggedEntry } from '../../shared/time-entry';
 import { timerLevel } from '../../shared/timer-level';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageFrameService } from '../../../ui/primitives/page-frame.service';
 import { ToastService } from '../../../ui/primitives/toast.service';
 
 /**
@@ -42,9 +43,11 @@ import { ToastService } from '../../../ui/primitives/toast.service';
  * needs the log in front of you, and folding it in here would make this a
  * second, competing tracker UI.
  *
- * Lives in the shell, pinned to the top centre of the content column — the
- * one band of the page that every screen leaves empty, since page headers put
- * their title on the left and their action on the right.
+ * Lives in the shell, so a navigation never loses a half-typed note, and
+ * stands in the header row of a screen built on `<ds-page>`, beside its
+ * actions. A screen not moved onto the frame yet has no such place: there it
+ * floats at the top centre of the content column. On a phone it docks under
+ * the top bar on every screen.
  *
  * --z-timer: above page content and the FAB, below drawers, the palette / quick-create
  * / modals, so an overlay's scrim covers it like everything else.
@@ -59,7 +62,7 @@ import { ToastService } from '../../../ui/primitives/toast.service';
            reader announce the elapsed figure once a second. The clock is on
            the button's label instead, so it is read on focus, when asked
            for. -->
-      <div class="tmp" [class.tmp--warn]="level() === 'warn'" [class.tmp--alarm]="level() === 'alarm'">
+      <div class="tmp" [class.tmp--inline]="!!slot()" [class.tmp--warn]="level() === 'warn'" [class.tmp--alarm]="level() === 'alarm'">
         @if (stopOpen()) {
           <form class="tmp__form" (submit)="submitStop(r, $event)">
             <span class="tmp__dot" aria-hidden="true"></span>
@@ -150,6 +153,13 @@ import { ToastService } from '../../../ui/primitives/toast.service';
       border-radius: var(--radius-pill);
       box-shadow: var(--shadow-2);
       overflow: hidden;
+    }
+
+    /* In the header row it is one more item of the row. */
+    .tmp--inline {
+      position: static; transform: none; z-index: auto;
+      height: 32px; max-width: 100%;
+      border-color: transparent; box-shadow: var(--shadow-card);
     }
 
     /* Run long: the pill takes the warning, then the alarm surface, and the
@@ -345,6 +355,23 @@ export class TimerPillComponent implements OnInit {
    *  outcomes are not equally recoverable. */
   protected readonly confirmDiscard = signal(false);
   protected comment = '';
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly frame = inject(PageFrameService);
+  protected readonly slot = computed(() => (this.running() ? this.frame.headerSlot() : null));
+  private home: HTMLElement | null = null;
+
+  /** The element itself moves, not a copy of it: the note being typed and the
+   *  stop form go along. */
+  private readonly place = effect(() => {
+    const slot = this.slot();
+    this.home ??= this.host.parentElement;
+    const to = slot ?? this.home;
+    if (!to || this.host.parentElement === to) return;
+    const typing = this.host.contains(document.activeElement);
+    to.append(this.host);
+    if (typing) this.noteEl()?.nativeElement.focus();
+  });
 
   private readonly noteEl = viewChild<ElementRef<HTMLInputElement>>('note');
 

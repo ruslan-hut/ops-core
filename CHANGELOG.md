@@ -4,6 +4,33 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — notifications by section, the task beside them
+
+- Notifications are sorted into sections — conversations, assignments,
+  deadlines, task changes, payments, 1C — each with its unread count. "Mark as
+  read" inside a section touches that section only
+  (`POST /notifications/read-all` takes optional `ids`).
+- A notification about a task opens it beside the list, or over it on a narrower
+  window, instead of leaving for the board; previous / next walk the tasks.
+- The section and the "Unread" switch are in the address.
+
+### Changed — one frame for screens, first three (docs/SCREEN_LAYOUT.md)
+
+- From a tablet up the header row of these screens stays in place while the page
+  scrolls, the running timer with it.
+- Payment requests, My tasks and Today use the whole width of the window, with
+  the title and the toolbar in the same place. A wide list shows more columns:
+  purpose, unit and cash desk of a request, project and the other person of a
+  task.
+- On a wide screen the open request or task stands beside the list, which stays
+  usable; previous / next walk the list. Another task asks before unsaved text
+  is left. On a narrower window it opens as before.
+- Payment requests: each active filter is a chip that is removed on its own;
+  "All / Mine" is a switch.
+- The running timer stands in the header row of these screens.
+- The matrix and graph imports are no longer in the main menu: they open from
+  Responsibility and Knowledge graph.
+
 ### Fixed — payment request check: numbers like INV-9802 (T100d3c0f)
 
 - An invoice number with the INV prefix is read from the purpose without a "№"

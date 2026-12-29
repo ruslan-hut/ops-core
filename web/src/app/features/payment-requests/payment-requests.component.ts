@@ -1,18 +1,21 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import {
+  ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked, viewChild,
+} from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
-import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
-import { ToggleChipComponent } from '../../../ui/primitives/toggle-chip.component';
-import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
+import { DsSegOption, SegComponent } from '../../../ui/primitives/seg.component';
+import { DsSelectOption } from '../../../ui/primitives/select.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
+import { DsFilter, DsFilterChange } from '../../../ui/toolbar-filters';
+import { dialogOpen } from '../../../ui/overlay';
 import { PaymentRequestFilter, PaymentRequestFilterOptions, PaymentRequestRow } from '../../shared/models';
 import { PaymentRequestsStore } from '../../state/payment-requests.store';
 import {
@@ -21,7 +24,9 @@ import {
 import { PaymentStatusChipComponent } from './payment-status-chip.component';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { bindQueryParams } from '../../core/list-query';
-import { FILTER_KEYS, filterParam, filterQuery, isFiltered, withFilterParam } from '../../shared/payment-request-filter';
+import { taskPanelUrlState } from '../../core/task-panel-url';
+import { FILTER_KEYS, FilterKey, filterParam, filterQuery, isFiltered, withFilterParam } from '../../shared/payment-request-filter';
+import { PaymentRequestDetailComponent } from './payment-request-detail.component';
 import { PaymentRequestDraftsComponent } from './payment-request-drafts.component';
 import { PaymentRequestDraftsStore } from '../../state/payment-request-drafts.store';
 import { Draft } from '../../shared/payment-request-draft';
@@ -40,39 +45,48 @@ function isoDay(d: Date): string {
 /**
  * Payment requests the caller may see, newest first. The server decides which:
  * their own, their departments', and those that name them as approver.
+ *
+ * Where the work area has room, a request opens beside the list (`?open=`);
+ * narrower, a row leads to its own page.
  */
 @Component({
   selector: 'op-payment-requests',
-  standalone: true,
   imports: [
-    DatePipe, FormsModule, RouterLink, TranslateModule, ButtonComponent, CardComponent,
-    EyebrowComponent, IconComponent, FilterSheetComponent, FilterToggleComponent, SearchBoxComponent, SelectComponent,
-    ToggleChipComponent, PaymentStatusChipComponent, PaymentRequestDraftsComponent,
+    DatePipe, RouterLink, TranslateModule, ButtonComponent, CardComponent, IconComponent, PageComponent,
+    SearchBoxComponent, SegComponent, ToolbarComponent, PaymentStatusChipComponent, PaymentRequestDraftsComponent,
+    PaymentRequestDetailComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown.escape)': 'onEscape($event)' },
   template: `
-    <div class="pr">
-      <header class="pr__head">
-        <div class="pr__head-text">
-          <ds-eyebrow class="ds-hide-phone" domain="budget" />
-          <h1 class="ds-h1 pr__title">{{ 'paymentRequests.title' | translate }}</h1>
-          <p class="ds-hint ds-hide-phone pr__hint">{{ (canWrite() ? 'paymentRequests.hintWrite' : 'paymentRequests.hint') | translate }}</p>
-        </div>
+    <ds-page #page="dsPage" [heading]="'paymentRequests.title' | translate" [pane]="open()">
+      <ng-container ngProjectAs="[ds-page-actions]">
         @if (isAdmin()) {
-          <ds-button variant="ghost" size="sm" [loading]="rechecking()" (click)="recheckRecent()"
+          <ds-button variant="ghost" size="toolbar" [loading]="rechecking()" (click)="recheckRecent()"
                      [ariaLabel]="'paymentRequests.remarks.recheckRecent' | translate: { days: recheckDays }">
             <ds-icon ds-button-leading name="sync" [size]="18" />
             <span class="ds-label-wide">{{ 'paymentRequests.remarks.recheckRecent' | translate: { days: recheckDays } }}</span>
           </ds-button>
         }
         @if (canWrite()) {
-          <ds-button variant="primary" size="sm" routerLink="/payment-requests/new"
+          <ds-button variant="primary" size="toolbar" routerLink="/payment-requests/new"
                      [ariaLabel]="'paymentRequests.newRequest' | translate">
             <ds-icon ds-button-leading name="add" [size]="18" />
             <span class="ds-label-wide">{{ 'paymentRequests.newRequest' | translate }}</span>
           </ds-button>
         }
-      </header>
+      </ng-container>
+
+      <ds-toolbar [filters]="filters()" [maxChips]="page.docked() ? 1 : 3"
+                  (filterChange)="applyFilter($event)" (reset)="reset()">
+        @if (hasOthers()) {
+          <ds-seg ngProjectAs="[ds-toolbar-scope]" class="pr__scope" [inline]="true" iconOnly="mobile"
+                  [options]="scopes()" [value]="filter().mine ? 'mine' : 'all'"
+                  [ariaLabel]="'paymentRequests.title' | translate" (change)="setScope($event)" />
+        }
+        <ds-search-box size="toolbar" [value]="filter().q ?? ''" (valueChange)="setQuery($event)"
+                       [placeholder]="'paymentRequests.filter.search' | translate" />
+      </ds-toolbar>
 
       @if (draftAccess() === 'noEmployee') {
         <p class="ds-hint pr__note">{{ 'paymentRequests.drafts.noEmployee' | translate }}</p>
@@ -80,65 +94,6 @@ function isoDay(d: Date): string {
       @if (drafts().length > 0) {
         <op-payment-request-drafts [drafts]="drafts()" />
       }
-
-      <div class="pr__filters">
-        <ds-search-box class="pr__search" [value]="filter().q ?? ''" (valueChange)="setQuery($event)"
-                       [placeholder]="'paymentRequests.filter.search' | translate" />
-        <ds-filter-toggle class="pr__toggle" [sheet]="sheet" />
-        <ds-filter-sheet #sheet="dsFilterSheet" [pinned]="true" [heading]="'ds.filterSheet.heading' | translate"
-                         [count]="sheetCount()" (reset)="reset()">
-          @if (applicantOptions().length > 1 && !filter().mine) {
-            <ds-select class="pr__pick" [options]="applicantOptions()" [clearable]="true"
-                       [placeholder]="'paymentRequests.filter.applicant' | translate"
-                       [ngModel]="filter().applicant ?? ''" (ngModelChange)="patch({ applicant: $event || undefined })" />
-          }
-          @if (cashOptions().length > 1 || filter().cash) {
-            <ds-select class="pr__pick" [options]="cashOptions()" [clearable]="true"
-                       [placeholder]="'paymentRequests.field.cash' | translate"
-                       [ngModel]="filter().cash ?? ''" (ngModelChange)="patch({ cash: $event || undefined })" />
-          }
-          @if (statusOptions().length > 1 || filter().status) {
-            <ds-select class="pr__pick" [options]="statusOptions()" [clearable]="true"
-                       [placeholder]="'paymentRequests.field.status' | translate"
-                       [ngModel]="filter().status ?? ''" (ngModelChange)="patch({ status: $event || undefined })" />
-          }
-          <div class="pr__switches">
-            @if (hasOthers()) {
-              <ds-toggle-chip [pressed]="!!filter().mine" (pressedChange)="patch({ mine: $event || undefined, applicant: undefined })">
-                {{ 'paymentRequests.filter.mine' | translate }}
-              </ds-toggle-chip>
-            }
-            <ds-toggle-chip [pressed]="!!filter().remarks" (pressedChange)="patch({ remarks: $event || undefined })">
-              {{ 'paymentRequests.filter.remarks' | translate }}
-            </ds-toggle-chip>
-            <ds-toggle-chip [pressed]="!!filter().deleted" (pressedChange)="patch({ deleted: $event || undefined })">
-              {{ 'paymentRequests.filter.deleted' | translate }}
-            </ds-toggle-chip>
-            <!-- The native date input prints in the browser's locale and on iOS is an
-                 empty box until set, so it sits invisible over a face of ours. -->
-            <div class="pr__period" role="group" [attr.aria-label]="'paymentRequests.filter.period' | translate">
-              <label class="pr__day" [class.pr__day--set]="!!filter().from">
-                <ds-icon name="calendar_today" [size]="16" />
-                <span class="pr__day-text ds-tabular">{{ filter().from ? (filter().from | date: 'd MMM y') : ('paymentRequests.filter.from' | translate) }}</span>
-                <input type="date" class="pr__day-native" [value]="filter().from ?? ''" [max]="filter().to ?? ''"
-                       [attr.aria-label]="'paymentRequests.filter.from' | translate"
-                       (click)="openPicker($event)" (change)="patch({ from: $any($event.target).value || undefined })" />
-              </label>
-              <span class="pr__dash" aria-hidden="true">—</span>
-              <label class="pr__day" [class.pr__day--set]="!!filter().to">
-                <ds-icon name="calendar_today" [size]="16" />
-                <span class="pr__day-text ds-tabular">{{ filter().to ? (filter().to | date: 'd MMM y') : ('paymentRequests.filter.to' | translate) }}</span>
-                <input type="date" class="pr__day-native" [value]="filter().to ?? ''" [min]="filter().from ?? ''"
-                       [attr.aria-label]="'paymentRequests.filter.to' | translate"
-                       (click)="openPicker($event)" (change)="patch({ to: $any($event.target).value || undefined })" />
-              </label>
-            </div>
-            @if (filtered()) {
-              <ds-button class="pr__reset" variant="ghost" size="sm" (click)="reset()">{{ 'paymentRequests.filter.reset' | translate }}</ds-button>
-            }
-          </div>
-        </ds-filter-sheet>
-      </div>
 
       @if (loading() && rows().length === 0) {
         <p class="pr__state">{{ 'common.loading' | translate }}</p>
@@ -158,25 +113,33 @@ function isoDay(d: Date): string {
           </div>
         </ds-card>
       } @else {
-        <ds-card class="pr__desktop" padding="none">
-          <table class="pr__table">
+        <div class="ds-table-wrap ds-table-wrap--fit pr__desktop">
+          <table class="ds-table pr__table">
             <thead>
               <tr>
                 <th>{{ 'paymentRequests.field.number' | translate }}</th>
+                <th>{{ 'paymentRequests.field.date' | translate }}</th>
                 <th class="pr__mark" [attr.aria-label]="'paymentRequests.remarks.has' | translate"></th>
-                <th>{{ 'paymentRequests.field.applicant' | translate }}</th>
                 <th>{{ 'paymentRequests.field.recipient' | translate }}</th>
-                <th class="pr__num">{{ 'paymentRequests.field.amount' | translate }}</th>
+                <th class="ds-table__p3">{{ 'paymentRequests.field.purpose' | translate }}</th>
+                <th class="ds-table__p2">{{ 'paymentRequests.field.applicant' | translate }}</th>
+                <th class="ds-table__p3">{{ 'paymentRequests.field.unit' | translate }}</th>
+                <th class="ds-table__p3">{{ 'paymentRequests.field.cash' | translate }}</th>
+                <th class="ds-table__num">{{ 'paymentRequests.field.amount' | translate }}</th>
                 <th>{{ 'paymentRequests.field.status' | translate }}</th>
               </tr>
             </thead>
             <tbody>
               @for (r of rows(); track r.ref) {
-                <tr [class.pr__row--deleted]="deleted(r)">
+                <tr class="ds-table__row--link" [class.pr__row--deleted]="deleted(r)" [attr.data-record]="r.ref"
+                    [class.ds-table__row--current]="page.docked() && r.ref === open()" (click)="onRow($event, r.ref)">
                   <td>
-                    <a class="pr__link ds-tabular" [routerLink]="['/payment-requests', r.ref]">{{ r.number }}</a>
-                    <div class="pr__sub ds-tabular">{{ r.date | date: 'd MMM y' }}</div>
+                    <a class="pr__link ds-tabular" [routerLink]="page.canDock() ? [] : ['/payment-requests', r.ref]"
+                       [queryParams]="page.canDock() ? { open: r.ref } : undefined"
+                       [queryParamsHandling]="page.canDock() ? 'merge' : null"
+                       [attr.aria-current]="page.docked() && r.ref === open() ? 'true' : null">{{ r.number }}</a>
                   </td>
+                  <td class="pr__nowrap ds-tabular">{{ r.date | date: 'd MMM y' }}</td>
                   <td class="pr__mark">
                     @if (r.remarks) {
                       <ds-icon class="pr__remark" name="error" [size]="18"
@@ -189,20 +152,20 @@ function isoDay(d: Date): string {
                     }
                   </td>
                   <td>
-                    <div>{{ r.applicantName || '—' }}</div>
-                    @if (r.unitName) { <div class="pr__sub">{{ r.unitName }}</div> }
+                    {{ r.recipient || '—' }}
+                    @if (kindKey(r); as key) { <span class="ds-table__sub">{{ key | translate }}</span> }
                   </td>
-                  <td>
-                    <div>{{ r.recipient || '—' }}</div>
-                    @if (kindKey(r); as key) { <div class="pr__sub">{{ key | translate }}</div> }
-                  </td>
-                  <td class="pr__num ds-tabular"><span class="pr__amount">{{ amount(r) }} {{ r.currency }}</span></td>
+                  <td class="ds-table__p3"><span class="pr__purpose" [title]="r.purpose ?? ''">{{ r.purpose || '—' }}</span></td>
+                  <td class="ds-table__p2">{{ r.applicantName || '—' }}</td>
+                  <td class="ds-table__p3">{{ r.unitName || '—' }}</td>
+                  <td class="ds-table__p3">{{ r.cash || '—' }}</td>
+                  <td class="ds-table__num pr__nowrap"><span class="pr__amount">{{ amount(r) }} {{ r.currency }}</span></td>
                   <td><op-payment-status-chip [status]="status(r)" /></td>
                 </tr>
               }
             </tbody>
           </table>
-        </ds-card>
+        </div>
 
         <ul class="pr__mobile">
           @for (r of rows(); track r.ref) {
@@ -240,84 +203,42 @@ function isoDay(d: Date): string {
           </div>
         }
       }
-    </div>
+      <p class="ds-hint ds-hide-phone pr__note">{{ (canWrite() ? 'paymentRequests.hintWrite' : 'paymentRequests.hint') | translate }}</p>
+
+      @if (page.docked() && open(); as ref) {
+        <op-payment-request-detail ngProjectAs="[ds-page-pane]" [ref]="ref" [docked]="true" [siblings]="refs()"
+                                   (pick)="panel.open($event)" (closed)="panel.close()" />
+      }
+    </ds-page>
   `,
   styles: [`
-    .pr { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.25rem; max-width: 1100px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .pr { padding: 2rem; } }
-    .pr__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
-    .pr__head-text { min-width: 0; flex: 1 1 auto; }
     .pr__note { margin: 0; }
-    .pr__title { margin: 0.125rem 0 0; }
-    .pr__hint { margin: 0.25rem 0 0; }
-    .pr__filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-    .pr__search { flex: 1 1 0; }
-    .pr__switches { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 0.5rem; }
-    .pr__period { display: flex; align-items: center; gap: 0.375rem; flex: 1 1 100%; min-width: 0; }
-    .pr__reset { display: none; }
-    .pr__day {
-      position: relative; flex: 1 1 0; min-width: 0; height: 40px;
-      display: flex; align-items: center; gap: 0.375rem; padding: 0 0.625rem;
-      background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-md);
-      color: var(--text-muted); font-size: 0.875rem; cursor: pointer;
-      transition: border-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
-    }
-    .pr__day:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-    .pr__day--set { color: var(--text-primary); }
-    .pr__day-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .pr__day-native {
-      position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0;
-      margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer;
-      -webkit-appearance: none; appearance: none; font-size: 16px;
-    }
-    .pr__dash { flex: none; color: var(--text-muted); }
-    @media (min-width: 768px) {
-      .pr__toggle { display: none; }
-      .pr__search, .pr__pick { flex: 1 1 180px; }
-      .pr__switches { flex: 1 0 100%; min-width: 0; gap: 0.5rem; }
-      .pr__reset { display: block; }
-      .pr__period { flex: 0 1 auto; }
-      .pr__day { flex: 0 1 auto; height: 36px; }
-    }
-    /* Two rows, whatever is picked: the fields share the first, the period gives way in the second. */
-    @media (min-width: 1024px) {
-      .pr__search, .pr__pick { flex: 1 1 0; }
-      .pr__switches { flex-wrap: nowrap; }
-      .pr__switches > ds-toggle-chip, .pr__reset { flex: none; }
-    }
-    /* The icon gives its room to the date where both would not fit. */
-    @media (min-width: 1024px) and (max-width: 1151.98px) {
-      .pr__day--set ds-icon { display: none; }
-    }
+    .pr__scope { --seg-accent: var(--text-primary); }
     .pr__state {
       display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
       margin: 0; padding: 1.5rem 0; text-align: center; color: var(--text-secondary);
     }
-    .pr__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .pr__table thead th {
-      padding: 0.625rem 1rem; text-align: left; font-weight: 500; font-size: 0.75rem;
-      color: var(--text-secondary); border-bottom: 1px solid var(--border-default);
+    .pr__link { color: var(--accent-soft-fg); font-weight: 600; text-decoration: none; white-space: nowrap; }
+    .pr__link:hover { text-decoration: underline; }
+    .pr__nowrap { white-space: nowrap; }
+    .pr__purpose {
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+      max-width: 28rem; overflow-wrap: anywhere;
     }
-    .pr__table tbody td { padding: 0.75rem 1rem; vertical-align: top; border-bottom: 1px solid var(--border-subtle); }
-    .pr__table tbody tr:last-child td { border-bottom: none; }
-    .pr__table thead th.pr__num, .pr__table tbody td.pr__num { text-align: right; white-space: nowrap; }
-    .pr__link { color: var(--accent); font-weight: 500; text-decoration: none; }
     .pr__remark { color: var(--status-blocked-fg); vertical-align: -0.1875rem; }
     .pr__remark--manual { color: var(--text-secondary); }
     .pr__card-number .pr__remark { margin-left: 0.25rem; }
-    .pr__table th.pr__mark, .pr__table td.pr__mark { width: 1.5rem; padding-inline: 0; text-align: center; }
-    .pr__head > ds-button { flex: none; }
-    .pr__link:hover { text-decoration: underline; }
+    .pr__table .pr__mark { width: 1.5rem; padding-inline: 0; text-align: center; }
     .pr__sub { font-size: 0.75rem; color: var(--text-secondary); }
     .pr__desktop { display: none; }
     .pr__mobile { display: flex; flex-direction: column; gap: 0.625rem; list-style: none; margin: 0; padding: 0; }
     .pr__card {
       display: flex; flex-direction: column; gap: 0.25rem; padding: 0.875rem 1rem; font-size: 0.875rem;
       color: var(--text-primary); text-decoration: none; overflow-wrap: anywhere;
-      background: var(--surface-raised); border: 1px solid var(--border-default); border-radius: var(--radius-md);
+      background: var(--surface-raised); border-radius: var(--radius-md); box-shadow: var(--shadow-card);
     }
-    .pr__card-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-    .pr__card-number { font-weight: 500; color: var(--accent); }
+    .pr__card-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.5rem; }
+    .pr__card-number { white-space: nowrap; font-weight: 500; color: var(--accent-soft-fg); }
     .pr__card-amount { font-weight: 500; }
     .pr__more { display: flex; justify-content: center; }
     .pr__row--deleted { color: var(--text-secondary); }
@@ -335,40 +256,71 @@ export class PaymentRequestsComponent implements OnInit {
   private readonly i18n = inject(TranslationService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly toast = inject(ToastService);
+  private readonly router = inject(Router);
 
   protected readonly isAdmin = inject(SessionStore).isSystemAdmin;
   protected readonly rechecking = signal(false);
   protected readonly recheckDays = RECHECK_DAYS;
 
+  /** The request beside the list, in `?open=`. */
+  protected readonly panel = taskPanelUrlState();
+  protected readonly open = this.panel.openTaskId;
+  private readonly page = viewChild.required(PageComponent);
+
   protected readonly filter = signal<PaymentRequestFilter>({});
-  // A new filter field has to be listed here too, or Reset will not show for it.
+  // A new filter field has to be listed in FILTER_KEYS too, or Reset will not show for it.
   protected readonly filtered = computed(() => isFiltered(this.filter()));
-  protected readonly applicantOptions = signal<DsSelectOption[]>([]);
+  private readonly applicantOptions = signal<DsSelectOption[]>([]);
   private readonly options = signal<PaymentRequestFilterOptions | undefined>(undefined);
   /** Both lists hold the picked value too: a link may name one no request has any more. */
-  protected readonly cashOptions = computed<DsSelectOption[]>(() => {
+  private readonly cashOptions = computed<DsSelectOption[]>(() => {
     const options = this.options();
     if (!options) return [];
     const picked = this.filter().cash;
     const all = options.cash.map((c) => ({ value: c.ref, label: c.name || c.ref }));
     return picked && !all.some((o) => o.value === picked) ? [...all, { value: picked, label: picked }] : all;
   });
-  protected readonly statusOptions = computed<DsSelectOption[]>(() => {
+  private readonly statusOptions = computed<DsSelectOption[]>(() => {
     this.i18n.lang();
     const picked = this.filter().status;
     const all = new Set([...(this.options()?.statuses ?? []), ...(picked ? [picked] : [])]);
     return sortPaymentStatuses([...all])
       .map((value) => ({ value, label: paymentStatusLabel(value, (key) => this.translate.instant(key)) }));
   });
-  /** What the phone's filter button counts: everything but the search, which is on screen. */
-  protected readonly sheetCount = computed(() => {
-    const { q: _q, from, to, ...rest } = filterQuery(this.filter());
-    return Object.keys(rest).length + (from || to ? 1 : 0);
+  /** What the toolbar draws; search and scope stand in the row itself. */
+  protected readonly filters = computed<DsFilter[]>(() => {
+    this.i18n.lang();
+    const f = this.filter();
+    const t = (key: string) => this.translate.instant('paymentRequests.' + key) as string;
+    const out: DsFilter[] = [];
+    if ((this.applicantOptions().length > 1 || f.applicant) && !f.mine) {
+      out.push({ key: 'applicant', kind: 'one', group: 'who', label: t('filter.applicant'), options: this.applicantOptions(), value: f.applicant ?? '' });
+    }
+    if (this.statusOptions().length > 1 || f.status) {
+      out.push({ key: 'status', kind: 'one', group: 'state', label: t('field.status'), options: this.statusOptions(), value: f.status ?? '' });
+    }
+    if (this.cashOptions().length > 1 || f.cash) {
+      out.push({ key: 'cash', kind: 'one', group: 'what', label: t('field.cash'), options: this.cashOptions(), value: f.cash ?? '' });
+    }
+    out.push({ key: 'period', kind: 'period', group: 'when', label: t('filter.period'), fromKey: 'from', toKey: 'to', from: f.from ?? '', to: f.to ?? '' });
+    out.push({ key: 'remarks', kind: 'flag', group: 'state', label: t('filter.remarks'), value: !!f.remarks });
+    out.push({ key: 'deleted', kind: 'flag', group: 'state', label: t('filter.deleted'), value: !!f.deleted });
+    // A link may bring "mine" to someone who sees only their own and has no switch for it.
+    if (f.mine && !this.hasOthers()) out.push({ key: 'mine', kind: 'flag', group: 'who', label: t('filter.mine'), value: true });
+    return out;
+  });
+  protected readonly scopes = computed<DsSegOption<'all' | 'mine'>[]>(() => {
+    this.i18n.lang();
+    return [
+      { value: 'all', label: this.translate.instant('common.all'), icon: 'groups' },
+      { value: 'mine', label: this.translate.instant('paymentRequests.filter.mine'), icon: 'person' },
+    ];
   });
   /** "Mine" narrows something only when the caller sees other people's requests too. */
   protected readonly hasOthers = signal(false);
 
   protected readonly rows = signal<PaymentRequestRow[]>([]);
+  protected readonly refs = computed(() => this.rows().map((r) => r.ref));
   protected readonly total = signal(0);
   protected readonly loading = signal(false);
   protected readonly failed = signal(false);
@@ -391,6 +343,14 @@ export class PaymentRequestsComponent implements OnInit {
       set: (v: string) => this.filter.update((f) => withFilterParam(f, key, v)),
     })));
     effect(() => this.store.listQuery.set(filterQuery(this.filter())));
+    // A link to an open request, or a window made narrower: with no room
+    // beside the list the request has its own page.
+    effect(() => {
+      const ref = this.open();
+      const page = this.page();
+      if (!ref || !page.measured() || page.canDock()) return;
+      untracked(() => void this.router.navigate(['/payment-requests', ref], { replaceUrl: true }));
+    });
   }
 
   ngOnInit(): void {
@@ -416,7 +376,30 @@ export class PaymentRequestsComponent implements OnInit {
     });
   }
 
-  protected patch(change: PaymentRequestFilter): void {
+  /** Anywhere on the row opens it; its link does the same and takes the keyboard. */
+  protected onRow(ev: MouseEvent, ref: string): void {
+    if ((ev.target as HTMLElement).closest('a, button') || getSelection()?.toString()) return;
+    if (this.page().canDock()) this.panel.open(ref);
+    else void this.router.navigate(['/payment-requests', ref]);
+  }
+
+  protected onEscape(ev: Event): void {
+    if (!this.page().docked() || ev.defaultPrevented || dialogOpen()) return;
+    if ((ev.target as HTMLElement).matches?.('input, textarea, select')) return;
+    this.panel.close();
+  }
+
+  protected applyFilter(change: DsFilterChange): void {
+    this.filter.update((f) => Object.entries(change)
+      .reduce((next, [key, value]) => withFilterParam(next, key as FilterKey, value), f));
+    this.reload();
+  }
+
+  protected setScope(scope: string): void {
+    this.patch({ mine: scope === 'mine' || undefined, applicant: undefined });
+  }
+
+  private patch(change: PaymentRequestFilter): void {
     this.filter.update((f) => ({ ...f, ...change }));
     this.reload();
   }
@@ -478,12 +461,6 @@ export class PaymentRequestsComponent implements OnInit {
           ? 'paymentRequests.remarks.recheckRunning' : 'paymentRequests.remarks.recheckFailed'));
       },
     });
-  }
-
-  /** Desktop browsers open the calendar only from their own icon, which is hidden here. */
-  protected openPicker(ev: Event): void {
-    const el = ev.target as HTMLInputElement & { showPicker?: () => void };
-    try { el.showPicker?.(); } catch { /* not supported / not allowed */ }
   }
 
   protected deleted(r: PaymentRequestRow): boolean {

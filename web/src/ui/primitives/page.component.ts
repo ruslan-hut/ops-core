@@ -1,0 +1,262 @@
+import {
+  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, ViewEncapsulation,
+  afterNextRender, computed, effect, inject, input, signal, untracked, viewChild,
+} from '@angular/core';
+
+import { TranslateModule } from '@ngx-translate/core';
+
+import { PageFrameService } from './page-frame.service';
+
+/** The work area from which an open record gets a column of its own. */
+const DOCK_MIN_WIDTH = 1400;
+
+/** The docked record's width for a work area: 36%, between 480 and 640px. */
+export function paneWidth(area: number): number {
+  return Math.round(Math.min(640, Math.max(480, area * 0.36)));
+}
+
+/**
+ * The frame of a screen: gutters, one header row, the content at full width,
+ * and — on a list — the open record beside it (docs/SCREEN_LAYOUT.md). A
+ * screen sets no `max-width`, padding or centring of its own.
+ *
+ *   <ds-page #page="dsPage" [heading]="'x.title' | translate" [pane]="openId()">
+ *     <ds-help topic="x" />
+ *     <ds-seg ds-page-views … />
+ *     <ds-button ds-page-actions … />
+ *     …content…
+ *     @if (openId(); as id) {
+ *       <x-record ds-page-pane [docked]="page.docked()" … />
+ *     }
+ *   </ds-page>
+ *
+ * From 768px the header row is pinned; what a screen pins under it stands at
+ * `top: var(--page-head, 0px)`.
+ *
+ * `pane` is the open record's key. Docked, the record sits in a sticky column
+ * with its own scroll; narrower, the slot has no box and the record lays
+ * itself out (the task drawer).
+ */
+@Component({
+  selector: 'ds-page',
+  imports: [TranslateModule],
+  exportAs: 'dsPage',
+  encapsulation: ViewEncapsulation.None,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    class: 'ds-page',
+    '[class.ds-page--docked]': 'docked()',
+    '[class.ds-page--measuring]': '!measured()',
+    '[style.--pane-width.px]': 'width()',
+    '[style.--dock.px]': 'docked() ? width() : 0',
+    '[style.--page-head.px]': 'frame.head()',
+    '(pointerdown)': 'pressed(true); track($event)',
+    '(focusin)': 'track($event)',
+    '(keydown)': 'pressed(false)',
+  },
+  template: `
+    <div class="ds-page__col">
+      <div #top class="ds-page__top" aria-hidden="true"></div>
+      <header #head class="ds-page__head" [class.ds-page__head--stuck]="stuck()">
+        <h1 class="ds-h1 ds-page__title" tabindex="-1">{{ heading() }}</h1>
+        <ng-content select="ds-help" />
+        <ng-content select="[ds-page-views]" />
+        <ng-content select="[ds-page-meta]" />
+        <span class="ds-page__space"></span>
+        <div #slot class="ds-page__slot"></div>
+        <ng-content select="[ds-page-actions]" />
+      </header>
+      <ng-content />
+    </div>
+    <div #paneBox class="ds-page__pane" tabindex="-1" [attr.role]="docked() ? 'region' : null"
+         [attr.aria-label]="docked() ? ('ds.pane.label' | translate) : null">
+      <ng-content select="[ds-page-pane]" />
+    </div>
+  `,
+  styles: [`
+    .ds-page { display: block; min-width: 0; }
+    .ds-page__col { position: relative; display: flex; flex-direction: column; gap: 1rem; min-width: 0; padding: 0 1rem; }
+    .ds-page__top { position: absolute; top: 0; width: 1px; height: 1px; }
+    .ds-page__head {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem;
+      min-height: 56px; margin-bottom: -1rem; padding: 0.5rem 0;
+    }
+    /* What takes the focus stops clear of the pinned header, and of a row the
+       screen pins under it (--page-pin). On the elements, not as the scroller's
+       padding: that sends the page to the top on a key typed in the header. */
+    .ds-page__col > :not(.ds-page__head) :where(a, button, input, select, textarea, [tabindex], [data-record]) {
+      scroll-margin-top: calc(var(--page-head, 0px) + var(--page-pin, 0.5rem));
+    }
+    .ds-page__title { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+    .ds-page__title:focus { outline: none; }
+    .ds-page__space { flex: 1 1 0; }
+    .ds-page__slot { display: none; }
+    @media (min-width: 768px) {
+      .ds-page__col { padding: 0 2rem; }
+      /* Pinned, with the timer in it. Its surface takes the gutters too, or
+         the shadows of what scrolls under it would show at the sides. */
+      .ds-page__head {
+        position: sticky; top: 0; z-index: 10; min-height: 64px;
+        margin-inline: -2rem; padding-inline: 2rem; background: var(--surface-canvas);
+      }
+      .ds-page__head--stuck { box-shadow: 0 1px 0 var(--border-subtle); }
+      .ds-page__head:has(.ds-modal__scrim) { z-index: var(--z-modal); }
+      .ds-page__slot:not(:empty) { display: flex; min-width: 0; }
+    }
+
+    .ds-page__pane { display: contents; }
+    /* Before the width is known a record would open as a drawer and jump. */
+    .ds-page--measuring > .ds-page__pane { visibility: hidden; }
+
+    /* The column runs to the bottom edge of the window: the page takes back
+       the room the shell keeps for the floating button, and gives it to the
+       list alone. */
+    .ds-page--docked {
+      display: grid; grid-template-columns: minmax(0, 1fr) var(--pane-width);
+      margin-bottom: calc(-1 * var(--main-pad-bottom, 0px));
+    }
+    .ds-page--docked > .ds-page__col { padding-bottom: var(--main-pad-bottom, 0px); }
+    .ds-page--docked > .ds-page__pane {
+      position: sticky; top: 0; align-self: start;
+      display: flex; flex-direction: column; min-width: 0; height: 100dvh;
+      background: var(--surface-raised);
+      box-shadow: var(--edge-contrast);
+    }
+    .ds-page__pane:focus { outline: none; }
+    .ds-page__pane:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    /* Sticky makes the column a stacking context: what opens over the page
+       from inside it lifts the whole column to its layer. */
+    .ds-page__pane:has(.ds-page-raise) { z-index: var(--z-drawer); }
+    .ds-page__pane:has(.ds-modal__scrim) { z-index: var(--z-modal); }
+  `],
+})
+export class PageComponent {
+  readonly heading = input.required<string>();
+  /** Key of the record that is open beside the list; null when none is. */
+  readonly pane = input<string | null>(null);
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  protected readonly frame = inject(PageFrameService);
+  private readonly injector = inject(Injector);
+  private readonly top = viewChild.required<ElementRef<HTMLElement>>('top');
+  private readonly head = viewChild.required<ElementRef<HTMLElement>>('head');
+  /** Content is under the pinned header. */
+  protected readonly stuck = signal(false);
+  private readonly slot = viewChild.required<ElementRef<HTMLElement>>('slot');
+  private readonly paneBox = viewChild.required<ElementRef<HTMLElement>>('paneBox');
+
+  private readonly area = signal<number | null>(null);
+  readonly measured = computed(() => this.area() !== null);
+  /** Whether the work area has room for a record beside the list. */
+  readonly canDock = computed(() => (this.area() ?? 0) >= DOCK_MIN_WIDTH);
+  readonly docked = computed(() => this.canDock() && !!this.pane());
+  protected readonly width = computed(() => paneWidth(this.area() ?? 0));
+
+  private opener: HTMLElement | null = null;
+  /** The last thing pressed was a pointer. A screen may focus the row itself
+   *  before it opens, so `:focus-visible` can't tell the two apart. */
+  private byPointer = false;
+  /** Returns nothing on purpose: a host listener whose expression is false
+   *  cancels the event, and no key would reach a field on the page. */
+  protected pressed(pointer: boolean): void { this.byPointer = pointer; }
+  /** What was last used inside the record; null when the list was. */
+  private inPane: Element | null = null;
+  private waiting: MutationObserver | null = null;
+  protected track(e: Event): void {
+    const at = e.target as Element;
+    this.inPane = this.paneBox().nativeElement.contains(at) ? at : null;
+  }
+
+  constructor() {
+    const destroyed = inject(DestroyRef);
+    afterNextRender(() => {
+      const slot = this.slot().nativeElement;
+      this.frame.setSlot(slot);
+      this.area.set(this.host.offsetWidth);
+      const head = this.head().nativeElement;
+      const watch = new ResizeObserver(() => {
+        this.area.set(this.host.offsetWidth);
+        this.frame.setHead(head.offsetHeight);
+      });
+      watch.observe(this.host);
+      watch.observe(head);
+      const scrolled = new IntersectionObserver((seen) => this.stuck.set(!seen[seen.length - 1].isIntersecting));
+      scrolled.observe(this.top().nativeElement);
+      destroyed.onDestroy(() => {
+        watch.disconnect();
+        scrolled.disconnect();
+        this.waiting?.disconnect();
+        this.frame.release(slot);
+      });
+    });
+    effect(() => {
+      if (this.measured()) this.frame.setDock(this.docked() ? this.width() : 0);
+    });
+    effect(() => {
+      const key = this.pane();
+      untracked(() => {
+        if (!key) return this.left();
+        this.entered();
+        this.reveal(key);
+      });
+    });
+  }
+
+  /** Opened from the keyboard, the docked record takes the focus; a click
+   *  leaves it in the list. A drawer looks after its own. */
+  private entered(): void {
+    const box = this.paneBox().nativeElement;
+    if (this.docked() && this.inPane) return this.stay(box, this.inPane);
+    const from = document.activeElement as HTMLElement | null;
+    if (!from || from === document.body || box.contains(from)) return;
+    this.opener = from;
+    if (this.docked() && !this.byPointer && !from.matches('input, textarea, select')) {
+      afterNextRender(() => box.focus({ preventScroll: true }), { injector: this.injector });
+    }
+  }
+
+  /** Another record from within the record: the screen may render it anew, and
+   *  the focus would drop to the page. Previous / next can be pressed on. */
+  private stay(box: HTMLElement, used: Element): void {
+    const step = used.closest('[data-pane-step]')?.getAttribute('data-pane-step');
+    afterNextRender(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body && at !== box) return;
+      const button = () => box.querySelector<HTMLButtonElement>(`[data-pane-step="${step}"]:not(:disabled)`);
+      const again = step ? button() : null;
+      (again ?? box).focus({ preventScroll: true });
+      if (!step || again) return;
+      // The record is still being read: its buttons come with it.
+      this.waiting?.disconnect();
+      const seen = this.waiting = new MutationObserver(() => {
+        const ready = button();
+        if (!ready && document.activeElement === box) return;
+        seen.disconnect();
+        if (document.activeElement === box) ready?.focus({ preventScroll: true });
+      });
+      seen.observe(box, { childList: true, subtree: true });
+    }, { injector: this.injector });
+  }
+
+  /** Previous / next can walk past the edge of the window: the open row
+   *  (`data-record="<key>"`) is kept in sight. */
+  private reveal(key: string): void {
+    if (!this.docked()) return;
+    afterNextRender(() => this.host.querySelector(`[data-record="${CSS.escape(key)}"]`)
+      ?.scrollIntoView({ block: 'nearest' }), { injector: this.injector });
+  }
+
+  /** Closed: the focus goes back to the row, unless it is elsewhere already. */
+  private left(): void {
+    const back = this.opener;
+    this.opener = null;
+    this.inPane = null;
+    this.waiting?.disconnect();
+    if (!back) return;
+    afterNextRender(() => {
+      const at = document.activeElement;
+      const lost = !at || at === document.body || this.paneBox().nativeElement.contains(at);
+      if (lost && back.isConnected) back.focus({ preventScroll: true });
+    }, { injector: this.injector });
+  }
+}

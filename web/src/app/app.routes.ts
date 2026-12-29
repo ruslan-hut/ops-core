@@ -1,5 +1,6 @@
 import { inject } from '@angular/core';
 import { Router, Routes, UrlMatchResult, UrlSegment } from '@angular/router';
+import { taskPaneRoute } from './features/work/task-pane';
 import { lastWorkView } from './features/work/work.view';
 import { lastLibraryView } from './features/library/library.view';
 import { authGuard, changePasswordGuard, chiefOrAdminGuard, graphEditorGuard, matrixEditorGuard, paymentRequestsGuard, sectionGuard, systemAdminGuard, teamGuard } from './core/auth.guard';
@@ -131,6 +132,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'today' },
       {
         path: 'today',
+        ...taskPaneRoute,
         loadComponent: () =>
           import('./features/today/today.component').then((m) => m.TodayComponent)
       },
@@ -156,6 +158,7 @@ export const routes: Routes = [
       },
       {
         path: 'notifications',
+        ...taskPaneRoute,
         loadComponent: () =>
           import('./features/notifications/notifications.component').then((m) => m.NotificationsPageComponent)
       },
@@ -203,6 +206,7 @@ export const routes: Routes = [
       { path: 'gantt', pathMatch: 'full', redirectTo: 'work/timeline' },
       {
         path: 'my-tasks',
+        ...taskPaneRoute,
         loadComponent: () =>
           import('./features/my-tasks/my-tasks.component').then((m) => m.MyTasksComponent)
       },

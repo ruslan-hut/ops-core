@@ -1068,7 +1068,7 @@ Query params: `unreadOnly=1` (optional, returns only rows with `readAt == null`)
 Marks one row read. Idempotent. The `(id, caller)` pair is enforced server-side — marking another user's row is a silent no-op (no 403, no row update). 204 on success.
 
 ### `POST /notifications/read-all`
-Bulk-marks every unread row for the caller as read. Returns `{ updated: n }`.
+Bulk-marks the caller's unread rows as read. No body — every row; `{ "ids": string[] }` — only those (another person's id is ignored, an empty list marks nothing). Returns `{ updated: n }`.
 
 ---
 

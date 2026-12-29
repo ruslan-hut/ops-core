@@ -20,7 +20,7 @@ import { IconComponent } from './icon.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'ds-search-box' },
   template: `
-    <label class="ds-sb">
+    <label class="ds-sb" [class.ds-sb--toolbar]="size() === 'toolbar'">
       <ds-icon name="search" [size]="16" />
       <input type="search" class="ds-sb__input"
              [value]="value()" (input)="value.set($any($event.target).value)"
@@ -61,12 +61,18 @@ import { IconComponent } from './icon.component';
     }
     .ds-sb__clear:hover { background: var(--surface-sunken); color: var(--text-primary); }
     .ds-sb__clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    @media (min-width: 768px) { .ds-sb { height: 36px; } }
+    @media (min-width: 768px) {
+      .ds-sb { height: 36px; }
+      .ds-sb--toolbar { height: 32px; }
+      .ds-sb--toolbar .ds-sb__clear { width: 28px; height: 28px; }
+    }
   `],
 })
 export class SearchBoxComponent {
   readonly value = model('');
   readonly placeholder = input('');
+  /** `toolbar`: 32px from 768px, the height of the toolbar's buttons. */
+  readonly size = input<'md' | 'toolbar'>('md');
 
   /** Esc clears the box first; with nothing to clear it bubbles, so the
    *  sheet or dialog around the search still closes. */

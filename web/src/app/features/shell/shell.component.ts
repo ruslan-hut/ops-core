@@ -29,6 +29,7 @@ import { KbdComponent } from '../../../ui/primitives/kbd.component';
 import { TooltipDirective } from '../../../ui/primitives/tooltip.directive';
 import { dialogOpen } from '../../../ui/overlay';
 import { FieldHelpService } from '../../../ui/primitives/field-help.service';
+import { PageFrameService } from '../../../ui/primitives/page-frame.service';
 import { NAV_SECTION_KEY, NavDomain, bottomNav, navEntryActive, visibleNav } from '../../core/nav.model';
 import { routeHidesFab, routePath } from '../../core/route-chrome';
 import { pinDocumentScroll } from '../../core/doc-scroll';
@@ -358,7 +359,7 @@ const IS_MAC = typeof navigator !== 'undefined'
       <!-- Hidden while the mobile sheet is up: it floats above the sheet's
            layer and sat right on top of its logout / language rows. -->
       @if (!(isMobile() && (settingsOpen() || fabHidden()))) {
-        <button type="button" class="shell__fab" (click)="qc.show()"
+        <button type="button" class="shell__fab" [style.--dock.px]="frame.dock()" (click)="qc.show()"
                 [attr.aria-label]="'quickCreate.title' | translate"
                 [attr.title]="('quickCreate.title' | translate) + ' (C)'">
           <ds-icon name="add" [size]="24" />
@@ -783,7 +784,8 @@ const IS_MAC = typeof navigator !== 'undefined'
     /* ============ Floating quick-create FAB ============ */
     .shell__fab {
       position: fixed;
-      right: calc(1.25rem + env(safe-area-inset-right, 0px));
+      /* A record docked beside the list pushes it to the list's edge. */
+      right: calc(1.25rem + var(--dock, 0px) + env(safe-area-inset-right, 0px));
       bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
       width: 52px; height: 52px;
       display: flex; align-items: center; justify-content: center;
@@ -898,6 +900,7 @@ export class ShellComponent {
   private readonly session = inject(SessionStore);
   private readonly auth    = inject(AuthService);
   protected readonly views = inject(ViewsStore);
+  protected readonly frame = inject(PageFrameService);
   protected readonly theme = inject(ThemeService);
   protected readonly company = inject(BrandingService).companyName;
   protected readonly fieldHelp = inject(FieldHelpService);
@@ -1043,7 +1046,7 @@ export class ShellComponent {
    *  The only shell-specific addition is the saved-view rows, pinned under the
    *  board they parameterise. */
   protected readonly navSections = computed<NavSection[]>(() => {
-    const entries = visibleNav(this.session.isSystemAdmin(), this.session.isChief(), this.paymentRequests.canOpen(), this.session.isTeamLead(), this.session.isGraphEditor(), this.sectionsStore.mine(), this.session.isMatrixEditor());
+    const entries = visibleNav(this.session.isSystemAdmin(), this.session.isChief(), this.paymentRequests.canOpen(), this.session.isTeamLead(), this.sectionsStore.mine());
     const sections: NavSection[] = [];
     for (const e of entries) {
       let section = sections.find((sec) => sec.domain === e.domain);
@@ -1110,7 +1113,7 @@ export class ShellComponent {
    *  tap away under "More". Same source as the sidebar, so the bar can no
    *  longer offer a destination the sidebar hides. */
   protected readonly bottomNav = computed<NavItem[]>(() =>
-    bottomNav(this.session.isSystemAdmin(), this.session.isChief(), this.session.isGraphEditor())
+    bottomNav(this.session.isSystemAdmin(), this.session.isChief())
   );
 
   protected themeIcon(mode: ThemeMode): string {

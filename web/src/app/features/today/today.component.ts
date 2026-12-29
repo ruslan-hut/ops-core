@@ -1,6 +1,6 @@
 import {
   ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, Signal,
-  afterNextRender, computed, inject, linkedSignal,
+  afterNextRender, computed, inject, linkedSignal, viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
@@ -9,7 +9,6 @@ import { map } from 'rxjs';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { TasksStore, queryTasks } from '../../state/tasks.store';
-import { taskPanelUrlState } from '../../core/task-panel-url';
 import { PermissionService } from '../../core/permissions.service';
 import { SessionStore } from '../../state/session.store';
 import { NotificationsStore } from '../../state/notifications.store';
@@ -29,7 +28,7 @@ import { TooltipDirective } from '../../../ui/primitives/tooltip.directive';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
@@ -38,6 +37,9 @@ import { HelpComponent } from '../../../ui/help/help.component';
 import { TelegramNudgeComponent } from './telegram-nudge.component';
 import { PlanDay, dayFromParam, noStartThisWeek, planCount, planFor, planWeek } from './today.plan';
 import { StartPickComponent } from '../work/start-pick.component';
+import { taskColumns } from '../work/task-columns';
+import { TaskPaneHost } from '../work/task-pane';
+import { taskPanelUrlState } from '../../core/task-panel-url';
 
 /** One attention bucket on the Today screen, in display order. */
 export interface TodayBucket {
@@ -218,36 +220,30 @@ export function moodKeyFor(now: number): string {
   imports: [
     LiveDatePipe, HelpComponent, NgTemplateOutlet, RouterLink, TranslateModule, StartPickComponent,
     TaskPanelComponent,
-    ButtonComponent, TooltipDirective, CardComponent, ChipComponent, IconComponent, EyebrowComponent, SegComponent,
+    ButtonComponent, TooltipDirective, CardComponent, ChipComponent, IconComponent, PageComponent, SegComponent,
     FieldHelpDirective, HelpTipComponent, TelegramNudgeComponent,
   ],
   template: `
-    <div class="td">
-      <header class="td__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" [domain]="lens() === 'team' ? 'manage' : 'overview'" />
-          <div class="td__title-row">
-            <h1 class="ds-h1 td__title" tabindex="-1">{{ 'today.title' | translate }}</h1>
-            <ds-help topic="today" />
-          </div>
-          <p class="ds-hint td__date">
-            @if (lens() === 'team') {
-              {{ 'triage.subtitle' | translate }}
-            } @else {
-              {{ now() | date:'EEEE, d MMMM' }}
-              <span class="td__mood">· {{ moodKey() | translate }}</span>
-            }
-          </p>
-        </div>
-        @if (notif.unread() > 0) {
-          <a routerLink="/notifications" class="td__inbox ds-hide-phone">
-            <ds-icon name="notifications" [size]="18" />
-            <span>{{ 'today.inbox' | translate: { count: notif.unread() } }}</span>
-            <ds-icon name="arrow_forward" [size]="16" />
-          </a>
-        }
-      </header>
+    <ds-page #frame="dsPage" [heading]="'today.title' | translate" [pane]="openTaskId()">
+    <ds-help topic="today" />
+    <p ngProjectAs="[ds-page-meta]" class="ds-hint td__date">
+      @if (lens() === 'team') {
+        {{ 'triage.subtitle' | translate }}
+      } @else {
+        {{ now() | date:'EEEE, d MMMM' }}
+        <span class="td__mood">· {{ moodKey() | translate }}</span>
+      }
+    </p>
+    <!-- Beside an open task the row has no room for it; the bell has the count. -->
+    @if (notif.unread() > 0 && !frame.docked()) {
+      <a ngProjectAs="[ds-page-actions]" routerLink="/notifications" class="td__inbox ds-hide-phone">
+        <ds-icon name="notifications" [size]="18" />
+        <span>{{ 'today.inbox' | translate: { count: notif.unread() } }}</span>
+        <ds-icon name="arrow_forward" [size]="16" />
+      </a>
+    }
 
+    <div class="td">
       @if (lens() === 'mine') {
         <op-telegram-nudge />
       }
@@ -329,12 +325,13 @@ export function moodKeyFor(now: number): string {
             </p>
             <ul class="td__list">
               @for (t of visibleRows(b.tasks, moreLimit.team, openBlocks().has(b.kind)); track t.id) {
-                <li class="td__li">
-                  <button type="button" class="td__row" (click)="panel.open(t.id)">
+                <li class="td__li" [class.td__li--current]="isCurrent(t.id, frame.docked())" [attr.data-record]="t.id">
+                  <button type="button" class="td__row" [attr.aria-current]="isCurrent(t.id, frame.docked()) ? 'true' : null" (click)="panel.open(t.id)">
                     <ds-chip variant="status" [token]="t.status" size="sm">
                       {{ ('task.status.' + t.status) | translate }}
                     </ds-chip>
                     <span class="td__row-title">{{ t.title }}</span>
+                    <ng-container *ngTemplateOutlet="side; context: { $implicit: t }" />
                     <span class="td__row-deadline ds-tabular">
                       {{ t.createdAt | date:'d MMM' }}
                     </span>
@@ -442,12 +439,13 @@ export function moodKeyFor(now: number): string {
             <p class="ds-hint td__bucket-hint ds-hide-phone">{{ 'today.hints.focus' | translate }}</p>
             <ul class="td__list">
               @for (t of focusTasks(); track t.id; let fi = $index) {
-                <li class="td__li">
-                  <button type="button" class="td__row" (click)="panel.open(t.id)">
+                <li class="td__li" [class.td__li--current]="isCurrent(t.id, frame.docked())" [attr.data-record]="t.id">
+                  <button type="button" class="td__row" [attr.aria-current]="isCurrent(t.id, frame.docked()) ? 'true' : null" (click)="panel.open(t.id)">
                     <ds-chip variant="status" [token]="t.status" size="sm">
                       {{ ('task.status.' + t.status) | translate }}
                     </ds-chip>
                     <span class="td__row-title">{{ t.title }}</span>
+                    <ng-container *ngTemplateOutlet="side; context: { $implicit: t }" />
                     @if (t.deadline) {
                       <span class="td__row-deadline ds-tabular">{{ t.deadline | date:'d MMM, HH:mm' }}</span>
                     }
@@ -494,12 +492,22 @@ export function moodKeyFor(now: number): string {
             <p class="ds-hint td__bucket-hint ds-hide-phone">{{ ('today.hints.' + b.kind) | translate }}</p>
             <ul class="td__list">
               @for (t of visibleRows(b.tasks, moreLimit.mine, openBlocks().has(b.kind)); track t.id) {
-                <li class="td__li">
-                  <button type="button" class="td__row" (click)="panel.open(t.id)">
+                <li class="td__li" [class.td__li--current]="isCurrent(t.id, frame.docked())" [attr.data-record]="t.id">
+                  <button type="button" class="td__row" [attr.aria-current]="isCurrent(t.id, frame.docked()) ? 'true' : null" (click)="panel.open(t.id)">
                     <ds-chip variant="priority" [token]="t.priority" size="sm">
                       {{ ('task.priority.' + t.priority) | translate }}
                     </ds-chip>
                     <span class="td__row-title">{{ t.title }}</span>
+                    <!-- A review past its due time is the reviewer's to
+                         answer: marked on their row, never the doer's. -->
+                    @if (b.kind === 'reviewMine' && t.deadline && isReviewLate(t)) {
+                      <ds-chip variant="status" token="blocked" size="sm"
+                               [dsTooltip]="'today.reviewLateHint' | translate">
+                        <ds-icon name="hourglass_bottom" [size]="12" />
+                        {{ 'today.reviewLate' | translate }}
+                      </ds-chip>
+                    }
+                    <ng-container *ngTemplateOutlet="side; context: { $implicit: t }" />
                     <!-- In the snooze buckets the date that matters is the
                          one the task was promised back on, not its deadline:
                          that date is what the row is about. -->
@@ -509,15 +517,6 @@ export function moodKeyFor(now: number): string {
                         {{ t.snoozedUntil | date:'d MMM, HH:mm' }}
                       </span>
                     } @else if (t.deadline) {
-                      <!-- A review past its due time is the reviewer's to
-                           answer: marked on their row, never the doer's. -->
-                      @if (b.kind === 'reviewMine' && isReviewLate(t)) {
-                        <ds-chip variant="status" token="blocked" size="sm"
-                                 [dsTooltip]="'today.reviewLateHint' | translate">
-                          <ds-icon name="hourglass_bottom" [size]="12" />
-                          {{ 'today.reviewLate' | translate }}
-                        </ds-chip>
-                      }
                       <span class="td__row-deadline ds-tabular"
                             [class.td__row-deadline--bad]="b.kind === 'overdue'">
                         {{ t.deadline | date:'d MMM, HH:mm' }}
@@ -565,12 +564,13 @@ export function moodKeyFor(now: number): string {
       <!-- One row of a day's plan: what it is about (start or due), the task,
            when to start it (set it right here), the deadline. -->
       <ng-template #planRow let-t let-kind="kind">
-        <li class="td__li td__plan-li">
+        <li class="td__li td__plan-li" [class.td__li--current]="isCurrent(t.id, frame.docked())" [attr.data-record]="t.id">
           <span class="td__tag" [attr.data-kind]="kind">
             <ds-icon [name]="kind === 'due' ? 'flag' : 'play_circle'" [size]="12" />
             {{ ('today.plan.tag.' + kind) | translate }}
           </span>
-          <button type="button" class="td__plan-title" (click)="panel.open(t.id)">{{ t.title }}</button>
+          <button type="button" class="td__plan-title" [attr.aria-current]="isCurrent(t.id, frame.docked()) ? 'true' : null" (click)="panel.open(t.id)">{{ t.title }}</button>
+          <ng-container *ngTemplateOutlet="side; context: { $implicit: t }" />
           <span class="td__plan-meta">
             <op-start-pick [task]="t" />
             @if (t.deadline) {
@@ -601,27 +601,31 @@ export function moodKeyFor(now: number): string {
         }
       </ng-template>
 
-      @if (openTaskId(); as tid) {
-        <op-task-panel [taskId]="tid" [embedded]="true" (close)="panel.close()"
-                       (switchTo)="panel.open($event)" />
+      <!-- What a wide list has room for beside the title. -->
+      <ng-template #side let-t>
+        @if (anyProject()) { <span class="td__side td__side--project">{{ cells.project(t) }}</span> }
+        <span class="td__side td__side--who">{{ cells.who(t) }}</span>
+      </ng-template>
+    </div>
+
+    <div ngProjectAs="[ds-page-pane]" class="td__pane">
+      @if (frame.measured()) {
+        @for (id of openTaskId() ? [openTaskId()!] : []; track id) {
+          <op-task-panel [taskId]="id" [embedded]="true" [docked]="frame.docked()" [siblings]="visibleIds()"
+                         (close)="panel.close()" (switchTo)="panel.open($event)" />
+        }
       }
     </div>
+    </ds-page>
   `,
   styles: [`
     .td {
-      padding: 1.25rem;
-      display: flex; flex-direction: column; gap: 0.875rem;
-      max-width: 760px; width: 100%; margin-inline: auto;
+      display: flex; flex-direction: column; gap: 1rem; min-width: 0;
+      container: today / inline-size;
     }
-    @media (min-width: 768px) { .td { padding: 2rem; } }
-
-    .td__head {
-      display: flex; flex-wrap: wrap; align-items: flex-end;
-      justify-content: space-between; gap: 0.75rem;
-    }
-    .td__title-row { display: flex; align-items: center; gap: 0.5rem; }
-    .td__title { margin: 0.125rem 0 0; }
-    .td__date { color: var(--text-muted); margin: 0.25rem 0 0; }
+    op-telegram-nudge:empty { display: none; }
+    .td__pane { display: contents; }
+    .td__date { color: var(--text-muted); margin: 0; }
     /* The locale writes the weekday in lower case; it opens the line here. */
     .td__date::first-letter { text-transform: uppercase; }
     .td__inbox {
@@ -679,6 +683,25 @@ export function moodKeyFor(now: number): string {
       border-bottom: 1px solid var(--border-subtle);
     }
     .td__li:last-of-type { border-bottom: none; }
+    .td__li--current, .td__li--current .td__row:hover { background: var(--accent-soft); }
+    .td__side { display: none; }
+    /* The other side of the task first; its project once there is still more. */
+    @container today (min-width: 900px) {
+      .td__side {
+        flex: 0 0 13rem; min-width: 0;
+        overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+        font-size: 0.8125rem; color: var(--text-secondary);
+      }
+      .td__side--who { display: block; }
+      .td__row > ds-chip:first-child { flex: 0 0 7.5rem; }
+      .td__row > .td__row-deadline { flex: 0 0 7rem; text-align: right; }
+      .td__li.td__plan-li { grid-template-columns: 6rem minmax(0, 1fr) 13rem 20rem; }
+      .td__li .td__plan-meta { flex-wrap: nowrap; }
+    }
+    @container today (min-width: 1300px) {
+      .td__side--project { display: block; }
+      .td__li.td__plan-li:has(> .td__side--project) { grid-template-columns: 6rem minmax(0, 1fr) 13rem 13rem 20rem; }
+    }
     .td__focus-btn {
       flex-shrink: 0;
       display: inline-flex; align-items: center; justify-content: center;
@@ -771,7 +794,6 @@ export function moodKeyFor(now: number): string {
       display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
       gap: 0.25rem 0.625rem; padding: 0.5rem 0.875rem;
     }
-    .td__plan-li + .td__plan-li { border-top: 1px solid var(--border-subtle); }
     .td__plan-title {
       border: none; background: none; padding: 0; text-align: left; cursor: pointer;
       font: inherit; font-size: 0.875rem; color: var(--text-primary); min-width: 0;
@@ -808,7 +830,7 @@ export function moodKeyFor(now: number): string {
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TodayComponent implements OnInit {
+export class TodayComponent implements OnInit, TaskPaneHost {
   protected readonly tasks = inject(TasksStore);
   protected readonly notif = inject(NotificationsStore);
   private readonly session = inject(SessionStore);
@@ -825,8 +847,13 @@ export class TodayComponent implements OnInit {
   /** The local calendar day, so what belongs to a day changes with it. */
   private readonly today = computed(() => dateKey(new Date(this.now())));
   protected readonly moodKey = computed(() => moodKeyFor(this.now()));
+  private readonly taskPanel = viewChild(TaskPanelComponent);
+  hasUnsaved(): boolean { return !!this.taskPanel()?.hasUnsaved(); }
   protected readonly panel = taskPanelUrlState();
   protected readonly openTaskId = this.panel.openTaskId;
+  /** Names for the columns a wide list has room for. */
+  protected readonly cells = taskColumns();
+  protected isCurrent(id: string, docked: boolean): boolean { return docked && id === this.openTaskId(); }
 
   // ── Lens ────────────────────────────────────────────────────────────
 
@@ -898,6 +925,9 @@ export class TodayComponent implements OnInit {
     if (team) params.push({ open: '1' });
     return queryTasks(params, (t) => !isClosedStatus(t.status) && (team || taskIsMine(t, me)));
   }
+
+  /** Nobody's column stands empty: the project shows once a task has one. */
+  protected readonly anyProject = computed(() => this.list().some((t) => !!t.linkedProjectId));
 
   protected readonly teamBuckets = computed<TriageBucket[]>(() => {
     // Computed even on the personal lens, because the chip's count is what
@@ -986,6 +1016,25 @@ export class TodayComponent implements OnInit {
       .filter((t): t is TaskSummary => !!t && t.status !== 'closed' && t.status !== 'archived');
   });
 
+  /** The rows on screen, in order and each task once: what previous / next
+   *  in the docked panel walk. */
+  protected readonly visibleIds = computed<string[]>(() => {
+    const open = this.openBlocks();
+    const shown = (bs: { kind: string; tasks: TaskSummary[] }[], limit: number) =>
+      bs.flatMap((b) => visibleRows(b.tasks, limit, open.has(b.kind)));
+    const rows = (): TaskSummary[] => {
+      if (this.lens() === 'team') return shown(this.teamBuckets(), MORE_LIMIT.team);
+      if (this.day() === 'tomorrow') {
+        return [...this.tomorrowPlan().start, ...this.tomorrowPlan().due, ...this.noStart()];
+      }
+      if (this.day() === 'week') {
+        return [...this.noStart(), ...this.weekPlan().flatMap((d) => [...d.start, ...d.due])];
+      }
+      return [...this.focusTasks(), ...this.startToday(), ...shown(this.buckets(), MORE_LIMIT.mine)];
+    };
+    return [...new Set(rows().map((t) => t.id))];
+  });
+
   protected isFocused(id: string): boolean { return this.focusIds().includes(id); }
 
   /** The review has waited past max(deadline, handed in + a working day). */
@@ -1014,7 +1063,7 @@ export class TodayComponent implements OnInit {
       const left = root.querySelectorAll<HTMLElement>('.td__bucket--focus .td__focus-btn');
       const target = left[Math.min(index, left.length - 1)]
         ?? root.querySelector<HTMLElement>(`.td__focus-btn[data-task="${CSS.escape(id)}"]`)
-        ?? root.querySelector<HTMLElement>('.td__title');
+        ?? root.querySelector<HTMLElement>('.ds-page__title');
       target?.focus({ preventScroll: true });
     }, { injector: this.injector });
   }

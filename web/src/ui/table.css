@@ -76,3 +76,15 @@
 .ds-table thead .ds-table__sticky { z-index: 2; background: var(--surface-sunken); }
 .ds-table tbody tr:hover .ds-table__sticky { background: var(--surface-sunken); }
 
+/* Column priorities (docs/SCREEN_LAYOUT.md): a column without a class always
+ * shows, --p2 from a 760px list, --p3 from 1180px. Measured on the wrapper,
+ * so a record docked beside the list drops columns the way a narrow window
+ * does. Nothing fixed-position may live inside a --fit wrapper. */
+.ds-table-wrap--fit { container-type: inline-size; }
+@container (max-width: 1179.98px) { .ds-table .ds-table__p3 { display: none; } }
+@container (max-width: 759.98px) { .ds-table .ds-table__p2 { display: none; } }
+
+/* A row that opens a record, and the one that is open. */
+.ds-table .ds-table__row--link { cursor: pointer; }
+.ds-table tbody tr.ds-table__row--current td { background: var(--accent-soft); }
+

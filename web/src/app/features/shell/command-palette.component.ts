@@ -358,7 +358,7 @@ export class CommandPaletteComponent {
    *  own copy, which had quietly lost the gates on playbooks, templates,
    *  recurring and responsibility. */
   private navTargets(): { path: string; key: string; icon: string }[] {
-    const targets = visibleNav(this.session.isSystemAdmin(), this.session.isChief(), this.paymentRequests.canOpen(), this.session.isTeamLead(), this.session.isGraphEditor(), this.sectionsStore.mine(), this.session.isMatrixEditor())
+    const targets = visibleNav(this.session.isSystemAdmin(), this.session.isChief(), this.paymentRequests.canOpen(), this.session.isTeamLead(), this.sectionsStore.mine())
       .map((e) => ({ path: e.path, key: e.key, icon: e.icon }));
     // Administration is one sidebar entry; the palette reaches its pages
     // directly instead — the entry itself only opens the first of them.

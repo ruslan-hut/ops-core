@@ -1,252 +1,428 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
-import { InboxNotification, NotificationsStore } from '../../state/notifications.store';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { TranslationService } from '../../core/i18n/translation.service';
+import { bindQueryParams } from '../../core/list-query';
+import { taskPanelUrlState } from '../../core/task-panel-url';
+import { CATEGORY_ICONS, NOTIFICATION_CATEGORIES, NotificationCategory, notificationCategory } from '../../shared/notification-category';
 import { notificationChangeText } from '../../shared/notification-text';
+import { InboxNotification, NotificationsStore } from '../../state/notifications.store';
+import { TaskPanelComponent } from '../kanban/task-panel.component';
+import { TaskPaneHost } from '../work/task-pane';
 
-import { CardComponent } from '../../../ui/primitives/card.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
+import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
+import { DsSegOption, SegComponent } from '../../../ui/primitives/seg.component';
+
+type Section = NotificationCategory | 'all';
+type ReadFilter = 'all' | 'unread';
+
+/** The most rows the server answers with. */
+const LIMIT = 200;
 
 /**
- * Full inbox page — used when the bell-dropdown's 10 rows aren't
- * enough. Adds a unread/all toggle and a "mark all read" action.
- * Click on a row marks it read and deep-links to /work/board?open=<id>
- * when the row carries a taskId; otherwise stays on the list.
+ * The inbox: every notification by section — what it is about — with the task
+ * it names opened beside the list. Other records (a payment request, a 1C
+ * audit object, a link) open on their own page.
  */
 @Component({
   selector: 'op-notifications',
-  standalone: true,
-  imports: [DatePipe, TranslateModule, CardComponent, ButtonComponent, IconComponent, SegComponent, EyebrowComponent],
+  imports: [
+    LiveDatePipe, TranslateModule, ButtonComponent, CardComponent, IconComponent, PageComponent, SegComponent, TaskPanelComponent,
+  ],
   template: `
-<div class="notif">
-  <header class="notif__head">
-    <div>
-      <ds-eyebrow domain="overview" scope="personal" />
-      <h1 class="ds-h1 notif__title">{{ 'notifications.title' | translate }}</h1>
-    </div>
-    <div class="notif__actions">
-      <ds-seg
-        [options]="filterOptions()"
-        [value]="filter()"
-        (change)="setFilter($event)" />
-      @if (store.unread() > 0) {
-        <ds-button variant="secondary" size="sm" (click)="markAllRead()">
-          <ds-icon ds-button-leading name="done_all" [size]="16" />
-          {{ 'notifications.markAllRead' | translate }}
-        </ds-button>
-      }
-    </div>
-  </header>
+<ds-page #frame="dsPage" [heading]="'notifications.title' | translate" [pane]="openTaskId()">
+  <ds-seg ngProjectAs="[ds-page-views]" [inline]="true" [options]="filterOptions()" [value]="filter()"
+          [ariaLabel]="'notifications.title' | translate" (change)="setFilter($event)" />
+  @if (canMark()) {
+    <ds-button ngProjectAs="[ds-page-actions]" variant="secondary" size="toolbar" (click)="markAllRead()"
+               [ariaLabel]="markLabel() | translate">
+      <ds-icon ds-button-leading name="done_all" [size]="18" />
+      <span class="ds-label-wide">{{ markLabel() | translate }}</span>
+    </ds-button>
+  }
 
-  <ds-card>
-    @if (visible().length === 0 && loadState() === 'loading') {
-      <p class="notif__empty">{{ 'common.loading' | translate }}</p>
-    } @else if (visible().length === 0 && loadState() === 'error') {
-      <p class="notif__empty" role="alert">
-        <ds-icon name="error" [size]="32" />
-        <span>{{ 'common.error' | translate }}</span>
-        <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
-      </p>
-    } @else if (visible().length === 0) {
-      <p class="notif__empty">
-        <ds-icon name="inbox" [size]="32" />
-        <span>{{ filter() === 'unread' ? ('notifications.emptyUnread' | translate) : ('notifications.empty' | translate) }}</span>
-      </p>
-    } @else {
-      <ul class="notif__list">
-        @for (n of visible(); track n.id) {
-          <li class="notif__li" [class.notif__li--unread]="!n.readAt">
-            <button type="button" class="notif__row"
-                    (click)="openRow(n)">
-              <span class="notif__row-icon" [class]="iconClass(n.kind)">
-                <ds-icon [name]="iconName(n.kind)" [size]="16" />
-              </span>
-              <span class="notif__row-main">
-                <span class="notif__row-title">{{ ('notifications.kind.' + n.kind) | translate }}</span>
-                @if (n.payload.title) {
-                  <span class="notif__row-subj">{{ n.payload.title }}</span>
-                }
-                @if (n.payload.actorName || n.payload.actorEmail) {
-                  <span class="notif__row-actor ds-caption">
-                    {{ n.payload.actorName || n.payload.actorEmail }}
-                  </span>
-                }
-                @if (changeText(n); as line) {
-                  <span class="notif__row-excerpt" [class.notif__row-excerpt--lines]="n.kind === 'notice'">{{ line }}</span>
-                }
-                @if (n.payload.objectKey) {
-                  <span class="notif__row-actor ds-caption ds-mono">{{ n.payload.objectKey }}</span>
-                }
-              </span>
-              <time class="notif__row-time ds-tabular">{{ n.createdAt | date:'d MMM, HH:mm' }}</time>
-            </button>
-            @if (!n.readAt) {
-              <button type="button" class="notif__mark"
-                      (click)="markRead(n)"
-                      [attr.aria-label]="'notifications.markRead' | translate"
-                      [title]="'notifications.markRead' | translate">
-                <ds-icon name="check" [size]="16" />
-              </button>
+  <div class="notif">
+    <div class="notif__body">
+      <nav class="notif__nav" [attr.aria-label]="'notifications.categories' | translate">
+        @for (c of sections(); track c.key) {
+          <button type="button" class="notif__cat" [class.notif__cat--on]="c.key === section()"
+                  [attr.aria-current]="c.key === section() ? 'true' : null" (click)="setSection(c.key)">
+            <ds-icon [name]="c.icon" [size]="18" />
+            <span class="notif__cat-name">{{ 'notifications.category.' + c.key | translate }}</span>
+            @if (c.unread > 0) {
+              <span class="notif__cat-count ds-tabular"
+                    [attr.aria-label]="'notifications.filter.unread' | translate: { count: c.unread }">{{ c.unread }}</span>
             }
-          </li>
+          </button>
         }
-      </ul>
+      </nav>
+
+      <div class="notif__main">
+        @if (visible().length === 0) {
+          <ds-card padding="lg">
+            @switch (loadState()) {
+              @case ('loading') { <p class="notif__empty">{{ 'common.loading' | translate }}</p> }
+              @case ('error') {
+                <div class="notif__empty" role="alert">
+                  <ds-icon name="error" [size]="32" />
+                  <span>{{ 'common.error' | translate }}</span>
+                  <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
+                </div>
+              }
+              @default {
+                <p class="notif__empty">
+                  <ds-icon name="inbox" [size]="32" />
+                  <span>{{ emptyKey() | translate }}</span>
+                </p>
+              }
+            }
+          </ds-card>
+        } @else {
+          @if (loadState() === 'error') {
+            <div class="notif__stale" role="alert">
+              <span>{{ 'common.error' | translate }}</span>
+              <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
+            </div>
+          }
+          <ul class="notif__list">
+            @for (n of visible(); track n.id) {
+              <li class="notif__li" [class.notif__li--unread]="!n.readAt" [class.notif__li--open]="n.id === shownId()"
+                  [attr.data-record]="n.id === shownId() ? n.payload.taskId : null">
+                <button type="button" class="notif__row" [attr.aria-current]="n.id === shownId() ? 'true' : null"
+                        (click)="openRow(n)">
+                  <span class="notif__icon" [class]="iconClass(n.kind)">
+                    <ds-icon [name]="iconName(n.kind)" [size]="16" />
+                  </span>
+                  <span class="notif__text">
+                    <span class="notif__subj">
+                      @if (!n.readAt) {
+                        <span class="notif__dot" role="img" [attr.aria-label]="'notifications.unreadMark' | translate"></span>
+                      }{{ n.payload.title || ('notifications.kind.' + n.kind | translate) }}
+                    </span>
+                    <span class="notif__what" [class.notif__what--lines]="n.kind === 'notice'">
+                      @if (n.payload.title) {<span class="notif__kind">{{ 'notifications.kind.' + n.kind | translate }}</span>}
+                      @if (changeText(n); as line) {<span>{{ line }}</span>}
+                      @if (n.payload.objectKey) {<span class="ds-mono notif__key">{{ n.payload.objectKey }}</span>}
+                    </span>
+                  </span>
+                  <span class="notif__actor">{{ n.payload.actorName || n.payload.actorEmail }}</span>
+                  <time class="notif__time ds-tabular" [attr.datetime]="n.createdAt">{{ n.createdAt | date: 'd MMM, HH:mm' }}</time>
+                </button>
+                <span class="notif__verb">
+                  @if (!n.readAt) {
+                    <button type="button" class="notif__mark" (click)="markRead(n)"
+                            [attr.aria-label]="'notifications.markRead' | translate"
+                            [title]="'notifications.markRead' | translate">
+                      <ds-icon name="check" [size]="18" />
+                    </button>
+                  }
+                </span>
+              </li>
+            }
+          </ul>
+        }
+        @if (capped()) {
+          <p class="ds-hint notif__limit">{{ 'notifications.limit' | translate: { count: limit } }}</p>
+        }
+      </div>
+    </div>
+  </div>
+
+  <div ngProjectAs="[ds-page-pane]" class="notif__pane">
+    @if (frame.measured()) {
+      @for (id of openTaskId() ? [openTaskId()!] : []; track id) {
+        <op-task-panel [taskId]="id" [embedded]="true" [docked]="frame.docked()" [siblings]="taskIds()"
+                       (close)="panel.close()" (switchTo)="panel.open($event)" />
+      }
     }
-  </ds-card>
-</div>
+  </div>
+</ds-page>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
-    .notif { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 920px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .notif { padding: 2rem; } }
+    .notif { container: notif / inline-size; min-width: 0; }
+    .notif__pane { display: contents; }
+    .notif__body { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+    .notif__main { flex: 1 1 0; min-width: 0; }
 
-    .notif__head {
-      display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
-      gap: 0.875rem;
+    /* The sections: a strip over the list, a column beside it where the list
+       can spare the room. The page is measured, not the window — a docked
+       task narrows it. */
+    .notif__nav { display: flex; gap: 0.25rem; overflow-x: auto; scrollbar-width: none; }
+    .notif__nav::-webkit-scrollbar { display: none; }
+    .notif__cat {
+      display: inline-flex; align-items: center; gap: 0.5rem; flex: none;
+      min-height: 2.25rem; padding: 0.25rem 0.75rem;
+      background: transparent; border: none; border-radius: var(--radius-md); cursor: pointer;
+      font-family: var(--font-compact); font-size: 0.875rem; color: var(--text-secondary); white-space: nowrap; text-align: left;
+      transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
     }
-    .notif__title { margin: 0.125rem 0 0; }
-    .notif__actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .notif__cat:hover { background: var(--surface-sunken); color: var(--text-primary); }
+    .notif__cat:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .notif__cat--on, .notif__cat--on:hover { background: var(--accent-soft); color: var(--accent-soft-fg); font-weight: 600; }
+    .notif__cat-count { font-size: 0.8125rem; font-weight: 600; }
+    @container notif (min-width: 1000px) {
+      .notif__body { flex-direction: row; align-items: flex-start; gap: 1.5rem; }
+      .notif__nav {
+        position: sticky; top: var(--page-head, 0px);
+        flex: 0 0 13rem; flex-direction: column; overflow: visible;
+      }
+      .notif__cat-name { flex: 1 1 auto; }
+    }
 
     .notif__empty {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
-      padding: 3rem 1rem; color: var(--text-muted); font-size: 0.875rem;
+      margin: 0; padding: 2rem 1rem; color: var(--text-muted); font-size: 0.875rem;
     }
-    .notif__list { list-style: none; margin: 0; padding: 0; }
+    .notif__stale { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; font-size: 0.875rem; color: var(--text-secondary); }
+    .notif__limit { margin: 0.75rem 0 0; }
 
-    .notif__li {
-      display: flex; align-items: center;
-      border-bottom: 1px solid var(--border-subtle);
+    .notif__list {
+      list-style: none; margin: 0; padding: 0; overflow: clip;
+      background: var(--surface-raised); border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
     }
-    .notif__list li:last-child.notif__li { border-bottom: none; }
-    .notif__li--unread { background: var(--accent-soft); }
-    .notif__li--unread:hover { filter: brightness(0.97); }
+    .notif__li { display: flex; align-items: center; }
+    .notif__li + .notif__li { border-top: 1px solid var(--border-subtle); }
+    .notif__li:hover { background: var(--surface-sunken); }
+    .notif__li--open, .notif__li--open:hover { background: var(--accent-soft); }
+
     .notif__row {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      gap: 0.75rem;
-      flex: 1; min-width: 0;
-      padding: 0.75rem 0;
-      background: transparent; border: none; cursor: pointer;
-      text-align: left;
-      align-items: start;
+      display: grid; align-items: start; gap: 0.125rem 0.75rem;
+      grid-template: "icon text text" auto "icon time actor" auto / auto auto minmax(0, 1fr);
+      flex: 1; min-width: 0; padding: 0.75rem 0.5rem 0.75rem 0.875rem;
+      background: transparent; border: none; cursor: pointer; text-align: left; font: inherit; color: inherit;
     }
-    .notif__row:hover { background: var(--surface-sunken); }
-    .notif__mark {
-      flex-shrink: 0;
-      display: inline-flex; align-items: center; justify-content: center;
-      width: 32px; height: 32px;
-      margin: 0 0.375rem;
-      background: transparent; border: none; cursor: pointer;
-      color: var(--text-muted);
-      border-radius: var(--radius-sm);
-      opacity: 0;
-      transition: opacity var(--motion-fast) var(--motion-ease),
-                  color var(--motion-fast) var(--motion-ease);
+    .notif__row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-sm); }
+    .notif__icon { grid-area: icon; }
+    .notif__text { grid-area: text; display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+    .notif__actor { grid-area: actor; min-width: 0; font-size: 0.8125rem; color: var(--text-muted); overflow-wrap: anywhere; }
+    .notif__time { grid-area: time; font-size: 0.8125rem; color: var(--text-muted); white-space: nowrap; }
+    @container notif (min-width: 640px) {
+      .notif__row {
+        align-items: center; gap: 0.75rem; padding-block: 0.625rem;
+        grid-template: "icon text actor time" auto / auto minmax(0, 1fr) 11rem 6.5rem;
+      }
+      .notif__time { text-align: right; }
     }
-    .notif__li:hover .notif__mark { opacity: 1; }
-    .notif__mark:hover { color: var(--status-done-fg); background: var(--surface-sunken); }
-    /* Touch has no hover — the verb must stay visible. */
-    @media (hover: none) { .notif__mark { opacity: 1; } }
-    .notif__row-icon {
+
+    .notif__subj { font-size: 0.9375rem; color: var(--text-primary); overflow-wrap: anywhere; }
+    .notif__li--unread .notif__subj { font-weight: 600; }
+    .notif__dot {
+      display: inline-block; width: 8px; height: 8px; margin-right: 0.5rem; vertical-align: 0.0625rem;
+      border-radius: 50%; background: var(--accent);
+    }
+    .notif__what { font-size: 0.8125rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+    .notif__what > span + span::before { content: '·'; margin: 0 0.375rem; color: var(--text-muted); }
+    .notif__kind { color: var(--text-muted); }
+    .notif__key { font-size: 0.75rem; }
+    /* A batch of notices is a line per event. */
+    .notif__what--lines { display: flex; flex-direction: column; white-space: pre-line; }
+    .notif__what--lines > span + span::before { content: none; }
+
+    .notif__icon {
       width: 32px; height: 32px;
       display: inline-flex; align-items: center; justify-content: center;
       border-radius: 50%;
       background: var(--surface-sunken); color: var(--text-secondary);
     }
-    .notif__row-icon--mention { background: var(--accent-soft); color: var(--accent); }
-    .notif__row-icon--assigned { background: var(--status-ready-bg); color: var(--status-ready-fg); }
-    .notif__row-icon--changed { background: var(--status-review-bg); color: var(--status-review-fg); }
-    .notif__row-icon--comment { background: var(--accent-soft); color: var(--accent); }
-    .notif__row-icon--deadline_soon { background: var(--status-review-bg); color: var(--status-review-fg); }
-    .notif__row-icon--deadline_passed { background: var(--status-blocked-bg); color: var(--status-blocked-fg); }
-    .notif__row-icon--snooze_due { background: var(--status-review-bg); color: var(--status-review-fg); }
-    .notif__row-icon--payment_request_status { background: var(--domain-budget-soft); color: var(--domain-budget); }
-    .notif__row-icon--onec_audit_plan, .notif__row-icon--onec_audit_conclusions { background: var(--domain-process-soft); color: var(--domain-process); }
-    .notif__row-icon--notice { background: var(--domain-budget-soft); color: var(--domain-budget); }
-    .notif__row-main { display: flex; flex-direction: column; min-width: 0; gap: 0.0625rem; }
-    .notif__row-title { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .notif__row-subj { font-size: 0.9375rem; font-weight: 500; color: var(--text-primary); overflow-wrap: anywhere; }
-    .notif__row-actor { color: var(--text-muted); }
-    .notif__row-excerpt { font-size: 0.8125rem; color: var(--text-secondary); overflow-wrap: anywhere; }
-    .notif__row-excerpt--lines { white-space: pre-line; }
-    .notif__row-time {
-      font-size: 0.6875rem; color: var(--text-muted); flex-shrink: 0;
-      white-space: nowrap;
+    .notif__icon--mention, .notif__icon--comment { background: var(--accent-soft); color: var(--accent); }
+    .notif__icon--assigned { background: var(--status-ready-bg); color: var(--status-ready-fg); }
+    .notif__icon--changed, .notif__icon--deadline_soon, .notif__icon--snooze_due { background: var(--status-review-bg); color: var(--status-review-fg); }
+    .notif__icon--deadline_passed { background: var(--status-blocked-bg); color: var(--status-blocked-fg); }
+    .notif__icon--payment_request_status, .notif__icon--notice { background: var(--domain-budget-soft); color: var(--domain-budget); }
+    .notif__icon--onec_audit_plan, .notif__icon--onec_audit_conclusions { background: var(--domain-process-soft); color: var(--domain-process); }
+
+    .notif__verb { flex: none; width: 2.75rem; display: flex; justify-content: center; }
+    .notif__mark {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 32px; height: 32px;
+      background: transparent; border: none; cursor: pointer;
+      color: var(--text-muted); border-radius: var(--radius-sm);
+      opacity: 0;
+      transition: opacity var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
     }
+    .notif__li:hover .notif__mark, .notif__mark:focus-visible { opacity: 1; }
+    .notif__mark:hover { color: var(--status-done-fg); background: var(--surface-raised); }
+    .notif__mark:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    /* Touch has no hover — the verb must stay visible. */
+    @media (hover: none) { .notif__mark { opacity: 1; } }
   `]
 })
-export class NotificationsPageComponent implements OnInit {
+export class NotificationsPageComponent implements OnInit, TaskPaneHost {
   protected readonly store = inject(NotificationsStore);
   private readonly router = inject(Router);
   private readonly translate = inject(TranslateService);
   private readonly i18n = inject(TranslationService);
 
-  protected readonly filter = signal<'all' | 'unread'>('all');
+  private readonly taskPanel = viewChild(TaskPanelComponent);
+  hasUnsaved(): boolean { return !!this.taskPanel()?.hasUnsaved(); }
+  protected readonly panel = taskPanelUrlState();
+  protected readonly openTaskId = this.panel.openTaskId;
 
-  protected readonly filterOptions = computed<DsSegOption<'all' | 'unread'>[]>(() => {
-    this.i18n.lang();
-    const unread = this.store.unread();
-    return [
-      { value: 'all',    label: this.translate.instant('notifications.filter.all') },
-      { value: 'unread', label: this.translate.instant('notifications.filter.unread', { count: unread }) },
-    ];
-  });
-
-  protected readonly visible = computed(() => {
-    const all = this.store.rows();
-    if (this.filter() === 'unread') return all.filter((n) => !n.readAt);
-    return all;
-  });
+  protected readonly limit = LIMIT;
+  protected readonly filter = signal<ReadFilter>('all');
+  protected readonly section = signal<Section>('all');
 
   /** Local, not the store's `loading`: the bell polls the same store, and
    *  its refreshes must not flip this page back to a spinner. */
   protected readonly loadState = signal<'loading' | 'error' | 'ready'>('loading');
 
+  /** Rows read by opening them. Under "Unread" they stay until the filter or
+   *  the section changes: a row that leaves under the pointer looks lost. */
+  private readonly kept = signal<ReadonlySet<string>>(new Set());
+
+  /** The row the open task was opened from — a task may have several. */
+  private readonly shown = signal<string | null>(null);
+  protected readonly shownId = computed(() => (this.openTaskId() ? this.shown() : null));
+  private pressed: InboxNotification | null = null;
+
+  private readonly rows = computed(() => this.store.rows().map((n) => ({ n, category: notificationCategory(n) })));
+
+  private readonly inSection = computed(() => {
+    const section = this.section();
+    return this.rows().filter((r) => section === 'all' || r.category === section).map((r) => r.n);
+  });
+
+  protected readonly visible = computed(() => {
+    if (this.filter() === 'all') return this.inSection();
+    const kept = this.kept();
+    return this.inSection().filter((n) => !n.readAt || kept.has(n.id));
+  });
+
+  /** "All" and the sections that have rows; the chosen one stays. */
+  protected readonly sections = computed(() => {
+    const rows = this.rows();
+    const list: { key: Section; icon: string; unread: number }[] =
+      [{ key: 'all', icon: CATEGORY_ICONS.all, unread: this.store.unread() }];
+    for (const key of NOTIFICATION_CATEGORIES) {
+      const own = rows.filter((r) => r.category === key);
+      if (own.length === 0 && key !== this.section()) continue;
+      list.push({ key, icon: CATEGORY_ICONS[key], unread: own.filter((r) => !r.n.readAt).length });
+    }
+    return list;
+  });
+
+  private readonly unread = computed(() => this.sections().find((s) => s.key === this.section())?.unread ?? 0);
+  protected readonly canMark = computed(() => this.unread() > 0);
+  protected readonly capped = computed(() => this.store.rows().length >= LIMIT);
+  protected readonly markLabel = computed(() =>
+    (this.section() === 'all' ? 'notifications.markAllRead' : 'notifications.markCategoryRead'));
+  protected readonly emptyKey = computed(() => {
+    const unread = this.filter() === 'unread';
+    if (this.section() === 'all') return unread ? 'notifications.emptyUnread' : 'notifications.empty';
+    return unread ? 'notifications.emptyCategoryUnread' : 'notifications.emptyCategory';
+  });
+
+  protected readonly filterOptions = computed<DsSegOption<ReadFilter>[]>(() => {
+    this.i18n.lang();
+    return [
+      { value: 'all', label: this.translate.instant('notifications.filter.all') },
+      { value: 'unread', label: this.translate.instant('notifications.filter.unread', { count: this.unread() }) },
+    ];
+  });
+
+  /** The tasks of the list, in its order: what previous / next walk. */
+  protected readonly taskIds = computed(() =>
+    [...new Set(this.visible().map((n) => n.payload?.taskId).filter((id): id is string => !!id))]);
+
+  constructor() {
+    bindQueryParams([
+      { key: 'section', get: () => this.section(), set: (v) => this.section.set(this.asSection(v)) },
+      { key: 'unread', get: () => (this.filter() === 'unread' ? '1' : ''), set: (v) => this.filter.set(v ? 'unread' : 'all') },
+    ]);
+    // Follows the address, not the press: a refused question leaves the task
+    // that was open, and its row, as they were.
+    effect(() => {
+      const id = this.openTaskId();
+      this.loadState();
+      untracked(() => {
+        const pressed = this.pressed;
+        this.pressed = null;
+        if (!id) return this.shown.set(null);
+        if (pressed?.payload.taskId === id) return this.show(pressed);
+        const own = this.visible().filter((n) => n.payload?.taskId === id);
+        // The list was read again: the row stays the one it was.
+        if (!own.some((n) => n.id === this.shown())) this.show(own[0]);
+      });
+    });
+  }
+
   ngOnInit(): void { this.load(); }
 
   protected load(): void {
     this.loadState.set('loading');
-    this.store.load(false, 200).subscribe({
+    this.store.load(false, LIMIT).subscribe({
       next: () => this.loadState.set('ready'),
       error: () => this.loadState.set('error'),
     });
   }
 
-  setFilter(f: 'all' | 'unread'): void { this.filter.set(f); }
+  protected setFilter(f: ReadFilter): void {
+    this.kept.set(new Set());
+    this.filter.set(f);
+  }
 
-  markAllRead(): void { this.store.markAllRead().subscribe(); }
+  protected setSection(s: Section): void {
+    this.kept.set(new Set());
+    this.section.set(s);
+  }
+
+  private asSection(v: string): Section {
+    return NOTIFICATION_CATEGORIES.find((c) => c === v) ?? 'all';
+  }
+
+  /** In a section, only what the section shows. */
+  protected markAllRead(): void {
+    const ids = this.section() === 'all' ? undefined : this.inSection().filter((n) => !n.readAt).map((n) => n.id);
+    this.store.markAllRead(ids).subscribe();
+  }
 
   /** Triage verb: clear the row without opening the task. */
-  markRead(n: InboxNotification): void { this.store.markRead(n.id).subscribe(); }
+  protected markRead(n: InboxNotification): void { this.store.markRead(n.id).subscribe(); }
 
-  openRow(n: InboxNotification): void {
-    this.store.markRead(n.id).subscribe();
-    if (n.payload?.link) {
-      window.open(n.payload.link, '_blank', 'noopener');
-    } else if (n.payload?.paymentRequestDraftId) {
-      this.router.navigate(['/payment-requests/drafts', n.payload.paymentRequestDraftId]);
-    } else if (n.payload?.paymentRequestRef) {
-      this.router.navigate(['/payment-requests', n.payload.paymentRequestRef]);
-    } else if (n.payload?.auditObjectId) {
-      this.router.navigate(['/onec-audit', n.payload.auditObjectId]);
-    } else if (n.payload?.taskId) {
-      this.router.navigate(['/work', 'board'], { queryParams: { open: n.payload.taskId } });
+  private show(n: InboxNotification | undefined): void {
+    this.shown.set(n?.id ?? null);
+    if (n) this.see(n);
+  }
+
+  private see(n: InboxNotification): void {
+    if (n.readAt) return;
+    this.kept.update((cur) => new Set(cur).add(n.id));
+    this.markRead(n);
+  }
+
+  protected openRow(n: InboxNotification): void {
+    const p = n.payload;
+    if (p?.taskId && !p.link && !p.paymentRequestDraftId && !p.paymentRequestRef && !p.auditObjectId) {
+      if (this.openTaskId() === p.taskId) return this.show(n);
+      this.pressed = n;
+      return this.panel.open(p.taskId);
+    }
+    this.see(n);
+    if (p?.link) {
+      window.open(p.link, '_blank', 'noopener');
+    } else if (p?.paymentRequestDraftId) {
+      void this.router.navigate(['/payment-requests/drafts', p.paymentRequestDraftId]);
+    } else if (p?.paymentRequestRef) {
+      void this.router.navigate(['/payment-requests', p.paymentRequestRef]);
+    } else if (p?.auditObjectId) {
+      void this.router.navigate(['/onec-audit', p.auditObjectId]);
     }
   }
 
   /** The "what happened" line, resolved in the reader's language.
    *  See notification-text.ts — the server sends a key, not a sentence. */
-  changeText(n: InboxNotification): string {
+  protected changeText(n: InboxNotification): string {
+    this.i18n.lang();
     return notificationChangeText(n.payload, this.translate);
   }
 
-  iconName(kind: string): string {
+  protected iconName(kind: string): string {
     switch (kind) {
       case 'mention': return 'alternate_email';
       case 'assigned': return 'assignment_ind';
@@ -262,5 +438,5 @@ export class NotificationsPageComponent implements OnInit {
       default: return 'notifications';
     }
   }
-  iconClass(kind: string): string { return 'notif__row-icon--' + kind; }
+  protected iconClass(kind: string): string { return 'notif__icon--' + kind; }
 }

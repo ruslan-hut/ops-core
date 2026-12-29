@@ -14,10 +14,8 @@
  */
 
 /** Which tier may see an entry. Absent means everyone signed in. `team` is the
- *  management tier plus team leads, whose team is their whole department.
- *  `graphEditor` is system admins plus holders of the graph_editor grant;
- *  `matrixEditor` the same for the matrix_editor grant. */
-export type NavGate = 'chiefOrAdmin' | 'team' | 'systemAdmin' | 'paymentRequests' | 'graphEditor' | 'matrixEditor';
+ *  management tier plus team leads, whose team is their whole department. */
+export type NavGate = 'chiefOrAdmin' | 'team' | 'systemAdmin' | 'paymentRequests';
 
 /** Workspace grouping, used for the sidebar's section headers and hues. */
 export type NavDomain = 'overview' | 'work' | 'process' | 'budget' | 'marketing' | 'manage' | 'admin';
@@ -82,14 +80,14 @@ export const NAV: readonly NavEntry[] = [
   // a template; edit and delete stay creator-or-admin on the server.
   { path: 'library', key: 'nav.library', icon: 'auto_awesome_motion', domain: 'process' },
   // Everyone reads the responsibility map (an employee lands on their own
-  // rows); editing and import stay chief/admin on the server.
+  // rows); editing and import stay chief/admin on the server. The imports of
+  // the matrix and of the graph are actions of these two screens, opened by
+  // the button in their headers, not entries here.
   { path: 'responsibility', key: 'nav.responsibility', icon: 'assignment_ind', domain: 'process' },
-  { path: 'responsibility/import', key: 'nav.respImport', icon: 'upload_file', domain: 'process', gate: 'matrixEditor' },
   // The knowledge graph, in testing: admins and the people the
   // knowledge_graph section names; the import and every edit additionally
   // need the graph_editor grant (or admin), enforced by the server.
   { path: 'graph', key: 'nav.graph', icon: 'hub', domain: 'process', section: 'knowledge_graph' },
-  { path: 'graph/import', key: 'nav.graphImport', icon: 'database_upload', domain: 'process', section: 'knowledge_graph', gate: 'graphEditor' },
   // The bot-guide's web dialog and its test suite: a working tool of the
   // knowledge-graph section, not administration — its settings are under
   // /admin/ai.
@@ -164,9 +162,7 @@ export function navAllowed(
   isChief: boolean,
   paymentRequests = false,
   isTeamLead = false,
-  isGraphEditor = false,
   sections: readonly string[] = [],
-  isMatrixEditor = false,
 ): boolean {
   // A section entry follows the section's rule — an admin included (the
   // server lists a section an admin enters by role among theirs). A gate on
@@ -176,8 +172,6 @@ export function navAllowed(
   if (entry.gate === 'systemAdmin') return isAdmin;
   if (entry.gate === 'paymentRequests') return paymentRequests;
   if (entry.gate === 'team') return isAdmin || isChief || isTeamLead;
-  if (entry.gate === 'graphEditor') return isAdmin || isGraphEditor;
-  if (entry.gate === 'matrixEditor') return isAdmin || isMatrixEditor;
   return isAdmin || isChief;
 }
 
@@ -187,27 +181,23 @@ export function visibleNav(
   isChief: boolean,
   paymentRequests = false,
   isTeamLead = false,
-  isGraphEditor = false,
   sections: readonly string[] = [],
-  isMatrixEditor = false,
 ): NavEntry[] {
-  return NAV.filter((e) => navAllowed(e, isAdmin, isChief, paymentRequests, isTeamLead, isGraphEditor, sections, isMatrixEditor));
+  return NAV.filter((e) => navAllowed(e, isAdmin, isChief, paymentRequests, isTeamLead, sections));
 }
 
 /**
  * The mobile bottom bar: at most five, and never gated ones — a phone has room
  * for the essentials only, and the sixth slot belongs to "More".
  */
-export function bottomNav(isAdmin: boolean, isChief: boolean, isGraphEditor = false): NavEntry[] {
-  return visibleNav(isAdmin, isChief, false, false, isGraphEditor).filter((e) => e.bottom).slice(0, 5);
+export function bottomNav(isAdmin: boolean, isChief: boolean): NavEntry[] {
+  return visibleNav(isAdmin, isChief).filter((e) => e.bottom).slice(0, 5);
 }
 
 /**
  * Whether the sidebar entry at `path` is the current one for `url`. An entry
  * owns its own page and the pages under it (/graph/PC… belongs to the
- * knowledge graph) — except a sub-page that is a sidebar entry of its own:
- * on /graph/import only "Graph import" is current, not "Knowledge graph".
- * Prefix matching alone lit both.
+ * knowledge graph) — except a sub-page that is an entry of its own.
  */
 export function navEntryActive(path: string, url: string, entries: readonly { path: string }[] = NAV): boolean {
   const clean = url.split(/[?#]/)[0].replace(/\/+$/, '');

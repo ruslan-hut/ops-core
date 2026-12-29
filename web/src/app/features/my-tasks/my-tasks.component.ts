@@ -13,11 +13,9 @@ import { bindQueryParams } from '../../core/list-query';
 import { PermissionService } from '../../core/permissions.service';
 import { QuickCreateService } from '../../core/quick-create.service';
 import { rememberedSignal } from '../../core/remembered';
-import { taskPanelUrlState } from '../../core/task-panel-url';
 import { TaskStatus, TaskSummary, lastReturn } from '../../shared/models';
 import { awaitsSignOffBy, taskIsMine } from '../../shared/task-mine';
 import { overdueForDoer, reviewOverdue } from '../../shared/task-overdue';
-import { PeopleStore } from '../../state/people.store';
 import { SessionStore } from '../../state/session.store';
 import { TasksStore, queryTasks } from '../../state/tasks.store';
 import { TaskPanelComponent } from '../kanban/task-panel.component';
@@ -27,7 +25,10 @@ import { DEADLINE_PRESETS, DeadlinePreset, shiftDeadline } from '../work/deadlin
 import { PartOfComponent } from '../work/part-of.component';
 import { TaskCommentBoxComponent } from '../work/task-comment-box.component';
 import { TaskInlinePickComponent } from '../work/task-inline-pick.component';
+import { taskColumns } from '../work/task-columns';
 import { TaskMovesService } from '../work/task-moves.service';
+import { TaskPaneHost } from '../work/task-pane';
+import { taskPanelUrlState } from '../../core/task-panel-url';
 import {
   HeldRow, MY_TASK_GROUPS, MyTaskGroup, MyTaskRow, MyTaskSort, closedAt, countMyTasks, groupMyTasks, myTaskGroup, myTaskOrder, recentlyDone,
 } from './my-tasks.groups';
@@ -36,9 +37,9 @@ import { HelpComponent } from '../../../ui/help/help.component';
 import { dialogOpen } from '../../../ui/overlay';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
 import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { PrioDotComponent } from '../../../ui/primitives/prio-dot.component';
 import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
 import { SelectComponent } from '../../../ui/primitives/select.component';
@@ -58,7 +59,7 @@ const DAY = 24 * 60 * 60 * 1000;
 /** The width the page's content needs for the table; below it the rows are
  *  cards. Measured on the page, not the window: the sidebar takes its share,
  *  and a table that scrolls sideways hides the row's actions. */
-const TABLE_MIN_WIDTH = 860;
+const TABLE_MIN_WIDTH = 796;
 
 /** Groups the reader folded on this device. */
 function readCollapsed(): ReadonlySet<MyTaskGroup> {
@@ -75,8 +76,8 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
   imports: [
     LiveDatePipe, NgTemplateOutlet, FormsModule, RouterLink, TranslateModule,
     TaskPanelComponent, TaskInlinePickComponent, TaskCommentBoxComponent, DeadlinePickComponent, PartOfComponent,
-    ButtonComponent, CardComponent, EyebrowComponent, FilterSheetComponent, FilterToggleComponent, HelpComponent,
-    IconComponent, PrioDotComponent, SearchBoxComponent, SelectComponent,
+    ButtonComponent, CardComponent, FilterSheetComponent, FilterToggleComponent, HelpComponent,
+    IconComponent, PageComponent, PrioDotComponent, SearchBoxComponent, SelectComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.escape)': 'onEscape($event)' },
@@ -110,7 +111,8 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
     </ng-template>
 
     <ng-template #titleBtn let-t>
-      <button type="button" class="mt__title-btn" data-row-open (click)="$event.stopPropagation(); onRow(t)">{{ t.title }}</button>
+      <button type="button" class="mt__title-btn" data-row-open
+              [attr.aria-current]="frame.docked() && t.id === openTaskId() ? 'true' : null" (click)="$event.stopPropagation(); onRow(t)">{{ t.title }}</button>
     </ng-template>
 
     <ng-template #meta let-t let-g="g">
@@ -160,29 +162,22 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
       </button>
     </ng-template>
 
-    <div #page class="mt" [class.mt--bulk]="bulk()" [class.mt--tight]="tight()" [class.mt--narrow]="narrow()">
-      <header class="mt__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="work" scope="personal" />
-          <div class="mt__title-row">
-            <h1 class="ds-h1 mt__title">{{ 'myTasks.title' | translate }}</h1>
-            <ds-help topic="my-tasks" />
-          </div>
-        </div>
-        @if (ready()) {
-          <div class="mt__total">
-            {{ 'myTasks.totalLabel' | translate }}:
-            <span class="ds-tabular mt__total-num">{{ searching()
-              ? ('myTasks.totalOf' | translate: { shown: shown(), total: total() }) : total() }}</span>
-          </div>
-        }
-      </header>
+    <ds-page #frame="dsPage" [heading]="'myTasks.title' | translate" [pane]="openTaskId()">
+    <ds-help topic="my-tasks" />
+    @if (ready()) {
+      <div ngProjectAs="[ds-page-meta]" class="mt__total">
+        {{ 'myTasks.totalLabel' | translate }}:
+        <span class="ds-tabular mt__total-num">{{ searching()
+          ? ('myTasks.totalOf' | translate: { shown: shown(), total: total() }) : total() }}</span>
+      </div>
+    }
 
+    <div #page class="mt" [class.mt--bulk]="bulk()" [class.mt--tight]="tight()" [class.mt--narrow]="narrow()">
       <div class="mt__toolbar">
-        <ds-search-box class="mt__search" [(value)]="query" [placeholder]="'myTasks.search.placeholder' | translate" />
+        <ds-search-box class="mt__search" size="toolbar" [(value)]="query" [placeholder]="'myTasks.search.placeholder' | translate" />
         <ds-filter-toggle class="mt__toggle" [sheet]="sheet" />
         <ds-filter-sheet #sheet="dsFilterSheet" [pinned]="true" [heading]="'myTasks.view' | translate">
-          <ds-select class="mt__sort" [options]="sortOptions()" [ariaLabel]="'myTasks.sort.label' | translate"
+          <ds-select class="mt__sort" size="toolbar" [options]="sortOptions()" [ariaLabel]="'myTasks.sort.label' | translate"
                      [ngModel]="sortMode()" (ngModelChange)="setSort($event)" />
           <ds-button class="mt__select" variant="secondary" size="toolbar" [ariaLabel]="(bulk() ? 'myTasks.bulk.exit' : 'myTasks.bulk.enter') | translate"
                      [title]="(bulk() ? 'myTasks.bulk.exit' : 'myTasks.bulk.enter') | translate" (click)="toggleBulk(); sheet.hide()">
@@ -234,11 +229,15 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
         <div (keydown)="onListKey($event)">
         @if (wide()) {
           <ds-card padding="none">
-            <table class="mt__table" [attr.aria-label]="'myTasks.title' | translate">
+            <table class="ds-table mt__table" [attr.aria-label]="'myTasks.title' | translate">
               <thead>
                 <tr>
                   @if (bulk()) { <th scope="col"><span class="mt__sr">{{ 'myTasks.bulk.enter' | translate }}</span></th> }
                   <th scope="col">{{ 'myTasks.col.task' | translate }}</th>
+                  @if (roomy()) {
+                    @if (anyProject()) { <th scope="col">{{ 'myTasks.col.project' | translate }}</th> }
+                    <th scope="col">{{ 'myTasks.col.who' | translate }}</th>
+                  }
                   <th scope="col">{{ 'myTasks.col.status' | translate }}</th>
                   <th scope="col" class="mt__col-prio">{{ 'myTasks.col.priority' | translate }}</th>
                   <th scope="col">{{ 'myTasks.col.deadline' | translate }}</th>
@@ -248,14 +247,15 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
               @for (g of groups(); track g.key) {
                 <tbody>
                   <tr>
-                    <th class="mt__grp" [class.mt__grp--mine]="isDecision(g.key)" scope="rowgroup" [attr.colspan]="bulk() ? 6 : 5">
+                    <th class="mt__grp" [class.mt__grp--mine]="isDecision(g.key)" scope="rowgroup" [attr.colspan]="columns()">
                       <ng-container *ngTemplateOutlet="groupHead; context: { $implicit: g }" />
                     </th>
                   </tr>
                   @if (!isCollapsed(g.key)) {
                     @for (r of g.rows; track r.task.id) {
                       @let t = r.task;
-                      <tr class="mt__trow" [attr.data-task-row]="t.id" (click)="onRow(t)">
+                      <tr class="mt__trow" [class.ds-table__row--current]="frame.docked() && t.id === openTaskId()"
+                          [attr.data-task-row]="t.id" [attr.data-record]="t.id" (click)="onRow(t)">
                         @if (bulk()) { <td class="mt__td-check"><ng-container *ngTemplateOutlet="pick; context: { $implicit: t }" /></td> }
                         <td>
                           <div class="mt__td-title">
@@ -263,6 +263,10 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
                             <ng-container *ngTemplateOutlet="meta; context: { $implicit: t, g }" />
                           </div>
                         </td>
+                        @if (roomy()) {
+                          @if (anyProject()) { <td class="mt__td-side">{{ cells.project(t) }}</td> }
+                          <td class="mt__td-side">{{ cells.who(t) }}</td>
+                        }
                         <td><op-task-inline-pick [task]="t" field="status" (changing)="hold(t)" /></td>
                         <td class="mt__col-prio"><op-task-inline-pick [task]="t" field="priority" (changing)="hold(t)" /></td>
                         <td class="mt__td-deadline"><op-deadline-pick [task]="t" (changing)="hold(t)" /></td>
@@ -275,7 +279,7 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
                       </tr>
                       @if (commentFor() === t.id) {
                         <tr class="mt__crow">
-                          <td [attr.colspan]="bulk() ? 6 : 5"><op-task-comment-box [task]="t" (done)="closeComment(t.id)" /></td>
+                          <td [attr.colspan]="columns()"><op-task-comment-box [task]="t" (done)="closeComment(t.id)" /></td>
                         </tr>
                       }
                     }
@@ -294,7 +298,8 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
                 @for (r of g.rows; track r.task.id) {
                   @let t = r.task;
                   <ds-card padding="none">
-                    <div class="mt__card" [attr.data-task-row]="t.id" (click)="onRow(t)">
+                    <div class="mt__card" [class.mt__card--current]="frame.docked() && t.id === openTaskId()"
+                         [attr.data-task-row]="t.id" [attr.data-record]="t.id" (click)="onRow(t)">
                       <div class="mt__card-top">
                         @if (bulk()) { <ng-container *ngTemplateOutlet="pick; context: { $implicit: t }" /> }
                         <div class="mt__td-title">
@@ -351,40 +356,36 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
         </div>
       }
 
-      @if (openTaskId()) {
-        <op-task-panel [taskId]="openTaskId()!"
-                       [embedded]="true"
-                       [startReturn]="returning() === openTaskId()"
-                       (close)="closePanel()"
-                       (switchTo)="panel.open($event)" />
+    </div>
+    <div ngProjectAs="[ds-page-pane]" class="mt__pane">
+      @if (frame.measured()) {
+        @for (id of openTaskId() ? [openTaskId()!] : []; track id) {
+          <op-task-panel [taskId]="id" [embedded]="true" [docked]="frame.docked()" [siblings]="visibleIds()"
+                         [startReturn]="returning() === id"
+                         (close)="closePanel()" (switchTo)="switchTo($event)" />
+        }
       }
     </div>
+    </ds-page>
   `,
   styles: [`
-    .mt {
-      padding: 1.25rem;
-      display: flex; flex-direction: column; gap: 1.25rem;
-      max-width: 1100px; width: 100%; margin-inline: auto;
-    }
-    @media (min-width: 768px) { .mt { padding: 2rem; } }
+    .mt { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    .mt__pane { display: contents; }
     /* The bulk bar floats over the end of the page: leave room to scroll the
        last row clear of it. */
     .mt--bulk { padding-bottom: 12rem; }
     @media (min-width: 768px) { .mt--bulk { padding-bottom: 4rem; } }
 
-    .mt__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .mt__head { align-items: flex-end; } }
-    .mt__title-row { display: flex; align-items: center; gap: 0.5rem; }
-    .mt__title { margin: 0.125rem 0 0; }
     .mt__total {
       flex: none; font-size: 0.75rem; color: var(--text-muted);
       display: inline-flex; align-items: baseline; gap: 0.25rem;
     }
     .mt__total-num { color: var(--text-primary); font-weight: 600; }
     .mt__toolbar { display: flex; align-items: center; gap: 0.5rem; }
-    .mt__search { flex: 1 1 auto; min-width: 0; max-width: 28rem; }
-    @media (max-width: 767.98px) { .mt__search { max-width: none; } }
+    .mt__search { flex: 1 1 auto; min-width: 0; }
     @media (min-width: 768px) {
+      /* The view controls stand at the row's end, as on every toolbar. */
+      .mt__search { flex: 0 1 20rem; margin-right: auto; }
       .mt__toggle { display: none; }
       .mt__sort { flex: 0 0 11rem; }
     }
@@ -402,19 +403,13 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
     .mt__link { display: inline-flex; align-items: center; min-height: 32px; color: var(--accent-soft-fg); font-weight: 500; }
     .mt__link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 
-    .mt__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .mt__table thead th {
-      text-align: left; padding: 0.625rem 0.5rem;
-      font-family: var(--font-compact-narrow); font-weight: 600; font-size: 0.75rem;
-      color: var(--text-muted);
-    }
-    .mt__trow { cursor: pointer; transition: background var(--motion-fast) var(--motion-ease); }
-    .mt__trow:hover, .mt__card:hover { background: var(--surface-raised-hover); }
-    .mt__trow td {
-      padding: var(--density-row-y) 0.5rem;
-      border-bottom: 1px solid var(--border-subtle);
-      vertical-align: middle;
-    }
+    /* The group row is what stays at the top here, not the column names. */
+    .mt__table thead th { position: static; }
+    .mt__trow { cursor: pointer; }
+    .mt__card:hover { background: var(--surface-raised-hover); }
+    .mt__card--current, .mt__card--current:hover { background: var(--accent-soft); }
+    .mt__trow td { padding: var(--density-row-y) 0.5rem; }
+    .mt__td-side { max-width: 16rem; color: var(--text-secondary); overflow-wrap: anywhere; }
     .mt__trow:last-child td, .mt__trow:has(+ .mt__crow) td { border-bottom: none; }
     .mt__table thead th:first-child, .mt__trow td:first-child { padding-left: 0.875rem; }
     .mt__table thead th:last-child, .mt__trow td:last-child { padding-right: 0.875rem; }
@@ -457,7 +452,8 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
     @media (min-width: 768px) { .mt__icon-btn { min-width: 32px; height: 32px; } }
 
     /* The group a long list has scrolled into stays named at the top. */
-    .mt__grp { position: sticky; top: 0; z-index: 2; padding: 0; background: var(--surface-sunken); }
+    .mt { --page-pin: 2.75rem; }
+    .mt__grp { position: sticky; top: var(--page-head, 0px); z-index: 2; padding: 0; background: var(--surface-sunken); }
     .mt__grp-row { display: flex; align-items: center; }
     .mt__grp-row .mt__check { margin: 0 0 0 0.5rem; }
     .mt__grp-row .mt__check + .mt__grp-h > .mt__grp-btn { padding-left: 0.25rem; }
@@ -521,8 +517,8 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
     @media (min-width: 768px) {
       .mt__bulk {
         bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
-        left: 0; right: 0; margin-inline: auto; width: fit-content;
-        max-width: calc(100vw - 2 * (1.25rem + 52px + 0.75rem));
+        left: 0; right: var(--dock, 0px); margin-inline: auto; width: fit-content;
+        max-width: calc(100vw - var(--dock, 0px) - 2 * (1.25rem + 52px + 0.75rem));
       }
     }
 
@@ -532,19 +528,22 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
     }
   `]
 })
-export class MyTasksComponent implements OnInit {
+export class MyTasksComponent implements OnInit, TaskPaneHost {
   protected readonly tasks = inject(TasksStore);
   protected readonly perms = inject(PermissionService);
   protected readonly quickCreate = inject(QuickCreateService);
   private readonly session = inject(SessionStore);
-  private readonly people = inject(PeopleStore);
   private readonly drafts = inject(CommentDraftsService);
   private readonly translate = inject(TranslateService);
   private readonly toasts = inject(ToastService);
   private readonly moves = inject(TaskMovesService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
+  private readonly taskPanel = viewChild(TaskPanelComponent);
+  hasUnsaved(): boolean { return !!this.taskPanel()?.hasUnsaved(); }
   readonly panel = taskPanelUrlState();
+  /** Names for the columns a wide list has room for. */
+  protected readonly cells = taskColumns();
   readonly openTaskId = this.panel.openTaskId;
   readonly query = signal('');
   protected readonly searching = computed(() => !!this.query().trim());
@@ -556,8 +555,14 @@ export class MyTasksComponent implements OnInit {
   protected readonly wide = computed(() => this.width() >= TABLE_MIN_WIDTH);
   /** Short of room the table drops the priority: it is in the task itself, and
    *  the row's actions must stay in view. */
-  protected readonly tight = computed(() => this.width() < 1040);
-  protected readonly narrow = computed(() => this.width() < 660);
+  protected readonly tight = computed(() => this.width() < 976);
+  protected readonly narrow = computed(() => this.width() < 600);
+  /** Room for the project and the other side of the task as columns; without
+   *  it the other side is named under the title. */
+  protected readonly roomy = computed(() => this.width() >= 1180);
+  protected readonly anyProject = computed(() => this.list().some((t) => !!t.linkedProjectId));
+  protected readonly columns = computed(() =>
+    5 + (this.bulk() ? 1 : 0) + (this.roomy() ? (this.anyProject() ? 2 : 1) : 0));
   private readonly width = signal(typeof innerWidth === 'undefined' ? 1100 : innerWidth);
 
   constructor() {
@@ -662,10 +667,7 @@ export class MyTasksComponent implements OnInit {
     return matchesQuery(q, t.title, t.processName, t.status === 'blocked' ? t.blockedReason : '', this.doers(t), this.nameOf(t.createdBy), t.id);
   }
 
-  private readonly names = computed(() => new Map(this.people.people().map((p) => [p.email.toLowerCase(), p.name])));
-  private nameOf(email: string | undefined): string {
-    return email ? this.names().get(email.toLowerCase()) || email : '';
-  }
+  private nameOf(email: string | undefined): string { return this.cells.nameOf(email); }
 
   /** "Who does it", for rows the caller isn't doing. */
   private doers(t: TaskSummary): string {
@@ -679,17 +681,19 @@ export class MyTasksComponent implements OnInit {
     const say = (key: string, args?: object) => this.translate.instant(key, args) as string;
     const parts: string[] = [];
     if (group === 'accept' || group === 'doing') {
-      if (t.createdBy && t.createdBy.toLowerCase() !== this.me()) parts.push(say('myTasks.from', { name: this.nameOf(t.createdBy) }));
+      if (!this.sideInColumn(t) && t.createdBy && t.createdBy.toLowerCase() !== this.me()) parts.push(say('myTasks.from', { name: this.nameOf(t.createdBy) }));
     } else if (group === 'drafts') {
       const back = lastReturn(t);
       if (back) parts.push(say('taskPanel.acceptance.returnedTitle', { who: back.byName || this.nameOf(back.by) }));
     } else if (group !== 'done') {
-      if (this.doers(t)) parts.push(say('myTasks.doneBy', { names: this.doers(t) }));
+      if (!this.sideInColumn(t) && this.doers(t)) parts.push(say('myTasks.doneBy', { names: this.doers(t) }));
       if (group === 'watching' && t.reviewer?.email?.toLowerCase() === this.me()) parts.push(say('myTasks.youReview'));
     }
     if (t.processName) parts.push(t.processName);
     return parts.join(' · ');
   }
+
+  private sideInColumn(t: TaskSummary): boolean { return this.wide() && this.roomy() && !!this.cells.who(t); }
 
   /** Days since the work was handed in, once the review is late; 0 while it
    *  isn't. */
@@ -776,7 +780,6 @@ export class MyTasksComponent implements OnInit {
 
   ngOnInit(): void {
     this.reload();
-    this.people.ensureLoaded().subscribe({ error: () => { /* rows fall back to the email */ } });
   }
 
   reload(): void {
@@ -794,6 +797,19 @@ export class MyTasksComponent implements OnInit {
     this.row(t.id)?.querySelector<HTMLElement>('[data-row-open]')?.focus({ preventScroll: true });
     this.panel.open(t.id);
   }
+
+  /** Previous / next in the panel, a part or the parent task: the focus stays
+   *  in the panel. */
+  protected switchTo(id: string): void {
+    const t = this.list().find((x) => x.id === id);
+    if (t) this.hold(t);
+    this.returning.set(null);
+    this.panel.open(id);
+  }
+
+  /** The rows on screen, in order: what previous / next walk. */
+  protected readonly visibleIds = computed(() =>
+    this.groups().filter((g) => !this.isCollapsed(g.key)).flatMap((g) => g.rows.map((r) => r.task.id)));
 
   private row(id: string): HTMLElement | null {
     return this.host.nativeElement.querySelector(`[data-task-row="${CSS.escape(id)}"]`);

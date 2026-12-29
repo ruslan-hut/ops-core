@@ -15,6 +15,12 @@
   animation: tp-slide var(--motion-base) var(--motion-ease);
   transition: max-width var(--motion-base) var(--motion-ease);
 }
+/* Beside a list: the column of <ds-page> is the surface and the edge. */
+:host(.tp-host--docked) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.tp--docked {
+  position: static; max-width: none; flex: 1; min-height: 0; z-index: auto;
+  background: none; box-shadow: none; animation: none;
+}
 /* Focused by script when it opens; the drawer itself needs no ring. */
 .tp:focus { outline: none; }
 /* Fullscreen: stretch to the whole viewport (minus a small gutter

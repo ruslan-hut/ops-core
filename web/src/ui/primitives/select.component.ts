@@ -53,7 +53,7 @@ export interface DsSelectOption {
   encapsulation: ViewEncapsulation.None,
   providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => SelectComponent), multi: true }],
   template: `
-    <div class="ds-select" [class.ds-select--invalid]="invalid" [class.ds-select--disabled]="disabled"
+    <div class="ds-select" [class.ds-select--toolbar]="size === 'toolbar'" [class.ds-select--invalid]="invalid" [class.ds-select--disabled]="disabled"
          [dsFieldHelp]="open ? null : (help ?? null)">
       @if (label) {
         <span class="ds-select__label ds-body-sm">{{ label }}@if (help) {<ds-help-tip />}</span>
@@ -143,6 +143,10 @@ export interface DsSelectOption {
       transition: border-color var(--motion-fast) var(--motion-ease),
                   box-shadow var(--motion-fast) var(--motion-ease);
     }
+    @media (min-width: 768px) {
+      .ds-select--toolbar .ds-select__control { height: 32px; }
+      .ds-select--toolbar .ds-select__input { font-size: 0.8125rem; }
+    }
     .ds-select__control:focus-within {
       border-color: var(--accent);
       box-shadow: 0 0 0 3px var(--accent-soft);
@@ -223,6 +227,8 @@ export class SelectComponent implements ControlValueAccessor, OnDestroy {
   @Input() help?: string | null;
   @Input() placeholder = '';
   @Input() ariaLabel?: string;
+  /** `toolbar`: 32px from 768px, the height of the toolbar's buttons. */
+  @Input() size: 'md' | 'toolbar' = 'md';
   @Input() clearable = false;
   @Input() invalid = false;
   @Input() disabled = false;

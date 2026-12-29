@@ -1,15 +1,17 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import {
+  ChangeDetectionStrategy, Component, DestroyRef, booleanAttribute, computed, effect, inject, input, output, signal, untracked,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
+import { PaneNavComponent } from '../../../ui/primitives/pane-nav.component';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { PaymentRequestCard, PaymentRequestDetails, PaymentRequestHistory } from '../../shared/models';
 import { PaymentRequestsStore } from '../../state/payment-requests.store';
@@ -37,17 +39,35 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
   standalone: true,
   imports: [
     LiveDatePipe, RouterLink, TranslateModule, ButtonComponent, CardComponent,
-    EyebrowComponent, IconComponent, ModalComponent, PaymentRequestCheckComponent, PaymentRequestDocComponent, PaymentRequestHistoryComponent,
+    IconComponent, ModalComponent, PaneNavComponent, PaymentRequestCheckComponent, PaymentRequestDocComponent, PaymentRequestHistoryComponent,
     PaymentRequestArchiveComponent,
     PaymentBankBadgeComponent, PaymentStatusChipComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.prd-host--docked]': 'docked()' },
   template: `
-    <div class="prd">
-      <ds-button class="prd__back" variant="ghost" size="sm" routerLink="/payment-requests" [queryParams]="listQuery()">
-        <ds-icon ds-button-leading name="arrow_back" [size]="18" />
-        {{ 'paymentRequests.back' | translate }}
-      </ds-button>
+    @if (docked()) {
+      <header class="prd__bar">
+        <h2 class="ds-h3 prd__bar-title">
+          @if (shown(); as q) { {{ 'paymentRequests.cardTitle' | translate: { number: q.number } }} }
+        </h2>
+        <ds-pane-nav [ids]="siblings()" [current]="ref()" (pick)="pick.emit($event)" />
+        <a class="prd__bar-btn" [routerLink]="['/payment-requests', ref()]"
+           [title]="'ds.pane.openPage' | translate" [attr.aria-label]="'ds.pane.openPage' | translate">
+          <ds-icon name="open_in_full" [size]="18" />
+        </a>
+        <button type="button" class="prd__bar-btn" (click)="closed.emit()" [attr.aria-label]="'common.close' | translate">
+          <ds-icon name="close" [size]="20" />
+        </button>
+      </header>
+    }
+    <div class="prd" [class.prd--docked]="docked()">
+      @if (!docked()) {
+        <ds-button class="prd__back" variant="ghost" size="sm" routerLink="/payment-requests" [queryParams]="listQuery()">
+          <ds-icon ds-button-leading name="arrow_back" [size]="18" />
+          {{ 'paymentRequests.back' | translate }}
+        </ds-button>
+      }
 
       @if (loading()) {
         <p class="prd__state">{{ 'common.loading' | translate }}</p>
@@ -73,8 +93,9 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
       @if (shown(); as q) {
         <header class="prd__head">
           <div>
-            <ds-eyebrow domain="budget" />
-            <h1 class="ds-h1 prd__title">{{ 'paymentRequests.cardTitle' | translate: { number: q.number } }}</h1>
+            @if (!docked()) {
+              <h1 class="ds-h1 prd__title">{{ 'paymentRequests.cardTitle' | translate: { number: q.number } }}</h1>
+            }
             <div class="prd__date ds-tabular">{{ q.date | date: 'd MMM y' }}</div>
           </div>
           <div class="prd__amount ds-tabular" [class.prd__amount--deleted]="deleted(q)">{{ amount(q) }} {{ q.currency }}</div>
@@ -197,8 +218,21 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
     </div>
   `,
   styles: [`
-    .prd { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1600px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .prd { padding: 2rem; } }
+    :host { display: block; min-width: 0; }
+    /* Docked: the bar stays, the request scrolls under it. The flat surface of
+       the column carries the cards as plain sections. */
+    :host(.prd-host--docked) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    .prd__bar { display: flex; align-items: center; gap: 0.25rem; min-height: 64px; padding: 0 1rem 0 1.25rem; flex: none; }
+    .prd__bar-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prd__bar-btn {
+      display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px;
+      background: none; border: none; border-radius: var(--radius-sm); color: var(--text-secondary); cursor: pointer;
+    }
+    .prd__bar-btn:hover { background: var(--surface-sunken); color: var(--text-primary); }
+    .prd__bar-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .prd { padding: 1rem; display: flex; flex-direction: column; gap: 1rem; }
+    @media (min-width: 768px) { .prd { padding: 1rem 2rem 2rem; } }
+    .prd.prd--docked { flex: 1; min-height: 0; overflow-y: auto; padding: 0 1.25rem 1.5rem; }
     .prd__layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
     .prd__main { min-width: 0; display: flex; flex-direction: column; gap: 1rem; }
     .prd__doc { display: none; }
@@ -215,6 +249,7 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
     @media (min-width: 1440px) {
       .prd__layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
     }
+    .prd--docked .prd__layout { grid-template-columns: minmax(0, 1fr); }
     .prd__docbox { height: calc(100dvh - 6rem); }
     .prd__docmodal { height: calc(100dvh - 2rem - 2px); padding: 0.75rem; box-sizing: border-box; }
     .prd__back { align-self: flex-start; }
@@ -257,8 +292,15 @@ export class PaymentRequestDetailComponent {
   /** Numbers the history reads: only the latest one's answer lands. */
   private historyRead = 0;
 
-  /** Bound from the route. */
+  /** Bound from the route, or by the list it is docked beside. */
   readonly ref = input.required<string>();
+  /** Beside the list: a bar instead of the page title, one column, the
+   *  invoice behind its button. */
+  readonly docked = input(false, { transform: booleanAttribute });
+  /** The list's rows, for previous / next. */
+  readonly siblings = input<readonly string[]>([]);
+  readonly pick = output<string>();
+  readonly closed = output<void>();
 
   protected readonly request = signal<PaymentRequestCard | null>(null);
   protected readonly loading = signal(true);
@@ -277,7 +319,8 @@ export class PaymentRequestDetailComponent {
   protected readonly historyFailed = signal(false);
 
   /** From 1024px the invoice has a column; below, a button opens it. */
-  protected readonly wide = (() => {
+  protected readonly wide = computed(() => this.wideWindow() && !this.docked());
+  private readonly wideWindow = (() => {
     const mq = typeof matchMedia === 'function' ? matchMedia('(min-width: 1024px)') : null;
     const sig = signal(!!mq?.matches);
     if (mq) {
@@ -301,6 +344,9 @@ export class PaymentRequestDetailComponent {
       this.ref();
       untracked(() => {
         this.details.set(null);
+        this.detailsLoading.set(false);
+        this.detailsFailed.set(false);
+        this.docOpen.set(false);
         this.history.set(null);
         this.archive.set(null);
         this.picked.set(null);
@@ -354,12 +400,17 @@ export class PaymentRequestDetailComponent {
     this.loading.set(true);
     this.failed.set(false);
     this.missing.set(false);
-    this.store.get(this.ref()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    const ref = this.ref();
+    // An answer for a request that is no longer the open one is dropped.
+    this.store.get(ref).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (q) => {
+        if (ref !== this.ref()) return;
         this.request.set(q);
         this.loading.set(false);
       },
       error: (err: HttpErrorResponse) => {
+        if (ref !== this.ref()) return;
+        if (this.request()?.ref !== ref) this.request.set(null);
         this.missing.set(err.status === 404);
         this.failed.set(err.status !== 404);
         this.loading.set(false);
@@ -368,14 +419,18 @@ export class PaymentRequestDetailComponent {
   }
 
   protected showDetails(ref: string): void {
+    // The previous request is still on screen while the next one loads.
+    if (ref !== this.ref()) return;
     this.detailsLoading.set(true);
     this.detailsFailed.set(false);
-    this.store.paymentDetails(ref).subscribe({
+    this.store.paymentDetails(ref).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
+        if (ref !== this.ref()) return;
         this.details.set(d);
         this.detailsLoading.set(false);
       },
       error: () => {
+        if (ref !== this.ref()) return;
         this.detailsFailed.set(true);
         this.detailsLoading.set(false);
       },

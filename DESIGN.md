@@ -185,6 +185,11 @@ Mobile-first; the main step is 768px, with 1024px for two panes. Below 768px
 tables become card lists, the sidebar becomes a bottom bar, and the board shows
 one lane at a time. A page is one header row, one toolbar row, then content.
 
+`<ds-page>` is that frame: a 32px gutter (16px on a phone), content from the
+left gutter to the right one with no width cap, and from a 1400px work area the
+open record in a column of its own, 480 to 640px. Active filters are chips in
+the toolbar row.
+
 ## Elevation & Depth
 
 Tonal first, lifted second. Light uses soft shadows; in dark `--shadow-1` to

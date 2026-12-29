@@ -62,3 +62,47 @@ func TestWriteRowsBroadcastsStoredCreatedAt(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkAllRead(t *testing.T) {
+	const me, other = "a@example.com", "b@example.com"
+	tests := []struct {
+		name string
+		ids  []string
+		want int64
+	}{
+		{"nil marks every row", nil, 3},
+		{"empty marks none", []string{}, 0},
+		{"ids mark those rows", []string{"a1", "a2"}, 2},
+		{"another person's row is left", []string{"a1", "b1"}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := testRepo(t)
+			ctx := context.Background()
+			rows := []Notification{
+				{ID: "a1", RecipientEmail: me}, {ID: "a2", RecipientEmail: me}, {ID: "a3", RecipientEmail: me},
+				{ID: "b1", RecipientEmail: other},
+			}
+			if err := repo.InsertMany(ctx, rows); err != nil {
+				t.Fatal(err)
+			}
+			got, err := repo.MarkAllRead(ctx, me, tt.ids)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("marked = %d, want %d", got, tt.want)
+			}
+			left, err := repo.CountUnread(ctx, me)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if left != 3-tt.want {
+				t.Errorf("unread = %d, want %d", left, 3-tt.want)
+			}
+			if n, err := repo.CountUnread(ctx, other); err != nil || n != 1 {
+				t.Errorf("other's unread = %d (%v), want 1", n, err)
+			}
+		})
+	}
+}
