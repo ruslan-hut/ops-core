@@ -116,8 +116,9 @@ export function paneWidth(area: number): number {
       margin-bottom: calc(-1 * var(--main-pad-bottom, 0px));
     }
     .ds-page--docked > .ds-page__col { padding-bottom: var(--main-pad-bottom, 0px); }
+    /* Above what the list pins (group rows, table heads). */
     .ds-page--docked > .ds-page__pane {
-      position: sticky; top: 0; align-self: start;
+      position: sticky; top: 0; z-index: 10; align-self: start;
       display: flex; flex-direction: column; min-width: 0; height: 100dvh;
       background: var(--surface-raised);
       box-shadow: var(--edge-contrast);

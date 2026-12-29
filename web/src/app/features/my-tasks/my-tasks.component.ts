@@ -235,8 +235,8 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
                   @if (bulk()) { <th scope="col"><span class="mt__sr">{{ 'myTasks.bulk.enter' | translate }}</span></th> }
                   <th scope="col">{{ 'myTasks.col.task' | translate }}</th>
                   @if (roomy()) {
-                    @if (anyProject()) { <th scope="col">{{ 'myTasks.col.project' | translate }}</th> }
-                    <th scope="col">{{ 'myTasks.col.who' | translate }}</th>
+                    @if (anyProject()) { <th scope="col" class="mt__col-project">{{ 'myTasks.col.project' | translate }}</th> }
+                    <th scope="col" class="mt__col-who">{{ 'myTasks.col.who' | translate }}</th>
                   }
                   <th scope="col">{{ 'myTasks.col.status' | translate }}</th>
                   <th scope="col" class="mt__col-prio">{{ 'myTasks.col.priority' | translate }}</th>
@@ -271,10 +271,7 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
                         <td class="mt__col-prio"><op-task-inline-pick [task]="t" field="priority" (changing)="hold(t)" /></td>
                         <td class="mt__td-deadline"><op-deadline-pick [task]="t" (changing)="hold(t)" /></td>
                         <td class="mt__td-act" (click)="$event.stopPropagation()">
-                          <div class="mt__acts">
-                            @if (!bulk()) { <ng-container *ngTemplateOutlet="decision; context: { $implicit: t }" /> }
-                            <ng-container *ngTemplateOutlet="commentBtn; context: { $implicit: t }" />
-                          </div>
+                          <ng-container *ngTemplateOutlet="commentBtn; context: { $implicit: t }" />
                         </td>
                       </tr>
                       @if (commentFor() === t.id) {
@@ -409,7 +406,10 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
     .mt__card:hover { background: var(--surface-raised-hover); }
     .mt__card--current, .mt__card--current:hover { background: var(--accent-soft); }
     .mt__trow td { padding: var(--density-row-y) 0.5rem; }
-    .mt__td-side { max-width: 16rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+    /* Widths of their own: sized by content, long titles leave them a word. */
+    .mt__col-project { width: 13rem; }
+    .mt__col-who { width: 10.5rem; }
+    .mt__td-side { color: var(--text-secondary); overflow-wrap: anywhere; }
     .mt__trow:last-child td, .mt__trow:has(+ .mt__crow) td { border-bottom: none; }
     .mt__table thead th:first-child, .mt__trow td:first-child { padding-left: 0.875rem; }
     .mt__table thead th:last-child, .mt__trow td:last-child { padding-right: 0.875rem; }
@@ -420,6 +420,8 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
     .mt--tight .mt__col-prio { display: none; }
 
     .mt__td-title { display: flex; flex-direction: column; align-items: flex-start; gap: 0.125rem; min-width: 0; flex: 1; }
+    /* One unwrapped line: it is cut to the column, never widens the table. */
+    .mt__td-title > op-part-of { align-self: stretch; contain: inline-size; }
     .mt__title-btn {
       padding: 0; background: none; border: none; cursor: pointer; text-align: left;
       font: inherit; font-size: 0.875rem; font-weight: 500; color: var(--text-primary);
@@ -473,7 +475,6 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
       padding: 0 0.4375rem; border-radius: var(--radius-pill);
       background: var(--surface-raised); box-shadow: var(--edge-contrast); font-size: 0.75rem;
     }
-    .mt__acts { display: flex; align-items: center; gap: 0.375rem; justify-content: flex-end; }
     .mt__crow td { padding: 0 0.875rem 0.75rem; background: var(--surface-sunken); }
 
     .mt__cards { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -490,7 +491,8 @@ function readCollapsed(): ReadonlySet<MyTaskGroup> {
     .mt__card-row { min-height: 32px; }
     /* No parent to name: its empty host must not take a gap. */
     op-part-of:empty { display: none; }
-    .mt__metas { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem 0.625rem; min-width: 0; }
+    .mt__metas { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem 0.625rem; align-self: stretch; min-width: 0; }
+    .mt__metas > op-part-of:not(:empty) { flex: 1 1 100%; contain: inline-size; }
     .mt__prio { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.75rem; color: var(--text-secondary); }
     .mt__card-decide { display: flex; gap: 0.5rem; flex: 1 0 100%; padding-top: 0.25rem; }
     .mt:not(.mt--narrow) .mt__card-decide { flex: none; margin-left: auto; padding: 0; }

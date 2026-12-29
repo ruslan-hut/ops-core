@@ -4,6 +4,15 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Fixed — My tasks: the table ran under the open task
+
+- A long parent task name no longer widens the table or the cards past the
+  page: the line is cut. The open task is drawn above the list's pinned rows.
+- Accept / return buttons are gone from the table rows: they are in the task.
+  The cards of a narrow window keep them.
+- The project and person columns have widths of their own: a long project name
+  no longer breaks inside words.
+
 ### Changed — notifications by section, the task beside them
 
 - Notifications are sorted into sections — conversations, assignments,
