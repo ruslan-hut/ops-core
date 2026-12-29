@@ -4,6 +4,12 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Fixed — payment request check: a purpose that names a delivery note (T100d3c0f)
+
+- When the purpose names no invoice but a delivery note, and that note is the
+  document attached, its number and date are compared instead of "no invoice
+  number or date in the purpose".
+
 ### Changed — payment request check: no invoice is manual control (T0bb8947a)
 
 - A request without an invoice file is no longer a discrepancy, whatever its

@@ -39,6 +39,8 @@ var (
 	// contract, a specification, a delivery note, an act, an order.
 	invoiceWordRe = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:рах|інвойс|invoice|сч[её]т|сч\.)`)
 	otherDocRe    = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:догов|дог\.|контракт|угод|специф|накладн|видатков|акт(?:[уаі]|ом)?(?:[^\p{L}]|$)|замовл|заказ|наказ|додат)`)
+	// A delivery note: often the very document the request is paid by.
+	noteWordRe = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:накладн|видатков)`)
 	// What may stand between a number and its date.
 	refDateLeadRe = regexp.MustCompile(`(?i)^[\s,]*(?:(?:від|вiд|от|from|dated)\s*)?`)
 )
@@ -49,8 +51,8 @@ const refContext = 30
 // purposeRefs are the documents a purpose cites by number or date, in order;
 // those another document's word names (a contract, a specification, an act)
 // are left out — a purpose names them too, and they are not the invoice.
-func purposeRefs(purpose string) []docRef {
-	var refs []docRef
+// Delivery notes come apart: one may be the document attached.
+func purposeRefs(purpose string) (refs, notes []docRef) {
 	taken := func(at int) bool {
 		for _, r := range refs {
 			if at >= r.start && at < r.end {
@@ -78,6 +80,9 @@ func purposeRefs(purpose string) []docRef {
 		ctx := lastWords(strings.ToLower(before+purpose[start:numEnd]), refContext)
 		other, invoice := lastMatch(otherDocRe, ctx), lastMatch(invoiceWordRe, ctx)
 		if other > invoice {
+			if lastMatch(noteWordRe, ctx) == other {
+				notes = append(notes, ref)
+			}
 			return
 		}
 		ref.invoice = invoice >= 0
@@ -107,7 +112,7 @@ func purposeRefs(purpose string) []docRef {
 		}
 	}
 	slices.SortFunc(refs, func(a, b docRef) int { return a.start - b.start })
-	return refs
+	return refs, notes
 }
 
 // lastMatch is where re last matches in s, -1 when nowhere.
@@ -186,7 +191,17 @@ func (v *Verdict) purposeRef(purpose string, doc ParseResult) {
 		v.unchecked(FieldPurposeRef, NoteNotInRequest, "", docText)
 		return
 	}
-	refs := purposeRefs(purpose)
+	refs, notes := purposeRefs(purpose)
+	if len(refs) == 0 && docNumber != "" {
+		// Paid by a delivery note: it counts only when it is the document
+		// read, as a note's number says nothing about an invoice's.
+		for _, n := range notes {
+			if sameDocNumber(n.number, docNumber) {
+				refs = append(refs, n)
+				break
+			}
+		}
+	}
 	if len(refs) == 0 {
 		v.unchecked(FieldPurposeRef, NoteNoReference, "", docText)
 		return
