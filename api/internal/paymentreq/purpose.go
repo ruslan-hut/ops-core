@@ -33,16 +33,18 @@ var (
 	refNumberRe = regexp.MustCompile(`^\s*([\p{L}\p{N}][\p{L}\p{N}\-/\\_.]*)`)
 	// An invoice word with its number and no mark: «рах. 17».
 	invoiceNumRe = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:рахун\p{L}*|рах\.?|рах-ф\p{L}*\.?|інвойс\p{L}*|invoice|сч[её]т\p{L}*|сч\.)\s*(\d[\p{L}\p{N}\-/\\_.]*)`)
+	// A number that is an invoice's by its own prefix, with no mark: «INV-9802».
+	invPrefixRe = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(inv[\-\s]?\d[\p{L}\p{N}\-/\\_.]*)`)
 	// An invoice word with its date and no number: «рахунок від 01.12.2026».
 	invoiceDateRe = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:рахун\p{L}*|рах\.?|інвойс\p{L}*|invoice|сч[её]т\p{L}*)\s+(?:від|вiд|от|from|dated)\s+`)
 	// What tells an invoice from the other documents a purpose cites: a
 	// contract, a specification, a delivery note, an act, an order.
-	invoiceWordRe = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:рах|інвойс|invoice|сч[её]т|сч\.)`)
+	invoiceWordRe = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:рах|інвойс|invoice|inv[\-\s]?\d|сч[её]т|сч\.)`)
 	otherDocRe    = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:догов|дог\.|контракт|угод|специф|накладн|видатков|акт(?:[уаі]|ом)?(?:[^\p{L}]|$)|замовл|заказ|наказ|додат)`)
 	// A delivery note: often the very document the request is paid by.
 	noteWordRe = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:накладн|видатков)`)
 	// What may stand between a number and its date.
-	refDateLeadRe = regexp.MustCompile(`(?i)^[\s,]*(?:(?:від|вiд|от|from|dated)\s*)?`)
+	refDateLeadRe = regexp.MustCompile(`(?i)^[\s,]*(?:(?:від|вiд|от|from|dated|дата(?:\s+рахун\p{L}*)?\s*:?)\s*)?`)
 )
 
 // refContext is how far before a number its document's word is looked for.
@@ -103,6 +105,9 @@ func purposeRefs(purpose string) (refs, notes []docRef) {
 	}
 	for _, g := range invoiceNumRe.FindAllStringSubmatchIndex(purpose, -1) {
 		add(g[0], g[3], purpose[g[2]:g[3]])
+	}
+	for _, g := range invPrefixRe.FindAllStringSubmatchIndex(purpose, -1) {
+		add(g[2], g[3], purpose[g[2]:g[3]])
 	}
 	if len(refs) == 0 {
 		for _, g := range invoiceDateRe.FindAllStringIndex(purpose, -1) {

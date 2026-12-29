@@ -205,6 +205,9 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
     @media (min-width: 1024px) {
       .prd__layout { grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); }
       .prd__doc { display: block; position: sticky; top: 1rem; }
+      /* Sticky makes the column a stacking context, which holds the viewer
+         opened in it: the column takes the dialogs' layer while it is open. */
+      .prd__doc:has(.ds-modal__scrim) { z-index: var(--z-modal); }
     }
     @media (min-width: 1280px) {
       .prd__layout { grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem); }

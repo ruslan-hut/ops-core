@@ -4,6 +4,16 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Fixed — payment request check: numbers like INV-9802 (T100d3c0f)
+
+- An invoice number with the INV prefix is read from the purpose without a "№"
+  before it, and so are a "Дата рахунку:" line and English dates (Dec 7, 2026).
+
+### Fixed — payment request: file viewer under the goods table header
+
+- A file opened from the document column covers the whole page: the header of
+  "Товари і послуги" and the "+" button no longer show over it.
+
 ### Fixed — payment request check: a purpose that names a delivery note (T100d3c0f)
 
 - When the purpose names no invoice but a delivery note, and that note is the

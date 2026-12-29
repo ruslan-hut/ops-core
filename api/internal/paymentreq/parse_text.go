@@ -46,6 +46,7 @@ var (
 	numberRe   = regexp.MustCompile(`(?i)(?:рахун(?:ок|ку)|сч[её]т|інвойс|invoice)[^\n№]{0,40}№\s*([^\s,;]{1,30})\s*(?:від|от|from|dated)\s*`)
 	dateNumRe  = regexp.MustCompile(`^(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})`)
 	dateWordRe = regexp.MustCompile(`(?i)^[«"]?(\d{1,2})[»"]?\s+([а-яіїєґ]+)\s+(\d{4})`)
+	dateEnRe   = regexp.MustCompile(`(?i)^(?:([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})\.?),?\s+(\d{4})`)
 	nameRe     = regexp.MustCompile(`^(?:ТОВ|ТзОВ|ПП|ПрАТ|ПАТ|АТ|ФОП|ФО-П|ФО-підприємець|Фізична особа|Товариство|Приватне|Державне|Комунальне|КП|ДП|ООО|ЧП)(?:\s|"|«|$)`)
 )
 
@@ -54,6 +55,12 @@ var monthsUA = map[string]int{
 	"липня": 7, "серпня": 8, "вересня": 9, "жовтня": 10, "листопада": 11, "грудня": 12,
 	"января": 1, "февраля": 2, "марта": 3, "апреля": 4, "мая": 5, "июня": 6,
 	"июля": 7, "августа": 8, "сентября": 9, "октября": 10, "ноября": 11, "декабря": 12,
+}
+
+// monthsEN are keyed by their first three letters: «Dec», «December».
+var monthsEN = map[string]int{
+	"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+	"jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
 }
 
 // hasText reports whether a PDF carries its own text layer.
@@ -182,8 +189,8 @@ func unique(vals []string) string {
 	return out
 }
 
-// parseDocDate reads a date at the start of s: 05.11.2026, 5/11/26 or
-// "5 листопада 2026". The answer is YYYY-MM-DD, or "" when it is no date.
+// parseDocDate reads a date at the start of s: 05.11.2026, 5/11/26,
+// "5 листопада 2026", "Nov 5, 2026" or "5 November 2026". The answer is YYYY-MM-DD, or "" when it is no date.
 func parseDocDate(s string) string {
 	s = strings.TrimSpace(s)
 	var d, m, y int
@@ -198,6 +205,10 @@ func parseDocDate(s string) string {
 		d, _ = strconv.Atoi(g[1])
 		m = monthsUA[strings.ToLower(g[2])]
 		y, _ = strconv.Atoi(g[3])
+	} else if g := dateEnRe.FindStringSubmatch(s); g != nil {
+		d, _ = strconv.Atoi(g[2] + g[3])
+		m = monthsEN[strings.ToLower((g[1] + g[4])[:3])]
+		y, _ = strconv.Atoi(g[5])
 	}
 	return validDate(y, m, d)
 }
