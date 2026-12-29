@@ -974,7 +974,7 @@ func main() {
 		WithInfluence(influenceRepo).
 		WithShipments(influence.NewShipmentStore(influenceRepo, personalCipher))
 	paymentAccessH := paymentreq.NewAccessHandler(authRepo, paymentRepo, orgResolver).WithJournal(paymentRepo)
-	paymentH := paymentreq.NewHandler(paymentRepo, paymentAccessH, authRepo, unitNames{orgResolver})
+	paymentH := paymentreq.NewHandler(paymentRepo, paymentAccessH, authRepo, unitNames{orgResolver}).WithOneCZone(logLoc)
 	// The request form: drafts here, the request itself is written by 1C's
 	// HTTP service for the author as applicant. With no 1C address the form
 	// answers onec_disabled and nothing is sent.

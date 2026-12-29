@@ -47,7 +47,7 @@ func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := historyAnswer{Events: make([]Event, 0, len(events)+1)}
-	out.Events = append(out.Events, Event{At: q.Date, Kind: EventCreated, Actor: ActorOneC, ActorRef: q.ApplicantRef})
+	out.Events = append(out.Events, Event{At: h.oneCInstant(q.Date), Kind: EventCreated, Actor: ActorOneC, ActorRef: q.ApplicantRef})
 	out.Events = append(out.Events, events...)
 	if f, err := h.history.Get(r.Context(), q.Ref); err == nil {
 		f.Remarks = maskRemarks(f.Remarks)

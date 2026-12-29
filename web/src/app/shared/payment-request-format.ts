@@ -1,3 +1,6 @@
+/** The clock 1C runs on: a request's history reads the same as in 1C, whatever the browser's zone. */
+export const ONEC_TIME_ZONE = 'Europe/Kyiv';
+
 /**
  * Not one of 1C's statuses: the mark a request gets when 1C marks it for
  * deletion. Red, like a refusal.

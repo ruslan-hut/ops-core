@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -6,8 +5,10 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { PaymentRequestHistory } from '../../shared/models';
+import { ONEC_TIME_ZONE } from '../../shared/payment-request-format';
 import { flowStateKey, historyRows } from '../../shared/payment-request-history';
 import { PaymentStatusChipComponent } from './payment-status-chip.component';
 
@@ -22,7 +23,7 @@ const KEY_PARAMS = ['reason', 'state'];
  */
 @Component({
   selector: 'op-payment-request-history',
-  imports: [DatePipe, TranslateModule, ButtonComponent, CardComponent, IconComponent, PaymentStatusChipComponent],
+  imports: [LiveDatePipe, TranslateModule, ButtonComponent, CardComponent, IconComponent, PaymentStatusChipComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ds-card padding="md">
@@ -63,7 +64,7 @@ const KEY_PARAMS = ['reason', 'state'];
                 </div>
                 @if (r.comment) { <p class="prh__comment">{{ r.comment }}</p> }
                 <div class="prh__meta ds-tabular">
-                  <time [attr.datetime]="r.at">{{ r.at | date: 'd MMM y, HH:mm' }}</time> ·
+                  <time [attr.datetime]="r.at">{{ r.at | date: 'd MMM y, HH:mm' : zone }}</time> ·
                   {{ r.actor }}
                 </div>
               </div>
@@ -106,6 +107,8 @@ export class PaymentRequestHistoryComponent {
   readonly retry = output<void>();
   /** The latest check's line asks for the check block. */
   readonly toCheck = output<void>();
+
+  protected readonly zone = ONEC_TIME_ZONE;
 
   protected readonly stateKey = computed(() => flowStateKey(this.history()?.flow));
   protected readonly waitKey = computed(() => {

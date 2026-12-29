@@ -68,6 +68,7 @@ type Handler struct {
 	docs     *DocCache
 	archives *ArchiveService
 	bank     accountsSource
+	onecZone *time.Location
 }
 
 // NewHandler wires the handler.
@@ -79,6 +80,25 @@ func NewHandler(store requestStore, viewers viewerSource, people peopleLookup, u
 func (h *Handler) WithBank(b accountsSource) *Handler {
 	h.bank = b
 	return h
+}
+
+// WithOneCZone names the time zone 1C's clock runs in. Without it 1C's times
+// are answered as stored.
+func (h *Handler) WithOneCZone(loc *time.Location) *Handler {
+	h.onecZone = loc
+	return h
+}
+
+// oneCInstant is the moment a stored 1C time stands for. 1C sends its local
+// time without a zone and it is stored as if it were UTC; the period filter,
+// the order of pushes and the file stamps compare it that way, so only what is
+// shown as a moment goes through here.
+func (h *Handler) oneCInstant(t time.Time) time.Time {
+	if t.IsZero() || h.onecZone == nil {
+		return t
+	}
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), h.onecZone).UTC()
 }
 
 // row is a request with the names its refs stand for. Payment details stay out:
@@ -295,6 +315,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := card{row: h.named(r.Context(), []Request{q})[0], PaymentURL: q.PaymentURL}
+	out.ChangedAt = h.oneCInstant(q.ChangedAt)
 	if q.Account != "" || q.BankName != "" || q.CardEnc != "" {
 		details, err := h.details(r.Context(), q)
 		if err != nil {

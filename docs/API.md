@@ -4865,6 +4865,13 @@ Same access as `GET /payment-requests/{ref}` (404 for a request the caller may
 not see). Oldest first; the first entry is the request's creation (its date,
 the applicant).
 
+Every `at` is a real moment in UTC, the creation included. 1C sends its local
+time without a zone and it is stored as if it were UTC; here, and in
+`changedAt` of `GET /payment-requests/{ref}`, it is answered as the moment it
+stands for, by the server's `time_zone`. `date` of a request, `changedAt` in the
+list and the `from` / `to` filter stay on 1C's clock as stored. The page shows
+the history and the "updated from 1C" line in Kyiv time in any browser.
+
 A status change 1C pushes is stored in the mirror row's outbox
 (`payment_requests.status_outbox`) by the same write as the new status, and
 delivered from there — history entry, the automatic check, the author's
@@ -4876,7 +4883,7 @@ change's id and the push's time) and does not start a check twice.
 ```json
 {
   "events": [
-    { "at": "2026-12-01T09:00:00Z", "kind": "created", "actor": "1c", "actorName": "Jane Doe" },
+    { "at": "2026-12-01T07:00:00Z", "kind": "created", "actor": "1c", "actorName": "Jane Doe" },
     { "at": "…", "kind": "status", "actor": "1c", "actorName": "John Smith", "from": "Подготовка", "to": "Утверждено" },
     { "at": "…", "kind": "check", "actor": "opscore", "version": 1, "passed": false,
       "discrepancies": [{ "field": "iban", "request": "UA21***6001", "document": "UA90***6789" }],

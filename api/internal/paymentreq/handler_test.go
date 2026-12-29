@@ -320,6 +320,66 @@ func TestCardSaysWhetherTheCashDeskIsConnected(t *testing.T) {
 	}
 }
 
+func TestOneCTimesAreAnsweredAsMoments(t *testing.T) {
+	kyiv, err := time.LoadLocation("Europe/Kyiv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(s string) time.Time {
+		v, err := time.Parse("2006-01-02T15:04:05", s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, tc := range []struct {
+		name                         string
+		zone                         *time.Location
+		date, changed                time.Time
+		created, changedAt, listDate string
+	}{
+		{"winter", kyiv, at("2026-12-29T14:58:34"), at("2026-12-29T15:04:14"),
+			"2026-12-29T12:58:34Z", "2026-12-29T13:04:14Z", "2026-12-29T14:58:34Z"},
+		{"summer", kyiv, at("2026-07-01T00:30:00"), at("2026-07-01T09:00:00"),
+			"2026-06-30T21:30:00Z", "2026-07-01T06:00:00Z", "2026-07-01T00:30:00Z"},
+		{"1C did not say when it changed", kyiv, at("2026-12-29T14:58:34"), time.Time{},
+			"2026-12-29T12:58:34Z", "0001-01-01T00:00:00Z", "2026-12-29T14:58:34Z"},
+		{"no zone", nil, at("2026-12-29T14:58:34"), at("2026-12-29T15:04:14"),
+			"2026-12-29T14:58:34Z", "2026-12-29T15:04:14Z", "2026-12-29T14:58:34Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := sectionStore()
+			q := store.rows["r1"]
+			q.Date, q.ChangedAt = tc.date, tc.changed
+			store.rows["r1"] = q
+			status := Event{Kind: EventStatus, At: at("2026-12-29T13:13:00")}
+			h := NewHandler(store, fixedViewer{v: Viewer{ViewAll: true}}, fakePeople{}, fakeUnits{}).
+				WithHistory(fakeRemarks{events: []Event{status}}).WithOneCZone(tc.zone)
+			r := chi.NewRouter()
+			r.Use(func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					next.ServeHTTP(w, req.WithContext(httpx.WithClaims(req.Context(), &httpx.Claims{UserID: "u"})))
+				})
+			})
+			r.Get("/payment-requests/{ref}", h.Get)
+			r.Get("/payment-requests/{ref}/history", h.History)
+
+			_, out := call(t, r, http.MethodGet, "/payment-requests/r1", "")
+			if out["changedAt"] != tc.changedAt || out["date"] != tc.listDate {
+				t.Errorf("card: changedAt %v, date %v", out["changedAt"], out["date"])
+			}
+			_, out = call(t, r, http.MethodGet, "/payment-requests/r1/history", "")
+			events := out["events"].([]any)
+			if got := events[0].(map[string]any)["at"]; got != tc.created {
+				t.Errorf("created at %v, want %s", got, tc.created)
+			}
+			if got := events[1].(map[string]any)["at"]; got != "2026-12-29T13:13:00Z" {
+				t.Errorf("OpsCore's own time moved: %v", got)
+			}
+		})
+	}
+}
+
 func TestApplicantsAreTheVisibleOnes(t *testing.T) {
 	rec, out := call(t, sectionRouter(Viewer{Scope: []string{"u1", "u2"}}, sectionStore(), fakePeople{}),
 		http.MethodGet, "/payment-requests/applicants", "")

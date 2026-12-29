@@ -28,6 +28,13 @@ describe('LiveDatePipe', () => {
     expect(uk).not.toBe('6 November');
   });
 
+  it('shows the time of the named zone, in winter and in summer', () => {
+    const f = 'yyyy-MM-dd HH:mm';
+    expect(pipe.transform('2026-12-29T12:58:34Z', f, 'Europe/Kyiv')).toBe('2026-12-29 14:58');
+    expect(pipe.transform('2026-06-30T21:30:00Z', f, 'Europe/Kyiv')).toBe('2026-07-01 00:30');
+    expect(pipe.transform('2026-06-30T21:30:00Z', f, 'UTC')).toBe('2026-06-30 21:30');
+  });
+
   it('has nothing to say about a missing date', () => {
     expect(pipe.transform(undefined, 'd MMM')).toBeNull();
     expect(pipe.transform('', 'd MMM')).toBeNull();

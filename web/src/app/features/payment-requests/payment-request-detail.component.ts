@@ -1,4 +1,4 @@
-import { DOCUMENT, DatePipe } from '@angular/common';
+import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -10,9 +10,10 @@ import { CardComponent } from '../../../ui/primitives/card.component';
 import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { PaymentRequestCard, PaymentRequestDetails, PaymentRequestHistory } from '../../shared/models';
 import { PaymentRequestsStore } from '../../state/payment-requests.store';
-import { formatAmount, isDeletedRequest, paymentDisplayStatus, recipientKindKey } from '../../shared/payment-request-format';
+import { ONEC_TIME_ZONE, formatAmount, isDeletedRequest, paymentDisplayStatus, recipientKindKey } from '../../shared/payment-request-format';
 import { PAYMENT_CHECK_ID, PaymentRequestCheckComponent } from './payment-request-check.component';
 import { PaymentRequestDocComponent } from './payment-request-doc.component';
 import { PaymentRequestArchiveComponent } from './payment-request-archive.component';
@@ -35,7 +36,7 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
   selector: 'op-payment-request-detail',
   standalone: true,
   imports: [
-    DatePipe, RouterLink, TranslateModule, ButtonComponent, CardComponent,
+    LiveDatePipe, RouterLink, TranslateModule, ButtonComponent, CardComponent,
     EyebrowComponent, IconComponent, ModalComponent, PaymentRequestCheckComponent, PaymentRequestDocComponent, PaymentRequestHistoryComponent,
     PaymentRequestArchiveComponent,
     PaymentBankBadgeComponent, PaymentStatusChipComponent,
@@ -169,9 +170,9 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
               (retry)="loadHistory()" (toCheck)="showCheck()" />
 
             <p class="prd__synced ds-tabular">
-              {{ 'paymentRequests.syncedAt' | translate }} {{ q.syncedAt | date: 'd MMM y, HH:mm' }}
+              {{ 'paymentRequests.syncedAt' | translate }} {{ q.syncedAt | date: 'd MMM y, HH:mm' : zone }}
               @if (hasChangedAt(q)) {
-                · {{ 'paymentRequests.changedAt' | translate }} {{ q.changedAt | date: 'd MMM y, HH:mm' }}
+                · {{ 'paymentRequests.changedAt' | translate }} {{ q.changedAt | date: 'd MMM y, HH:mm' : zone }}
               }
             </p>
           </div>
@@ -393,6 +394,8 @@ export class PaymentRequestDetailComponent {
   protected recipientLabel(q: PaymentRequestCard): string {
     return recipientKindKey(q.recipientKind) ?? 'paymentRequests.field.recipient';
   }
+
+  protected readonly zone = ONEC_TIME_ZONE;
 
   protected amount(q: PaymentRequestCard): string {
     return formatAmount(q.amount, this.translate.currentLang || 'uk');

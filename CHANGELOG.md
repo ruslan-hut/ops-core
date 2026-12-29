@@ -11,6 +11,12 @@ All notable changes to OpsCore will be documented here.
   the VAT, if it is apart) make the total, the list, here and in 1C, gets a
   «Знижка» line. Files read before this stay as they were.
 
+### Fixed — payment request history: the time as in 1C (T4cc69835)
+
+- "Request created" and "changed in 1C" were off by the browser's offset, so a
+  request could look created after its own status change. The history and the
+  "updated from 1C" line show Kyiv time in any browser.
+
 ### Added — language versions of a document (T9542ff0d)
 
 - Documents that are one material in different languages are linked, not guessed
