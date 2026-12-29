@@ -274,7 +274,6 @@ func TestPipelineMismatchReturnsAndResubmits(t *testing.T) {
 
 func TestPipelineNoInvoice(t *testing.T) {
 	for name, set := range map[string]func(*rig){
-		"no file":          func(r *rig) { r.onec.files = nil },
 		"not readable":     func(r *rig) { r.parser.err = ErrNoDocument },
 		"nothing parsed":   func(r *rig) { r.parser.res = ParseResult{Methods: []string{}} },
 		"answer too large": func(r *rig) { r.onec.docErr = fmt.Errorf("%w: more", ErrOneCTooLarge) },
@@ -291,6 +290,75 @@ func TestPipelineNoInvoice(t *testing.T) {
 				t.Fatalf("discrepancies %+v", d)
 			}
 		})
+	}
+}
+
+// TestPipelineManualControl: a request left without an invoice where none is
+// demanded goes neither back to its author nor to the bank, and leaves no
+// remark; the same document of a supplier's request is returned.
+func TestPipelineManualControl(t *testing.T) {
+	missing := func(r *rig) { r.onec.files = nil }
+	notInvoice := func(r *rig) { r.parser.res = ParseResult{NotInvoice: true} }
+	unreadable := func(r *rig) { r.parser.err = ErrNoDocument }
+	for _, tc := range []struct {
+		name, op string
+		set      func(*rig)
+		manual   string
+	}{
+		{"no file, supplier", opSupplier, missing, DocMissing},
+		{"no file, transfer", opTransfer, missing, DocMissing},
+		{"not an invoice, supplier", opSupplier, notInvoice, ""},
+		{"not an invoice, transfer", opTransfer, notInvoice, DocNotInvoice},
+		{"unreadable, supplier", opSupplier, unreadable, ""},
+		{"unreadable, transfer", opTransfer, unreadable, DocUnreadable},
+	} {
+		for _, observe := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, observe %v", tc.name, observe), func(t *testing.T) {
+				r := newRig()
+				r.p.Observing(observe)
+				r.mirror.q.OperationKind = tc.op
+				tc.set(r)
+				r.accept("Утверждено")
+				r.run(t, 3)
+				if len(r.bank.prepared) != 0 {
+					t.Fatalf("bank calls %d", len(r.bank.prepared))
+				}
+				returned := tc.manual == "" && !observe
+				if (len(r.onec.reworks) == 1) != returned {
+					t.Fatalf("reworks %d", len(r.onec.reworks))
+				}
+				want := OutcomeManual
+				switch {
+				case observe:
+					want = OutcomeObserved
+				case returned:
+					want = OutcomeReturned
+				}
+				f := r.flow(t)
+				if f.Stage != StageIdle || f.Outcome != want || f.Manual != tc.manual || f.HasRemarks != (tc.manual == "") {
+					t.Fatalf("flow %+v", f)
+				}
+				if ev := r.flows.last(EventCheck); ev.Passed || ev.Manual != tc.manual || (len(ev.Discrepancies) == 0) != (tc.manual != "") {
+					t.Fatalf("check event %+v", ev)
+				}
+			})
+		}
+	}
+}
+
+// TestPipelineManualClears: the next check that finds an invoice drops the
+// manual control.
+func TestPipelineManualClears(t *testing.T) {
+	r := newRig()
+	r.p.Observing(true)
+	files := r.onec.files
+	r.onec.files = nil
+	r.accept("Утверждено")
+	r.run(t, 1)
+	r.onec.files = files
+	f, err := r.p.Recheck(context.Background(), "r1", "admin@example.com")
+	if err != nil || f.Manual != "" || f.HasRemarks {
+		t.Fatalf("flow %+v %v", f, err)
 	}
 }
 
@@ -320,11 +388,8 @@ func TestPipelineNoInvoiceAmongTheFiles(t *testing.T) {
 	if r.parser.read != nil {
 		t.Fatalf("parser read %v", r.parser.read)
 	}
-	if len(r.onec.reworks) != 1 {
-		t.Fatalf("reworks %d", len(r.onec.reworks))
-	}
-	if d := r.onec.reworks[0].Discrepancies; len(d) != 1 || d[0].Field != FieldDocument || d[0].Document != DocMissing {
-		t.Fatalf("discrepancies %+v", d)
+	if f := r.flow(t); f.Manual != DocMissing || len(r.onec.reworks) != 0 {
+		t.Fatalf("flow %+v reworks %d", f, len(r.onec.reworks))
 	}
 }
 
@@ -532,7 +597,7 @@ func TestPipelineObserveActsOnNothing(t *testing.T) {
 	}{
 		"match":            {set: func(*rig) {}},
 		"amount differs":   {set: func(r *rig) { r.parser.res.Amount = field("200.00") }, remarks: FieldAmount},
-		"no invoice":       {set: func(r *rig) { r.onec.files = nil }, remarks: FieldDocument},
+		"no invoice":       {set: func(r *rig) { r.parser.err = ErrNoDocument }, remarks: FieldDocument},
 		"sender no access": {set: func(r *rig) { r.bank.accounts = []string{"UA213052990000026001000000001"} }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -700,7 +765,7 @@ func TestPipelineObserveStopsFlowsLeftByAct(t *testing.T) {
 	for _, stage := range []string{StageRework, StageBank} {
 		t.Run(stage, func(t *testing.T) {
 			r := newRig()
-			v := NoInvoice(DocMissing)
+			v := NoInvoice(DocUnreadable, opSupplier)
 			_ = r.flows.Save(context.Background(), Flow{Ref: "r1", Version: 1, Stage: stage, NextAt: r.now, Verdict: &v,
 				Checked: checkedFingerprint(r.mirror.q)})
 			r.p.Observing(true)

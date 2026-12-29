@@ -48,6 +48,28 @@ const (
 	DocTooLarge = "too_large"
 )
 
+// operationsWithoutInvoice are 1C's kinds of operation (ВидыДвиженияДенег, by
+// the name 1C sends) other than settlements with a supplier. A kind that is
+// not here, or none, is checked as a supplier's.
+var operationsWithoutInvoice = []string{
+	"рух між касами", "витрати", "операції з рахунком в банку", "розрахунки з інвестором",
+	"розрахунки з покупцем", "розрахунки із робітником", "виторг",
+}
+
+// manualDocument is whether a request of this kind of operation whose invoice
+// fails for reason is left to finance rather than counted as a discrepancy
+// (T0bb8947a): no file at all always, a file that is no readable invoice
+// unless the request pays a supplier.
+func manualDocument(reason, operation string) bool {
+	switch reason {
+	case DocMissing:
+		return true
+	case DocNotInvoice, DocUnreadable:
+		return slices.Contains(operationsWithoutInvoice, strings.ToLower(strings.Join(strings.Fields(operation), " ")))
+	}
+	return false
+}
+
 // Discrepancy is one field whose value on the invoice differs from the
 // request.
 type Discrepancy struct {
@@ -71,11 +93,14 @@ type Note struct {
 	Field string `bson:"field" json:"field"`
 }
 
-// States of a checked field: red on the page is anything but ItemOK.
+// States of a checked field: red on the page is anything but ItemOK and
+// ItemManual.
 const (
 	ItemOK         = "ok"
 	ItemDiffer     = "differ"
 	ItemNotChecked = "not_checked"
+	// ItemManual: no invoice to compare, and none demanded; finance looks.
+	ItemManual = "manual"
 )
 
 // CheckItem is one field of the check as the request's page lists it: both
@@ -104,13 +129,24 @@ type Verdict struct {
 	Discrepancies []Discrepancy `bson:"discrepancies,omitempty" json:"discrepancies,omitempty"`
 	Notes         []Note        `bson:"notes,omitempty"         json:"notes,omitempty"`
 	Items         []CheckItem   `bson:"items,omitempty"         json:"items,omitempty"`
+	// Manual is why there was no invoice to compare when that is no
+	// discrepancy: the request is left to finance.
+	Manual string `bson:"manual,omitempty" json:"manual,omitempty"`
 }
 
-// Passed is whether the request may go to the bank.
-func (v Verdict) Passed() bool { return len(v.Discrepancies) == 0 }
+// Passed is whether the request may go to the bank by itself.
+func (v Verdict) Passed() bool { return len(v.Discrepancies) == 0 && v.Manual == "" }
 
-// NoInvoice is the verdict for a request with no invoice to compare against.
-func NoInvoice(reason string) Verdict {
+// NoInvoice is the verdict for a request with no invoice to compare against;
+// operation is 1C's kind of operation, which decides whether that is a
+// discrepancy or manual control.
+func NoInvoice(reason, operation string) Verdict {
+	if manualDocument(reason, operation) {
+		return Verdict{
+			Manual: reason,
+			Items:  []CheckItem{{Field: FieldDocument, State: ItemManual, Code: reason}},
+		}
+	}
 	return Verdict{
 		Discrepancies: []Discrepancy{{Field: FieldDocument, Document: reason}},
 		Items:         []CheckItem{{Field: FieldDocument, State: ItemDiffer, Code: reason}},
@@ -122,13 +158,13 @@ func NoInvoice(reason string) Verdict {
 func Compare(q Request, doc ParseResult, sense PurposeSense) Verdict {
 	switch {
 	case doc.NotInvoice:
-		return NoInvoice(DocNotInvoice)
+		return NoInvoice(DocNotInvoice, q.OperationKind)
 	case doc.MultipleInvoices:
-		return NoInvoice(DocMultiple)
+		return NoInvoice(DocMultiple, q.OperationKind)
 	case doc.Amount == nil && doc.IBAN == nil && doc.RecipientCode == nil:
 		// None of what identifies a payment was read: the invoice counts as
 		// not parsed, whatever else came off it.
-		return NoInvoice(DocUnreadable)
+		return NoInvoice(DocUnreadable, q.OperationKind)
 	}
 	var v Verdict
 	pair := func(field, req string, read *ParsedField, same func(a, b string) bool) (string, bool) {

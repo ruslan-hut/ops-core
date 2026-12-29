@@ -4575,7 +4575,14 @@ made in 1C included. Switched on by `payment_requests.check` (needs `onec_url`).
    A **discrepancy** is only a value read off the
    invoice that differs; a value not read, or not in the request, is a note in
    the history. No file, a file that is not an invoice, several invoices, or
-   none of amount / IBAN / code read → "no invoice". The model out for now
+   none of amount / IBAN / code read → "no invoice". That is a discrepancy
+   except for **manual control** (T0bb8947a): no file (`missing`) whatever the
+   kind of operation, and a file that is no invoice or can't be read
+   (`not_invoice`, `unreadable`) unless the kind (`operationKind`, 1C's
+   `ВидОперации`) is `Розрахунки з постачальником` (settlements with a
+   supplier); an empty or unknown kind counts as a supplier's. Manual control
+   leaves no discrepancy and no remark, and the request is left to finance.
+   Several invoices and an answer too large stay discrepancies. The model out for now
    (`ai_*`) while a field needs it → wait 30 min, never pass unchecked.
 3. **Mismatch** → `POST <onec_url>/requests/{ref}/rework`
    `{comment, discrepancies:[{field, request, document}], actor:"OpsCore"}` —
@@ -4608,7 +4615,8 @@ call not yet made; a prepared payment is still polled. State per request in
 **Mode** (T6e22eacf): `payment_requests.check_mode` — `observe` (the default;
 anything but `act`) runs steps 1–2 and the cash desk check below, keeps the
 result as the flow's `remarks` (outcome `observed`) and stops: nothing goes
-to 1C, nothing to the bank. `act` carries on with 3–5.
+to 1C, nothing to the bank. `act` carries on with 3–5, except for manual control: such
+a request goes neither back to its author nor to the bank (outcome `manual`).
 
 **Cash desk** (the account the money leaves from): the mirror's `cash` /
 `cashIban` (1C's `Касса` (cash desk), `Касса_Key`, `КассаIBAN` in the push). Its IBAN is
@@ -4697,7 +4705,9 @@ What 1C shows next to the button, and whether the button is enabled.
   `no_iban` on checks before cash desks without an account stopped being a
   remark). An account without payment access is not among them: it is
   `Причина.Код` `no_access`, read live.
-  Empty list when there are none.
+  Empty list when there are none. Manual control (no invoice, none demanded) is
+  not a remark and does not stop the hand-over; if 1C then makes the request a
+  supplier's, its file being no invoice, the answer is `changed_after_check`.
 - `Проверено` (checked) — when the last check finished; absent before the first one.
 - `Подача` (submission) — the submission number (`version` at the bank gateway): 1, +1 after each
   return from `Доработка`. 0 before the first `ПринятоКОплате`.
@@ -4773,7 +4783,9 @@ The card's processing block shows who handed it over and when
 ### `GET /payment-requests?remarks=1`
 
 Adds to the list's filters: only the requests whose last check left remarks.
-Every row carries `"remarks": true` when it has them.
+Every row carries `"remarks": true` when it has them, and `"manualControl": true`
+when the last check had no invoice to compare and left the request to finance;
+the filter does not find those.
 
 ### `GET /payment-requests?q=`
 
@@ -4900,7 +4912,8 @@ change's id and the push's time) and does not start a check twice.
 ```
 
 `kind`: `created`, `status`, `deleted`, `resubmitted`, `check` (`passed`, or
-`discrepancies`; `code: not_found_in_1c`), `wait` (`code`:
+`discrepancies`, or `manual` — left to finance for want of an invoice:
+`missing`, `not_invoice`, `unreadable`; `code: not_found_in_1c`), `wait` (`code`:
 `document_unavailable`, `parser_busy`, `ai_unavailable`,
 `rework_unavailable`, `bank_unavailable`, `changed_after_check`,
 `earlier_payment_live`; recorded once per stage),
@@ -4915,7 +4928,7 @@ moved a status, so `Утверждено` (approved) / `Отказано` (refus
 discrepancies are masked as on the card. `flow` is absent until the request
 first reached `ПринятоКОплате`; `checkedAt` when its last check finished,
 `items` every field that check looked at, in the page's order —
-`{field, state: ok | differ | not_checked, request, document, note, code,
+`{field, state: ok | differ | not_checked | manual, request, document, note, code,
 comment, basis}` (`note`: `not_read`, `not_in_request`, `no_reference`,
 `not_checked`, `bank_by_iban`; `code` for `document` and `sender_account` —
 `cash` on an `ok` item of a cash desk with no account;
@@ -4925,6 +4938,8 @@ document the request stands on — `СчетНаОплату` (invoice), `При
 `ДокументОснование` with a number or a date; IBANs masked; absent on
 flows last checked before T33725aa6, which carry only `remarks`),
 `handover {version, at, by}` who handed the payment over from 1C;
+`manual` as on the `check` event, for the last check (its `document` item is
+`state: manual`);
 `stage` ∈ `check | rework | bank | poll | idle`,
 `outcome` ∈ `returned | prepared | paid | declined | manual | stale | failed |
 cancelled`, `wait` the reason the stage waits for.

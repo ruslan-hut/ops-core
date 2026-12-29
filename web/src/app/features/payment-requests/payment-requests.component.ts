@@ -182,6 +182,10 @@ function isoDay(d: Date): string {
                       <ds-icon class="pr__remark" name="error" [size]="18"
                                [attr.title]="'paymentRequests.remarks.has' | translate"
                                [ariaLabel]="'paymentRequests.remarks.has' | translate" />
+                    } @else if (r.manualControl) {
+                      <ds-icon class="pr__remark pr__remark--manual" name="back_hand" [size]="18"
+                               [attr.title]="'paymentRequests.check.manual' | translate"
+                               [ariaLabel]="'paymentRequests.check.manual' | translate" />
                     }
                   </td>
                   <td>
@@ -210,6 +214,9 @@ function isoDay(d: Date): string {
                     @if (r.remarks) {
                       <ds-icon class="pr__remark" name="error" [size]="16"
                                [ariaLabel]="'paymentRequests.remarks.has' | translate" />
+                    } @else if (r.manualControl) {
+                      <ds-icon class="pr__remark pr__remark--manual" name="back_hand" [size]="16"
+                               [ariaLabel]="'paymentRequests.check.manual' | translate" />
                     }
                   </span>
                   <op-payment-status-chip [status]="status(r)" />
@@ -296,6 +303,7 @@ function isoDay(d: Date): string {
     .pr__table thead th.pr__num, .pr__table tbody td.pr__num { text-align: right; white-space: nowrap; }
     .pr__link { color: var(--accent); font-weight: 500; text-decoration: none; }
     .pr__remark { color: var(--status-blocked-fg); vertical-align: -0.1875rem; }
+    .pr__remark--manual { color: var(--text-secondary); }
     .pr__card-number .pr__remark { margin-left: 0.25rem; }
     .pr__table th.pr__mark, .pr__table td.pr__mark { width: 1.5rem; padding-inline: 0; text-align: center; }
     .pr__head > ds-button { flex: none; }

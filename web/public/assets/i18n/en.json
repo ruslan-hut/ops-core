@@ -5225,6 +5225,7 @@
         "passed": "Everything checked, no discrepancies",
         "found": "Discrepancies: {differ}, not checked: {unchecked}"
       },
+      "manual": "No invoice: manual control by finance",
       "checkedAt": "checked {at}",
       "notYet": "Not checked yet: the check starts when the request is accepted for payment.",
       "legacy": "Checked before the check was updated: only its remarks are shown. Every item will appear after the next check.",
@@ -5240,7 +5241,8 @@
       "state": {
         "ok": "Checked, matches",
         "differ": "Discrepancy",
-        "not_checked": "Not checked"
+        "not_checked": "Not checked",
+        "manual": "Manual control"
       },
       "note": {
         "not_read": "Not checked: not read off the invoice",

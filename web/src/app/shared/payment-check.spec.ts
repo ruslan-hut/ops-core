@@ -53,7 +53,15 @@ describe('checkSummary', () => {
     const legacy = checkSummary(flow({ checkedAt: at, remarks: [noAccess, { field: 'amount', request: '1', document: '2' }] }))!;
     expect(legacy.rows.map((r) => r.field)).toEqual(['paymentRequests.history.field.amount']);
     expect(legacy.differ).toBe(1);
-    expect(checkSummary(flow({ remarks: [noAccess] }))).toEqual({ rows: [], differ: 0, unchecked: 0, legacy: true });
+    expect(checkSummary(flow({ remarks: [noAccess] }))).toEqual({ rows: [], differ: 0, unchecked: 0, manual: false, legacy: true });
+  });
+
+  it('counts a missing invoice left to finance as neither a discrepancy nor unchecked', () => {
+    const s = checkSummary(flow({ checkedAt: at, items: [{ field: 'document', state: 'manual', code: 'missing' },
+      { field: 'sender_account', state: 'ok', request: 'UA05' }] }))!;
+    expect(s.manual).toBeTrue();
+    expect(s.differ + s.unchecked).toBe(0);
+    expect(s.rows[0].reasonKey).toBe('paymentRequests.history.document.missing');
   });
 
   it('shows a flow checked before items existed by its remarks', () => {
@@ -102,7 +110,8 @@ describe('checkSummary', () => {
       'paymentRequests.check.col.document', 'paymentRequests.doc.title',
       ...['files', 'fullscreen', 'download', 'basis', 'empty', 'notShown', 'onecDown', 'onecOff', 'tooLarge', 'failed'].map((k) => `paymentRequests.doc.${k}`),
       'paymentRequests.remarks.none', 'paymentRequests.remarks.pending', 'paymentRequests.remarks.recheck',
-      ...['ok', 'differ', 'not_checked'].map((st) => `paymentRequests.check.state.${st}`)]);
+      'paymentRequests.check.manual',
+      ...['ok', 'differ', 'not_checked', 'manual'].map((st) => `paymentRequests.check.state.${st}`)]);
     for (const r of s.rows) {
       keys.add(r.field);
       if (r.noteKey) keys.add(r.noteKey);

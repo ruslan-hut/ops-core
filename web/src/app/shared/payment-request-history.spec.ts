@@ -41,6 +41,13 @@ describe('payment request history', () => {
     expect([passed, failed, noInvoice, error].map((r) => !!r.latestCheck)).toEqual([false, false, true, false]);
   });
 
+  it('shows a check left to finance as neutral, not as failed', () => {
+    const [row] = historyRows([{ at, kind: 'check', actor: 'opscore', version: 1, observed: true, manual: 'missing' }]);
+    expect(row.key).toBe('paymentRequests.check.manual');
+    expect(row.tone).toBe('neutral');
+    expect(row.latestCheck).toBeTrue();
+  });
+
   it('lists no remark of a check: they are the check block\'s', () => {
     const [row] = historyRows([{ at, kind: 'check', actor: 'opscore', version: 2,
       discrepancies: [{ field: 'amount', request: '1', document: '2' }] }]);

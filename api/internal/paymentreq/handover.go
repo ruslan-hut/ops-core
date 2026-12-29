@@ -250,7 +250,7 @@ func readyCode(q Request, f *Flow, acc accountsCheck) string {
 		return ReadyChecking
 	case f.Checked == "":
 		return ReadyNotChecked
-	case f.Checked != checkedFingerprint(q):
+	case changedSinceCheck(q, *f):
 		return ReadyChanged
 	case slices.ContainsFunc(f.Remarks, func(m Remark) bool { return m.Field != FieldSender }):
 		return ReadyRemarks
@@ -346,7 +346,7 @@ func (p *Pipeline) Handover(ctx context.Context, ref string, in HandoverRequest)
 	case ReadyDeleted, ReadyPaid, ReadyStatus:
 		return p.refuse(q, f, code), HandoverRefused, nil
 	}
-	mirrorChanged := f != nil && f.Checked != "" && f.Checked != checkedFingerprint(q)
+	mirrorChanged := f != nil && f.Checked != "" && changedSinceCheck(q, *f)
 	if differs := in.differs(q); len(differs) > 0 || mirrorChanged {
 		r := p.refuse(q, f, ReadyChanged)
 		r.Differs = differs

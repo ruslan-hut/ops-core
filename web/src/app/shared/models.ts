@@ -952,6 +952,8 @@ export interface PaymentRequestRow {
   cashIban?: string;
   /** The last automatic check of the request found something; the card says what. */
   remarks?: boolean;
+  /** The last check had no invoice to compare and left the request to finance. */
+  manualControl?: boolean;
 }
 
 export interface PaymentRequestPage {
@@ -1055,6 +1057,8 @@ export interface PaymentRequestEvent {
   methods?: string[];
   /** Remarks beyond the invoice: the account the money leaves from. */
   remarks?: PaymentRemark[];
+  /** A check with no invoice to compare, left to finance: why there was none. */
+  manual?: string;
   /** A check in observation mode: it returned nothing and paid nothing. */
   observed?: boolean;
   code?: string;
@@ -1070,7 +1074,7 @@ export interface PaymentRequestEvent {
  */
 export interface PaymentCheckItem {
   field: string;
-  state: 'ok' | 'differ' | 'not_checked';
+  state: 'ok' | 'differ' | 'not_checked' | 'manual';
   request?: string;
   document?: string;
   note?: string;

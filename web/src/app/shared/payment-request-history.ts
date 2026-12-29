@@ -71,6 +71,9 @@ export function historyRows(events: PaymentRequestEvent[]): HistoryRow[] {
           row.key = `${P}.kind.checkError`;
           row.tone = 'bad';
           row.icon = 'error';
+        } else if (e.manual) {
+          row.key = 'paymentRequests.check.manual';
+          row.icon = 'back_hand';
         } else if (doc) {
           row.key = `${P}.kind.checkNoInvoice`;
           row.params['reason'] = `${P}.document.${doc.document}`;

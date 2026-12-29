@@ -209,6 +209,7 @@ func TestListReadsTheFilter(t *testing.T) {
 
 type fakeRemarks struct {
 	refs   []string
+	manual []string
 	flow   Flow
 	events []Event
 }
@@ -224,10 +225,14 @@ func (f fakeRemarks) WithRemarks(_ context.Context, refs []string) (map[string]b
 	return out, nil
 }
 
+func (f fakeRemarks) WithManual(_ context.Context, refs []string) (map[string]bool, error) {
+	return fakeRemarks{refs: f.manual}.WithRemarks(context.Background(), refs)
+}
+
 func TestListMarksAndFiltersRemarks(t *testing.T) {
 	store := sectionStore()
 	h := NewHandler(store, fixedViewer{v: Viewer{ViewAll: true}}, fakePeople{}, fakeUnits{}).
-		WithHistory(fakeRemarks{refs: []string{"r1"}, flow: Flow{Remarks: []Remark{
+		WithHistory(fakeRemarks{refs: []string{"r1"}, manual: []string{"r2"}, flow: Flow{Remarks: []Remark{
 			{Field: FieldIBAN, Request: testIBAN, Document: "UA213052990000026001000000001"},
 			{Field: FieldSender, Request: "UA053220010000026001700000177", Code: "no_iban"},
 		}}, events: []Event{
@@ -251,7 +256,7 @@ func TestListMarksAndFiltersRemarks(t *testing.T) {
 	}
 	for _, row := range out["rows"].([]any) {
 		m := row.(map[string]any)
-		if (m["remarks"] == true) != (m["ref"] == "r1") {
+		if (m["remarks"] == true) != (m["ref"] == "r1") || (m["manualControl"] == true) != (m["ref"] == "r2") {
 			t.Errorf("row %v", m)
 		}
 	}

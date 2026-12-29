@@ -78,6 +78,9 @@ type Flow struct {
 	// Items are every field the last check looked at, matched or not, for
 	// the request's page; absent on flows last checked before T33725aa6.
 	Items []CheckItem `bson:"items,omitempty" json:"items,omitempty"`
+	// Manual is why the last check had no invoice to compare when that is no
+	// remark (Verdict.Manual).
+	Manual string `bson:"manual,omitempty" json:"manual,omitempty"`
 	// Checked fingerprints the request as its last check saw it, CheckedAt
 	// when that check finished.
 	Checked   string       `bson:"checked,omitempty"    json:"-"`
@@ -154,6 +157,9 @@ type Event struct {
 	// Remarks of a check beyond the invoice: the account the money leaves
 	// from. Only on checks before T8fb5e3ed.
 	Remarks []Remark `bson:"remarks,omitempty" json:"remarks,omitempty"`
+	// Manual marks a check that had no invoice to compare and left the
+	// request to finance: why there was none.
+	Manual string `bson:"manual,omitempty" json:"manual,omitempty"`
 	// Observed marks a check made in observation mode: it acted on nothing.
 	Observed bool `bson:"observed,omitempty" json:"observed,omitempty"`
 	// Rechecked is who ran this check again by hand; the log's, not the page's.
@@ -243,6 +249,20 @@ func (r *FlowRepo) WithRemarks(ctx context.Context, refs []string) (map[string]b
 		return out, nil
 	}
 	got, err := r.refsWhere(ctx, bson.M{"has_remarks": true, "_id": bson.M{"$in": refs}})
+	for _, ref := range got {
+		out[ref] = true
+	}
+	return out, err
+}
+
+// WithManual is which of refs the last check left to finance for want of an
+// invoice.
+func (r *FlowRepo) WithManual(ctx context.Context, refs []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(refs) == 0 {
+		return out, nil
+	}
+	got, err := r.refsWhere(ctx, bson.M{"_id": bson.M{"$in": refs}, "manual": bson.M{"$gt": ""}})
 	for _, ref := range got {
 		out[ref] = true
 	}

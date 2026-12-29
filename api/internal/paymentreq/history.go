@@ -14,6 +14,7 @@ type historyStore interface {
 	History(ctx context.Context, ref string) ([]Event, error)
 	RemarkRefs(ctx context.Context) ([]string, error)
 	WithRemarks(ctx context.Context, refs []string) (map[string]bool, error)
+	WithManual(ctx context.Context, refs []string) (map[string]bool, error)
 }
 
 // WithHistory serves a request's history and automatic processing.

@@ -433,6 +433,10 @@ func (p *Pipeline) check(ctx context.Context, f *Flow) []Event {
 	switch {
 	case p.observeOnly:
 		p.idle(f, OutcomeObserved, now)
+	case in.v.Manual != "":
+		// No invoice, and none demanded: neither the author's to fix nor
+		// the bank's to receive by itself.
+		p.idle(f, OutcomeManual, now)
 	case !in.v.Passed():
 		v := in.v
 		f.Verdict = &v
@@ -494,14 +498,14 @@ func (p *Pipeline) inspect(ctx context.Context, q Request, observe bool) inspect
 	files = invoiceFiles(files)
 	switch {
 	case tooLarge:
-		in.v = NoInvoice(DocTooLarge)
+		in.v = NoInvoice(DocTooLarge, q.OperationKind)
 	case len(files) == 0:
-		in.v = NoInvoice(DocMissing)
+		in.v = NoInvoice(DocMissing, q.OperationKind)
 	default:
 		res, err := p.parser.ReadInvoice(ctx, files, parseActor, q.Ref)
 		switch {
 		case errors.Is(err, ErrNoDocument):
-			in.v = NoInvoice(DocUnreadable)
+			in.v = NoInvoice(DocUnreadable, q.OperationKind)
 		case errors.Is(err, ErrBusy):
 			in.wait = WaitParser
 			return in
@@ -566,7 +570,8 @@ func (in inspection) record(f *Flow, observed bool) Event {
 	f.Remarks = verdictRemarks(in.v)
 	f.HasRemarks = len(f.Remarks) > 0
 	f.Items = in.v.Items
-	return Event{Kind: EventCheck, Version: f.Version, Passed: !f.HasRemarks, Observed: observed,
+	f.Manual = in.v.Manual
+	return Event{Kind: EventCheck, Version: f.Version, Passed: !f.HasRemarks && f.Manual == "", Manual: f.Manual, Observed: observed,
 		Discrepancies: in.v.Discrepancies, Notes: in.v.Notes, Methods: in.methods}
 }
 
@@ -758,6 +763,13 @@ func checkedFingerprint(q Request) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// changedSinceCheck is whether the request is no longer the one checked. The
+// kind of operation is not in the fingerprint, as it matters only where it
+// excused the lack of an invoice.
+func changedSinceCheck(q Request, f Flow) bool {
+	return f.Checked != checkedFingerprint(q) || (f.Manual != "" && !manualDocument(f.Manual, q.OperationKind))
+}
+
 // bankPayment builds the payment, or names why it has to be paid by hand.
 func bankPayment(q Request, f Flow) (BankPaymentRequest, string) {
 	if CurrencyCode(currencyOrBase(q.Currency)) != "UAH" {
@@ -798,7 +810,7 @@ func (p *Pipeline) toBank(ctx context.Context, f *Flow) []Event {
 		p.idle(f, OutcomeCancelled, p.now())
 		return nil
 	}
-	if f.Checked != checkedFingerprint(q) {
+	if changedSinceCheck(q, *f) {
 		// 1C changed the request since its invoice was compared, without a
 		// status change: what goes to the bank must be what was checked.
 		p.enter(f, StageCheck, p.now())

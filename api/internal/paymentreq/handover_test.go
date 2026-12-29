@@ -124,6 +124,53 @@ func TestHandoverRefusals(t *testing.T) {
 	}
 }
 
+// TestHandoverManualControl: manual control is no remark, so finance hands
+// the request over with the button; a supplier's file that is no invoice is.
+func TestHandoverManualControl(t *testing.T) {
+	missing := func(r *rig) { r.onec.files = nil }
+	notInvoice := func(r *rig) { r.parser.res = ParseResult{NotInvoice: true} }
+	for _, tc := range []struct {
+		name, op string
+		set      func(*rig)
+		reason   string
+	}{
+		{"no file, supplier", opSupplier, missing, ""},
+		{"no file, transfer", opTransfer, missing, ""},
+		{"not an invoice, supplier", opSupplier, notInvoice, ReadyRemarks},
+		{"not an invoice, transfer", opTransfer, notInvoice, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := observedRig(t, func(r *rig) { r.mirror.q.OperationKind = tc.op; tc.set(r) })
+			ready, err := r.p.Readiness(context.Background(), "r1")
+			if err != nil || reasonOf(ready) != tc.reason || ready.Ready != (tc.reason == "") || (len(ready.Remarks) == 0) != ready.Ready {
+				t.Fatalf("readiness %+v %v", ready, err)
+			}
+			_, end, err := r.p.Handover(context.Background(), "r1", press(r.mirror.q))
+			if err != nil || (end == HandoverDone) != ready.Ready || (len(r.bank.prepared) == 1) != ready.Ready {
+				t.Fatalf("handover %v %v, bank calls %d", end, err, len(r.bank.prepared))
+			}
+		})
+	}
+}
+
+// TestHandoverManualThenSupplier: a request that needed no invoice becomes a
+// supplier's in 1C without a status change; it is checked again, not paid.
+func TestHandoverManualThenSupplier(t *testing.T) {
+	r := observedRig(t, func(r *rig) {
+		r.mirror.q.OperationKind = opTransfer
+		r.parser.res = ParseResult{NotInvoice: true}
+	})
+	r.mirror.q.OperationKind = opSupplier
+	ans, end, err := r.p.Handover(context.Background(), "r1", press(r.mirror.q))
+	if err != nil || end != HandoverRefused || reasonOf(ans) != ReadyChanged || len(r.bank.prepared) != 0 {
+		t.Fatalf("handover %+v %v %v", ans, end, err)
+	}
+	r.run(t, 1)
+	if ready, _ := r.p.Readiness(context.Background(), "r1"); reasonOf(ready) != ReadyRemarks {
+		t.Fatalf("readiness %+v", ready)
+	}
+}
+
 func TestHandoverRemarksAreShownToOneC(t *testing.T) {
 	r := observedRig(t, func(r *rig) { r.parser.res.Amount = field("200.00") })
 	ready, _ := r.p.Readiness(context.Background(), "r1")

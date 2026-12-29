@@ -4,7 +4,8 @@ import { PaymentCheckItem, PaymentRemark, PaymentRequestFlow } from './models';
 export interface CheckRow {
   /** i18n key of the field's name. */
   field: string;
-  /** Green only when checked and matching; red for a discrepancy or no check. */
+  /** Green only when checked and matching; red for a discrepancy or no check;
+   *  neutral for `manual`. */
   state: PaymentCheckItem['state'];
   request: string;
   document: string;
@@ -25,6 +26,8 @@ export interface CheckSummary {
   rows: CheckRow[];
   differ: number;
   unchecked: number;
+  /** No invoice to compare and none demanded: finance looks at the request. */
+  manual: boolean;
   /** Checked before the check listed every field: only its remarks are known. */
   legacy: boolean;
 }
@@ -104,6 +107,7 @@ export function checkSummary(flow: PaymentRequestFlow | undefined): CheckSummary
     rows,
     differ: rows.filter((r) => r.state === 'differ').length,
     unchecked: rows.filter((r) => r.state === 'not_checked').length,
+    manual: rows.some((r) => r.state === 'manual'),
     legacy,
   };
 }

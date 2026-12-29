@@ -4,6 +4,17 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — payment request check: no invoice is manual control (T0bb8947a)
+
+- A request without an invoice file is no longer a discrepancy, whatever its
+  kind of operation; a file that is not an invoice or can't be read is one only
+  on settlements with a supplier (or a kind OpsCore does not know).
+- Such a request reads "No invoice: manual control by finance" in neutral
+  colour in the check, the history and the list. It has no remarks, so finance
+  can hand it over from 1C; in `act` mode it is neither returned to its author
+  nor sent to the bank.
+- Checks made before this keep their remark until the request is checked again.
+
 ### Fixed — payment request check: the payee's legal form in full (T100d3c0f)
 
 - An invoice that prints «ФІЗИЧНА ОСОБА - ПІДПРИЄМЕЦЬ» with a spaced hyphen no

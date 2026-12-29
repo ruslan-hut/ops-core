@@ -66,6 +66,16 @@ describe('PaymentRequestCheckComponent', () => {
     expect(el.querySelector('.prc__summary')!.textContent).toContain('paymentRequests.check.summary.passed');
   });
 
+  it('shows a request without an invoice left to finance as neutral', async () => {
+    const el = await render({
+      stage: 'idle', outcome: 'observed', version: 1, updatedAt: at, checkedAt: at,
+      items: [{ field: 'document', state: 'manual', code: 'missing' }],
+    });
+    expect(states(el)).toEqual(['off']);
+    expect(el.querySelector('.prc__summary--bad')).toBeNull();
+    expect(el.querySelector('.prc__summary--manual')!.textContent).toContain('paymentRequests.check.manual');
+  });
+
   it('says when the request was not checked yet', async () => {
     const el = await render(undefined);
     expect(el.querySelector('.prc__row')).toBeNull();

@@ -285,12 +285,56 @@ func TestCompareBasis(t *testing.T) {
 	}
 }
 
+// Kinds of operation by the names 1C sends.
+const (
+	opSupplier = "Розрахунки з постачальником"
+	opTransfer = "Рух між касами"
+)
+
+// TestNoInvoiceByOperation: which lack of an invoice is manual control and
+// which a discrepancy, by the kind of operation.
+func TestNoInvoiceByOperation(t *testing.T) {
+	suppliers := []string{opSupplier, "", "Щось нове"}
+	others := []string{opTransfer, "Витрати", "Операції з рахунком в банку", "Розрахунки з інвестором",
+		"Розрахунки з покупцем", "Розрахунки із робітником", "Виторг", " рух  між касами "}
+	for _, tc := range []struct {
+		reason           string
+		supplier, others bool
+	}{
+		{DocMissing, true, true},
+		{DocNotInvoice, false, true},
+		{DocUnreadable, false, true},
+		{DocMultiple, false, false},
+		{DocTooLarge, false, false},
+	} {
+		check := func(op string, manual bool) {
+			v := NoInvoice(tc.reason, op)
+			if v.Passed() || (v.Manual == tc.reason) != manual || (len(v.Discrepancies) == 0) != manual || len(v.Notes) != 0 {
+				t.Errorf("%s, %q: %+v, want manual %v", tc.reason, op, v, manual)
+			}
+			state := ItemDiffer
+			if manual {
+				state = ItemManual
+			}
+			if len(v.Items) != 1 || v.Items[0].State != state || v.Items[0].Code != tc.reason {
+				t.Errorf("%s, %q: items %+v", tc.reason, op, v.Items)
+			}
+		}
+		for _, op := range suppliers {
+			check(op, tc.supplier)
+		}
+		for _, op := range others {
+			check(op, tc.others)
+		}
+	}
+}
+
 func TestReworkComment(t *testing.T) {
 	c := ReworkComment(Verdict{Discrepancies: []Discrepancy{{Field: FieldAmount, Request: "1", Document: "2"}}})
 	if !strings.Contains(c, "Сума: у заявці «1», у рахунку «2»") {
 		t.Fatal(c)
 	}
-	if c := ReworkComment(NoInvoice(DocMissing)); !strings.Contains(c, "немає рахунку") {
+	if c := ReworkComment(NoInvoice(DocUnreadable, opSupplier)); !strings.Contains(c, "немає рахунку") {
 		t.Fatal(c)
 	}
 	var many []Discrepancy

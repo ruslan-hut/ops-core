@@ -18,7 +18,8 @@ export const PAYMENT_CHECK_ID = 'payment-check';
 /**
  * The automatic check block: every field the last check compared, each with a
  * green mark (checked, matches) or a red one (differs, or could not be
- * checked), and its value in the request and on the invoice. This is the only
+ * checked), and its value in the request and on the invoice; neutral when there
+ * is no invoice and finance looks at the request instead. This is the only
  * place the check's remarks are listed; the history keeps one line per check.
  */
 @Component({
@@ -44,10 +45,12 @@ export const PAYMENT_CHECK_ID = 'payment-check';
         <p class="prc__muted" role="status">{{ 'common.loading' | translate }}</p>
       } @else {
         @if (summary(); as s) {
-          <p class="prc__summary" [class.prc__summary--bad]="s.differ + s.unchecked > 0">
-            <ds-status-dot [state]="s.differ + s.unchecked > 0 ? 'fail' : s.legacy ? 'off' : 'ok'" />
+          <p class="prc__summary" [class.prc__summary--manual]="s.manual" [class.prc__summary--bad]="!s.manual && s.differ + s.unchecked > 0">
+            <ds-status-dot [state]="s.manual ? 'off' : s.differ + s.unchecked > 0 ? 'fail' : s.legacy ? 'off' : 'ok'" />
             <span class="prc__total">
-              @if (s.differ + s.unchecked > 0) {
+              @if (s.manual) {
+                {{ 'paymentRequests.check.manual' | translate }}
+              } @else if (s.differ + s.unchecked > 0) {
                 {{ 'paymentRequests.check.summary.found' | translate: { differ: s.differ, unchecked: s.unchecked } }}
               } @else if (s.legacy) {
                 {{ 'paymentRequests.remarks.none' | translate }}
@@ -70,7 +73,7 @@ export const PAYMENT_CHECK_ID = 'payment-check';
             <ul class="prc__list">
               @for (r of s.rows; track $index) {
                 <li class="prc__row" [attr.data-state]="r.state">
-                  <ds-status-dot class="prc__dot" [state]="r.state === 'ok' ? 'ok' : 'fail'"
+                  <ds-status-dot class="prc__dot" [state]="r.state === 'ok' ? 'ok' : r.state === 'manual' ? 'off' : 'fail'"
                     [label]="'paymentRequests.check.state.' + r.state | translate" />
                   <span class="prc__field">{{ r.field | translate }}</span>
                   @if (r.reasonKey) {
@@ -130,6 +133,7 @@ export const PAYMENT_CHECK_ID = 'payment-check';
       background: var(--status-done-bg); font-size: 0.875rem;
     }
     .prc__summary--bad { background: var(--status-blocked-bg); }
+    .prc__summary--manual { background: var(--surface-sunken); }
     .prc__total { font-weight: 600; }
     .prc__at { margin-left: auto; font-size: 0.8125rem; color: var(--text-secondary); }
     .prc__muted { margin: 0; font-size: 0.875rem; color: var(--text-secondary); }

@@ -110,6 +110,9 @@ type row struct {
 	ApproverName  string `json:"approverName,omitempty"`
 	// Remarks: the last automatic check of the request found something.
 	Remarks bool `json:"remarks,omitempty"`
+	// ManualControl: the last check had no invoice to compare and left the
+	// request to finance.
+	ManualControl bool `json:"manualControl,omitempty"`
 }
 
 // card is one request as its page shows it. PaymentMask is enough for a quick
@@ -212,7 +215,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"rows": out, "total": total})
 }
 
-// markRemarks flags the rows whose last check left remarks. A failed read
+// markRemarks flags the rows whose last check left remarks, or left the
+// request to finance for want of an invoice. A failed read
 // costs the flags, not the list.
 func (h *Handler) markRemarks(ctx context.Context, rows []row) {
 	if h.history == nil || len(rows) == 0 {
@@ -227,8 +231,13 @@ func (h *Handler) markRemarks(ctx context.Context, rows []row) {
 		slog.Warn("paymentreq.remarks_failed", "err", err)
 		return
 	}
+	manual, err := h.history.WithManual(ctx, refs)
+	if err != nil {
+		slog.Warn("paymentreq.manual_failed", "err", err)
+	}
 	for i := range rows {
 		rows[i].Remarks = with[rows[i].Ref]
+		rows[i].ManualControl = manual[rows[i].Ref]
 	}
 }
 

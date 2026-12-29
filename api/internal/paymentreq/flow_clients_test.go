@@ -255,6 +255,18 @@ func TestPipelineOnMongo(t *testing.T) {
 	if err != nil || with["r1"] || !with["r2"] || with["r3"] {
 		t.Fatalf("with remarks %v %v", with, err)
 	}
+
+	// r3 has no invoice file: manual control, which is not a remark.
+	mirror.q.Ref, onec.files = "r3", nil
+	p.Observe(ctx, []StatusChange{{Ref: "r3", From: "Утверждено", To: StatusAccepted}})
+	p.Drain(ctx)
+	manual, err := flows.WithManual(ctx, []string{"r1", "r2", "r3"})
+	if err != nil || len(manual) != 1 || !manual["r3"] {
+		t.Fatalf("with manual %v %v", manual, err)
+	}
+	if refs, err := flows.RemarkRefs(ctx); err != nil || len(refs) != 1 || refs[0] != "r2" {
+		t.Fatalf("remark refs with manual %v %v", refs, err)
+	}
 }
 
 // TestPurposeCheckOnMongo runs the purpose's checks through the pipeline in
