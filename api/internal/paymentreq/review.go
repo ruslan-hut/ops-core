@@ -286,13 +286,14 @@ func currencyOrBase(s string) string {
 func sameCurrency(a, b string) bool { return CurrencyCode(a) == CurrencyCode(b) }
 
 // longLegalForms name a company's legal form in full, the way documents
-// print it; shortLegalForms are the abbreviations 1C's names mostly carry.
+// print it, as single-spaced words without punctuation; shortLegalForms are
+// the abbreviations 1C's names mostly carry.
 var longLegalForms = []string{
 	"товариство з обмеженою відповідальністю", "товариство з додатковою відповідальністю",
 	"приватне акціонерне товариство", "публічне акціонерне товариство", "акціонерне товариство",
 	"приватне підприємство", "державне підприємство", "комунальне підприємство",
-	"фізична особа-підприємець", "фізична особа підприємець", "фізична особа – підприємець",
-	"общество с ограниченной ответственностью", "частное предприятие", "физическое лицо-предприниматель",
+	"фізична особа підприємець",
+	"общество с ограниченной ответственностью", "частное предприятие", "физическое лицо предприниматель",
 }
 
 var shortLegalForms = []string{
@@ -304,10 +305,13 @@ var shortLegalForms = []string{
 func nameKey(s string) string {
 	s = strings.ToLower(s)
 	s = strings.NewReplacer("’", "'", "ʼ", "'", "`", "'").Replace(s)
+	split := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\'' }
+	// Words first: a form's hyphen comes spaced, as a dash or not at all.
+	s = " " + strings.Join(strings.FieldsFunc(s, split), " ") + " "
 	for _, f := range longLegalForms {
-		s = strings.ReplaceAll(s, f, " ")
+		s = strings.ReplaceAll(s, " "+f+" ", " ")
 	}
-	words := strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\'' })
+	words := strings.Fields(s)
 	out := words[:0]
 	for _, w := range words {
 		if !isShortForm(w) {

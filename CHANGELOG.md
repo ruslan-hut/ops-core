@@ -4,6 +4,11 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Fixed — payment request check: the payee's legal form in full (T100d3c0f)
+
+- An invoice that prints «ФІЗИЧНА ОСОБА - ПІДПРИЄМЕЦЬ» with a spaced hyphen no
+  longer gives a false payee discrepancy when 1C's name has a brand in front.
+
 ### Fixed — goods and services: a discount is a line, not a discrepancy (T7ce2e7ed)
 
 - A document with a discount under its lines, printed as a sum or only as a

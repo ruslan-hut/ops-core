@@ -314,3 +314,27 @@ func TestKopecks(t *testing.T) {
 		}
 	}
 }
+
+func TestSameName(t *testing.T) {
+	const person = "Мельник Олена Олегівна"
+	tests := []struct {
+		name, a, b string
+		want       bool
+	}{
+		{"brand and a spaced hyphen", "(Brand) ФОП " + person, "ФІЗИЧНА ОСОБА - ПІДПРИЄМЕЦЬ МЕЛЬНИК ОЛЕНА ОЛЕГІВНА", true},
+		{"plain hyphen", "(Brand) ФОП " + person, "Фізична особа-підприємець " + person, true},
+		{"en dash", "(Brand) ФОП " + person, "Фізична особа – підприємець " + person, true},
+		{"em dash", "(Brand) ФОП " + person, "Фізична особа — підприємець " + person, true},
+		{"no hyphen, line break", "(Brand)ФОП " + person, "Фізична особа\nпідприємець " + person, true},
+		{"company in quotes", "(Brand) ТОВ «Приклад»", "ТОВАРИСТВО З ОБМЕЖЕНОЮ ВІДПОВІДАЛЬНІСТЮ \"ПРИКЛАД\"", true},
+		{"same brand, another person", "(Brand) ФОП " + person, "Фізична особа - підприємець Іваненко Петро Іванович", false},
+		{"the form alone", "ФОП " + person, "Фізична особа - підприємець", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sameName(tc.a, tc.b); got != tc.want {
+				t.Errorf("sameName(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+			}
+		})
+	}
+}
