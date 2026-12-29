@@ -15,7 +15,7 @@ Two primary audiences share the core screens, and neither outranks the other:
 
 When a trade-off pits them against each other, neither wins by default: look for a role-aware view or progressive disclosure before making one side pay.
 
-Secondary: system administrators (a dense, desktop-first console), people who prepare payment requests, the marketing team (the influence module), and editors of the knowledge graph, responsibility matrix and wiki.
+Secondary: system administrators (a dense, desktop-first console), people who prepare payment requests, the marketing team (the influence module), editors of the knowledge graph, responsibility matrix and wiki, and the people admitted to the closed sections: the 1C audit and office PC security.
 
 ## Product Purpose
 
@@ -32,6 +32,7 @@ A task tracker whose authority comes from the company's real org structure. Unit
 - Used through the working day on office desktops and on phones; installs as a PWA. Cached data can be read offline; changes need a connection.
 - Screens update in real time over a WebSocket.
 - Telegram is a second surface for people who link a chat: morning digest, escalations, acceptance requests, moving a task on. Its links land on Today and on tasks.
+- External AI agents work through MCP with the rights of the person who connected them, or under an agent account of their own. An agent account carries on the tasks it filed but signs nothing off.
 - 1C owns the org structure, employees, and the status and approval of payment requests. The process catalog and responsibility matrix are imported from spreadsheets and can be edited by hand.
 - Documents are written in Markdown, uploaded, or imported from Notion, Google Docs and Miro.
 
@@ -43,6 +44,8 @@ A task tracker whose authority comes from the company's real org structure. Unit
 - The org structure is read-only here. Unresolved references are shown as unlinked, never blocked on.
 - What a person may not open is reported as not found, not as forbidden.
 - AI output is always a draft until a person submits it. The bot-guide refuses closed data and says so when it cannot answer.
+- Payment requests: the invoice is compared with the request in 1C. By default the check only writes remarks, and finance hands the payment over to the bank from 1C; returning and paying automatically has to be switched on. A request without an invoice goes to manual control and is not shown as an error.
+- OpsCore can be the sign-in for the company's other services (OpenID Connect). An administrator grants each person a role per service; that role carries no rights in OpsCore.
 - Every screen works at 360px. Documented exceptions: Administration (desktop-first; a phone gets the overview and reading) and Marketing (desktop-only, light theme).
 - Interface languages are Ukrainian (source) and English. No hardcoded strings.
 - Terminology: "department" (UI «відділ») is a top-level group of the staffing schedule; "unit" (UI «підрозділ») is a part of it. "Mine" means work I do or must review, not work I only authored. A team lead is not a chief.
