@@ -222,5 +222,6 @@ func (h *Handler) rebind(w http.ResponseWriter, r *http.Request, claims *httpx.C
 	}
 	h.broadcastGone(r.Context(), before, doc)
 	h.broadcastDoc(r.Context(), EventDocumentUpdated, doc, MetaOf(doc))
+	h.versionReadersChanged(before, doc)
 	httpx.JSON(w, http.StatusOK, map[string]any{"document": doc})
 }

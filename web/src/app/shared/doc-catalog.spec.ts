@@ -47,8 +47,8 @@ describe('doc-catalog', () => {
     expect(shelvesOf(entries).length).toBe(1);
   });
 
-  it('two documents with the same variant are not folded together', () => {
-    const rows = foldRows(buildEntries([register('X (UA)', 1, 'S'), register('X (UA)', 2, 'S'), register('X (PL)', 3, 'S')], []));
+  it('two documents with the same version number are not folded together', () => {
+    const rows = foldRows(buildEntries([register('X (v1)', 1, 'S'), register('X (v1)', 2, 'S'), register('X (v2)', 3, 'S')], []));
     expect(rows.length).toBe(3);
     expect(rows.every((r) => r.variants.length === 0)).toBeTrue();
   });
@@ -66,6 +66,7 @@ describe('doc-catalog', () => {
   it('splitVariant reads language and version suffixes', () => {
     expect(splitVariant('DARK PRO BASE (UA)')).toEqual({ base: 'DARK PRO BASE', variant: 'UA' });
     expect(splitVariant('DARK IRON GEL (eng)')).toEqual({ base: 'DARK IRON GEL', variant: 'ENG' });
+    expect(splitVariant('BASE (UA')).toEqual({ base: 'BASE', variant: 'UA' });
     expect(splitVariant('Відео-інструкції (V2)')).toEqual({ base: 'Відео-інструкції', variant: 'v2' });
     expect(splitVariant('Методичка CRM (v1–v4)').variant).toBe('v1–v4');
     expect(splitVariant('DARK TOP COAT (камуфлюючі топи)').variant).toBe('');
@@ -103,22 +104,66 @@ describe('doc-catalog', () => {
     ]);
   });
 
-  it('folds language variants on one shelf into one row, UA first', () => {
+  it('folds numbered versions by the title, languages never', () => {
     const entries = buildEntries([
-      register('DARK PRO BASE (PL)', 19, 'ТЕХНІЧНІ ОПИСИ ПРОДУКТІВ'),
-      register('DARK PRO BASE (UA)', 17, 'ТЕХНІЧНІ ОПИСИ ПРОДУКТІВ'),
-      register('DARK PRO BASE (ENG)', 18, 'ТЕХНІЧНІ ОПИСИ ПРОДУКТІВ'),
-      register('DARK PRO BASE CLEAR (UA)', 20, 'ТЕХНІЧНІ ОПИСИ ПРОДУКТІВ'),
-      register('Методичка CRM (v1–v4)', 128, 'МЕТОДИЧКИ'),
+      register('Base (UA)', 1, 'S'), register('Base (PL)', 2, 'S'),
+      register('Guide (v2)', 4, 'S'), register('Guide (v1)', 3, 'S'),
     ], []);
     const rows = foldRows(entries);
-    expect(rows.length).toBe(3);
-    expect(rows[0].title).toBe('DARK PRO BASE');
-    expect(rows[0].variants.map((v) => v.variant)).toEqual(['UA', 'ENG', 'PL']);
-    expect(rows[1].title).toBe('DARK PRO BASE CLEAR (UA)');
-    expect(rows[1].variants).toEqual([]);
-    expect(rows[2].title).toBe('Методичка CRM (v1–v4)');
-    expect(shelvesOf(entries)[0].count).toBe(2);
+    expect(rows.map((r) => r.title)).toEqual(['Base (UA)', 'Base (PL)', 'Guide']);
+    expect(rows[2].variants.map((v) => v.variant)).toEqual(['v1', 'v2']);
+  });
+
+  describe('language versions', () => {
+    // Titles that say nothing in common: only the link makes them one.
+    const linked = () => buildEntries([
+      doc({ id: 'cz', title: 'Zaklad (CZ)', lang: 'cs', versionIds: ['ua', 'en'] }),
+      doc({ id: 'en', title: 'Base', lang: 'en', versionIds: ['cz', 'ua'], graph: { docType: 'train', catalog: { pos: 9, section: 'S' } } }),
+      doc({ id: 'ua', title: 'База (UA', lang: 'uk', versionIds: ['cz', 'en'], graph: { docType: 'train', catalog: { pos: 5, section: 'S' } } }),
+      register('First', 4, 'S'), register('Last', 6, 'S'),
+    ], []);
+
+    it('make one row under the Ukrainian one, on its shelf and in its place', () => {
+      const entries = linked();
+      const rows = foldRows(entries);
+      expect(rows.map((r) => r.title)).toEqual(['First', 'База', 'Last']);
+      expect(rows[1].primary.id).toBe('ua');
+      expect(rows[1].variants.map((v) => v.variant)).toEqual(['UA', 'EN', 'CZ']);
+      const shelves = shelvesOf(entries);
+      expect(shelves.length).toBe(1);
+      expect(shelves[0].count).toBe(3);
+    });
+
+    it('any version found brings the whole row', () => {
+      const rows = rankRows(filterEntries(linked(), { ...all, q: 'zaklad' }, lenses), 'zaklad');
+      expect(rows.length).toBe(1);
+      expect(rows[0].primary.id).toBe('ua');
+      expect(rows[0].variants.length).toBe(3);
+    });
+
+    it('a content hit in one version shows its passage on the row', () => {
+      const entries = linked();
+      const rows = mergeContentHits([], entries, [{ id: 'cz', snippet: 'text', marks: [] }]);
+      expect(rows.length).toBe(1);
+      expect(rows[0].primary.id).toBe('ua');
+      expect(rows[0].snippet).toEqual([{ text: 'text', mark: false }]);
+    });
+
+    it('without a Ukrainian one the next language in order leads', () => {
+      const rows = foldRows(buildEntries([
+        doc({ id: 'a', title: 'A', lang: 'ru', versionIds: ['b', 'c'] }),
+        doc({ id: 'b', title: 'B', lang: 'cs', versionIds: ['a', 'c'] }),
+        doc({ id: 'c', title: 'C', lang: 'pl', versionIds: ['a', 'b'] }),
+      ], []));
+      expect(rows.map((r) => r.primary.id)).toEqual(['c']);
+      expect(rows[0].variants.map((v) => v.variant)).toEqual(['PL', 'CZ', 'RU']);
+    });
+
+    it('a version that is gone from the list is dropped, and a lone one is plain', () => {
+      const rows = foldRows(buildEntries([doc({ id: 'a', title: 'A (UA)', versionIds: ['gone'] })], []));
+      expect(rows[0].title).toBe('A (UA)');
+      expect(rows[0].variants).toEqual([]);
+    });
   });
 
   it('search matches every word across title, aliases and summary', () => {
@@ -200,8 +245,8 @@ describe('doc-catalog', () => {
       doc({ id: 'R1', title: 'Регламент повернень' }),
       doc({ id: 'B1', title: 'Бартер', graph: { docType: 'reg' } }),
       doc({ id: 'O1', title: 'Оплата рахунків', graph: { docType: 'reg' } }),
-      doc({ id: 'V1', title: 'Стандарт сервісу (UA)', graph: { docType: 'reg' } }),
-      doc({ id: 'V2', title: 'Стандарт сервісу (PL)', graph: { docType: 'reg' } }),
+      doc({ id: 'V1', title: 'Стандарт сервісу (UA)', lang: 'uk', versionIds: ['V2'], graph: { docType: 'reg' } }),
+      doc({ id: 'V2', title: 'Стандарт сервісу (PL)', lang: 'pl', versionIds: ['V1'], graph: { docType: 'reg' } }),
       doc({ id: 'X1', title: 'Інша полиця', graph: { docType: 'train' } }),
     ], handbook);
     const pool = filterEntries(entries, all, lenses);

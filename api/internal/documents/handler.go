@@ -68,6 +68,8 @@ type Handler struct {
 	// a rubric found empty is not deleted while a document lands in it, and
 	// two siblings never take one title.
 	rubricMu sync.Mutex
+	// versionMu serialises language-version writes (SetVersions).
+	versionMu sync.Mutex
 	// audNames and audOrg are optional (WithAudience): names on the "who sees"
 	// list.
 	audNames AudienceNames
@@ -151,6 +153,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 			metas[i] = m.Card()
 		}
 	}
+	fillVersions(metas)
 	httpx.JSON(w, http.StatusOK, metas)
 }
 
@@ -267,6 +270,9 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Lang == "" {
 		req.Lang = "uk"
+	}
+	if langError(w, req.Lang) {
+		return
 	}
 	if req.Status == "" {
 		req.Status = StatusManual
@@ -614,7 +620,10 @@ func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
 		set["kind"] = *req.Kind
 		doc.Kind = *req.Kind
 	}
-	if req.Lang != nil {
+	if req.Lang != nil && *req.Lang != doc.Lang {
+		if langError(w, *req.Lang) || h.linkedLangError(w, r, doc, *req.Lang) {
+			return
+		}
 		set["lang"] = *req.Lang
 		doc.Lang = *req.Lang
 	}
@@ -696,6 +705,7 @@ func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
 	// Those who could read it before but not now see it go.
 	h.broadcastGone(r.Context(), before, doc)
 	h.broadcastDoc(r.Context(), EventDocumentUpdated, doc, MetaOf(doc))
+	h.versionReadersChanged(before, doc)
 	httpx.JSON(w, http.StatusOK, map[string]any{"document": doc, "warnings": warnings})
 }
 

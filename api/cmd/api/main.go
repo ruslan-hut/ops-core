@@ -1488,6 +1488,7 @@ func main() {
 			r.Post("/documents", docH.Create)
 			r.Patch("/documents/{id}", docH.Patch)
 			r.Delete("/documents/{id}", docH.Delete)
+			r.Put("/documents/{id}/versions", docH.SetVersions)
 			r.Post("/documents/{id}/projects", docH.Link)
 			r.Delete("/documents/{id}/projects/{projectId}", docH.Unlink)
 			// Wiki sections: everyone reads the tree; each write judges the

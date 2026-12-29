@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -28,6 +28,9 @@ import { AccessBlockComponent } from '../../../ui/primitives/access-block.compon
 import { WhoSeesComponent } from '../../shared/who-sees.component';
 import { docAccessOptions, documentAudience } from '../../shared/access';
 import { copyText } from '../../shared/clipboard';
+import { langLabel, versionsOf } from '../../shared/doc-langs';
+import { DsSegOption, SegComponent } from '../../../ui/primitives/seg.component';
+import { DocVersionsEditorComponent } from './doc-versions-editor.component';
 
 /**
  * Reader for API-backed company documents (/wiki/doc/:id). Mirrors the
@@ -41,7 +44,7 @@ import { copyText } from '../../shared/clipboard';
     DatePipe, RouterLink, TranslateModule,
     CardComponent, IconComponent, ButtonComponent, BadgeComponent,
     WikiSectionsComponent, WikiTitleComponent, DocAccessBadgeComponent, AccessBlockComponent, WhoSeesComponent,
-    DocReadsTableComponent
+    DocReadsTableComponent, SegComponent, DocVersionsEditorComponent
   ],
   template: `
     <div class="wd">
@@ -58,11 +61,17 @@ import { copyText } from '../../shared/clipboard';
             @if (d.category) {
               <ds-badge variant="neutral">{{ ('wiki.docs.categories.' + d.category) | translate }}</ds-badge>
             }
-            @if (d.lang !== uiLang()) {
-              <ds-badge variant="neutral">{{ 'wiki.docs.langNotice' | translate: { lang: d.lang.toUpperCase() } }}</ds-badge>
+            @if (!versions().length && lang(d) !== uiLang()) {
+              <ds-badge variant="neutral">{{ 'wiki.docs.langNotice' | translate: { lang: langMark(lang(d)) } }}</ds-badge>
             }
           </div>
           <op-wiki-title [title]="d.title" [path]="'/wiki/doc/' + d.id" />
+          @if (versions().length) {
+            <ds-seg class="dv__versions" [inline]="true" [manual]="true"
+                    [options]="versions()" [value]="d.id"
+                    [ariaLabel]="'wiki.versions.switch' | translate"
+                    (change)="openVersion($event)" />
+          }
           <op-doc-access-badge [doc]="d" [explain]="true" />
           @if (d.projectIds?.length) {
             <div class="dv__projects">
@@ -107,6 +116,12 @@ import { copyText } from '../../shared/clipboard';
                 {{ 'access.helper.heading' | translate }}
               </ds-button>
             }
+            @if (meta() && (canManage() || canEditDoc(d))) {
+              <ds-button variant="ghost" size="sm" [attr.aria-expanded]="versionsOpen()" (click)="versionsOpen.set(!versionsOpen())">
+                <ds-icon ds-button-leading name="translate" [size]="16" />
+                {{ 'wiki.versions.heading' | translate }}
+              </ds-button>
+            }
             @if (closed(d) && (canManage() || canEditDoc(d))) {
               <ds-button variant="ghost" size="sm" [attr.aria-expanded]="readsOpen()" (click)="toggleReads(d)">
                 <ds-icon ds-button-leading name="policy" [size]="16" />
@@ -131,6 +146,13 @@ import { copyText } from '../../shared/clipboard';
               <ds-access-block [options]="accessOptions" [value]="d.access ?? ''" [readonly]="true" />
               <op-who-sees [source]="audience(d)" />
             </div>
+          }
+          @if (versionsOpen() && (canManage() || canEditDoc(d))) {
+            @if (meta(); as m) {
+              <div class="dv__access">
+                <op-doc-versions-editor [doc]="m" (closed)="versionsOpen.set(false)" />
+              </div>
+            }
           }
           @if (readsOpen() && closed(d)) {
             <div class="dv__access">
@@ -298,6 +320,7 @@ import { copyText } from '../../shared/clipboard';
       text-decoration: none;
     }
     .dv__project:hover { color: var(--accent); }
+    .dv__versions { align-self: flex-start; margin-top: 0.25rem; }
     .dv__access { display: flex; flex-direction: column; gap: 0.75rem; max-width: 40rem; }
     .dv__share {
       display: flex;
@@ -344,6 +367,9 @@ export class DocumentViewComponent {
   private readonly dialogs = inject(ConfirmService);
   private readonly i18n = inject(TranslationService);
   private readonly projects = inject(ProjectsStore);
+  /** Bumps once a language's dictionary is in. */
+  private readonly langTick = toSignal(this.translate.onLangChange.pipe(map((e) => e.lang)),
+    { initialValue: this.translate.currentLang });
 
   protected readonly id = toSignal(
     this.route.paramMap.pipe(map((p) => p.get('id') ?? '')),
@@ -362,6 +388,29 @@ export class DocumentViewComponent {
   });
 
   protected readonly uiLang = computed(() => this.i18n.lang());
+
+  /** The document as the list has it: only the list says which language
+   *  versions the reader has. */
+  protected readonly meta = computed(() => this.store.byId().get(this.id()));
+  /** The switch between language versions; empty when there is one. A version
+   *  closed to the reader is not in it: the server does not mention it. */
+  protected readonly versions = computed<DsSegOption[]>(() => {
+    this.langTick();
+    const m = this.meta();
+    return m ? versionsOf(m, this.store.byId()).map((v) => ({
+      value: v.id, label: langLabel(v.lang), ariaLabel: this.translate.instant(`docLangs.${v.lang}`),
+    })) : [];
+  });
+  protected readonly versionsOpen = signal(false);
+  protected readonly langMark = langLabel;
+  /** Linking sets a document's language without touching the document. */
+  protected lang(d: PortalDocument): string {
+    return this.meta()?.lang ?? d.lang;
+  }
+
+  protected openVersion(id: string): void {
+    this.router.navigate(['/wiki/doc', id]);
+  }
 
   protected readonly canManage = computed(() => this.perms.isSystemAdmin());
   protected readonly copyingMd = signal(false);
@@ -456,6 +505,16 @@ export class DocumentViewComponent {
     this.store.load().subscribe();
     this.projects.load().subscribe({ error: () => undefined });
     inject(OrgStore).ensureLoaded().subscribe({ error: () => undefined });
+    // Another version opens in this same page: what was open was the last one's.
+    effect(() => {
+      this.id();
+      untracked(() => {
+        this.accessOpen.set(false);
+        this.readsOpen.set(false);
+        this.reads.set(undefined);
+        this.versionsOpen.set(false);
+      });
+    });
     effect(() => {
       const id = this.id();
       if (!id || this.store.doc(id) || this.removing()) return;

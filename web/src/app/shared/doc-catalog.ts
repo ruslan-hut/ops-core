@@ -1,12 +1,15 @@
 import { DocSearchHit, DocumentMeta, docIcon, isEmojiIcon } from '../state/documents.store';
 import { normalizeDocUrl } from '../state/doc-url';
 import { WikiIndexEntry } from '../state/wiki.store';
+import { langLabel, versionsOf } from './doc-langs';
 import { WikiRubric, rubricTree } from './wiki-rubrics';
 
 /**
  * The wiki as a card index: every document and handbook article on one shelf
- * (rubric), searchable, with language and version variants folded into one
- * row. Pure, so the screen only renders what this decides.
+ * (rubric), searchable, with the language versions of a material and the
+ * numbered versions of a document folded into one row. Languages fold only by
+ * the link stored on the documents, v1/v2 by the title. Pure, so the screen
+ * only renders what this decides.
  *
  * A document's shelf is, in order: the wiki section it is filed under (a
  * WikiRubric, two levels deep), the section of the training-materials
@@ -114,8 +117,12 @@ export interface CatalogEntry {
   title: string;
   /** Title without its variant suffix — what a folded row shows. */
   base: string;
-  /** "UA", "PL", "ENG", "v2", … — empty when the title carries none. */
+  /** A linked version's language mark ("UA", "PL"); otherwise what the title
+   *  ends with ("ENG", "v2", …), empty when it carries none. */
   variant: string;
+  /** The material's language versions, this one included, main one first.
+   *  They sit on the main one's shelf and make one row. */
+  versions?: CatalogEntry[];
   summary: string;
   icon: string;
   type: CatalogType | '';
@@ -134,7 +141,7 @@ export interface CatalogEntry {
   text: string;
 }
 
-/** One line of the list: a document, or the variants of one document. */
+/** One line of the list: a document, or the versions of one. */
 export interface CatalogRow {
   key: string;
   title: string;
@@ -188,7 +195,8 @@ export function shelfCase(s: string): string {
   return out.charAt(0).toUpperCase() + out.slice(1);
 }
 
-const VARIANT_SUFFIX = /\s*\((UA|PL|ENG|EN|RU|DE|v\d+(?:\s*(?:[–/-])\s*v?\d+)?)\)\s*$/i;
+/** The closing bracket is optional: titles come with it missing. */
+const VARIANT_SUFFIX = /\s*\((UA|PL|ENG|EN|CZ|RU|DE|v\d+(?:\s*(?:[–/-])\s*v?\d+)?)\)?\s*$/i;
 
 /** Splits "DARK PRO BASE (UA)" into its base and variant. */
 export function splitVariant(title: string): { base: string; variant: string } {
@@ -285,7 +293,27 @@ export function buildEntries(
     const order = lead.order === Number.MAX_SAFE_INTEGER ? 800 : 100 + Math.min(lead.order, 699);
     e.shelf = { ...e.shelf, label: lead.shelf.label, order };
   }
+  linkVersions(out, docs);
   return out;
+}
+
+/** Joins the language versions the documents name: each entry of a material
+ *  gets the whole set and its language's mark, and moves to the main
+ *  version's shelf, so the material is counted and found in one place. */
+function linkVersions(entries: readonly CatalogEntry[], docs: readonly DocumentMeta[]): void {
+  const metas = new Map(docs.map((d) => [d.id, d] as const));
+  const byId = new Map(entries.map((e) => [e.id, e] as const));
+  for (const e of entries) {
+    if (!e.doc || e.versions) continue;
+    const set = versionsOf(e.doc, metas).map((d) => byId.get(d.id)!);
+    if (!set.length) continue;
+    const shelf = set[0].shelf;
+    for (const v of set) {
+      v.versions = set;
+      v.shelf = shelf;
+      v.variant = langLabel(v.doc!.lang);
+    }
+  }
 }
 
 export interface ShelfCount {
@@ -368,25 +396,29 @@ function byEntry(a: CatalogEntry, b: CatalogEntry): number {
   return a.order - b.order || a.base.localeCompare(b.base, 'uk') || a.variant.localeCompare(b.variant);
 }
 
-const VARIANT_ORDER = ['UA', 'ENG', 'EN', 'PL', 'RU', 'DE'];
-
 function byVariant(a: CatalogEntry, b: CatalogEntry): number {
-  const ia = VARIANT_ORDER.indexOf(a.variant);
-  const ib = VARIANT_ORDER.indexOf(b.variant);
-  if (ia !== ib) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   return a.variant.localeCompare(b.variant, 'uk', { numeric: true });
 }
 
-/** Folds the variants of one document — same base title on one shelf — into
- *  one row, ordered as the shelf orders its first variant. */
+const NUMBERED = /^v\d/;
+
+/** Folds entries into rows. The language versions of a material are one row
+ *  opening its main version, with every version on it whichever of them the
+ *  entries hold. Numbered versions — v1/v2 of one title on one shelf — fold
+ *  by the title. Rows are ordered as the shelf orders their first entry. */
 export function foldRows(entries: readonly CatalogEntry[]): CatalogRow[] {
   const groups = new Map<string, CatalogEntry[]>();
-  for (const e of [...entries].sort(byEntry)) {
-    const key = e.variant ? `${e.shelf.key}|${normText(e.base)}` : `id|${e.id}`;
+  const leads = new Set(entries.map((e) => e.versions?.[0] ?? e));
+  for (const e of [...leads].sort(byEntry)) {
+    const key = !e.versions && NUMBERED.test(e.variant) ? `${e.shelf.key}|${normText(e.base)}` : `id|${e.id}`;
     groups.set(key, [...(groups.get(key) ?? []), e]);
   }
   const rows: CatalogRow[] = [];
   for (const [key, list] of groups) {
+    if (list[0].versions) {
+      rows.push({ key, title: list[0].base, primary: list[0], variants: list[0].versions });
+      continue;
+    }
     // Two documents claiming the same variant are two documents, not one.
     const repeats = new Set(list.map((e) => e.variant)).size < list.length;
     if (list.length === 1 || repeats) {
@@ -480,6 +512,7 @@ export function mergeContentHits(
   const found = pool.filter((e) => !e.handbook && rank.has(e.id) && !listed.has(e.id));
   const rows = foldRows(found).map((r) => {
     const best = (r.variants.length ? r.variants : [r.primary])
+      .filter((e) => rank.has(e.id))
       .reduce((a, b) => (rank.get(b.id)! < rank.get(a.id)! ? b : a));
     const hit = hits[rank.get(best.id)!];
     return { at: rank.get(best.id)!, row: { ...r, key: `c|${r.key}`, snippet: snippetParts(hit.snippet, hit.marks) } };

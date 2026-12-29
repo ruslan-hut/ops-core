@@ -88,7 +88,11 @@ export interface DocumentMeta {
   icon?: string;
   summary?: string;
   kind: DocKind;
+  /** Content language, one of DOC_LANGS. */
   lang: string;
+  /** The other language versions of the material that the reader has. Only
+   *  GET /documents answers it. */
+  versionIds?: string[];
   status: DocStatus;
   source?: DocSource;
   category?: DocCategory;
@@ -117,6 +121,12 @@ export interface DocumentMeta {
   contentRestricted?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A place in a material's set of language versions. */
+export interface DocVersion {
+  id: string;
+  lang: string;
 }
 
 /** What POST / PATCH /documents answer with. */
@@ -195,6 +205,8 @@ export class DocumentsStore {
     return m;
   });
 
+  readonly byId = computed(() => new Map(this._list().map((d) => [d.id, d] as const)));
+
   /** Documents whose content opens in-app (everything but link_only). */
   resolveUrl(url: string): DocumentMeta | undefined {
     const norm = normalizeDocUrl(url);
@@ -260,7 +272,9 @@ export class DocumentsStore {
   applyUpdated(meta: DocumentMeta): void {
     this._list.update((cur) => {
       if (!cur.some((x) => x.id === meta.id)) return [...cur, meta];
-      return cur.map((x) => (x.id === meta.id ? meta : x));
+      // Neither an event nor a write's answer names the versions: only the
+      // list does, and a change of them reloads it.
+      return cur.map((x) => (x.id === meta.id ? { ...meta, versionIds: x.versionIds } : x));
     });
     // The cached body is stale now — drop it so the reader refetches.
     this._docs.update((m) => {
@@ -287,6 +301,12 @@ export class DocumentsStore {
 
   patch(id: string, body: Record<string, unknown>): Observable<DocWriteResult> {
     return this.api.patch<DocWriteResult>(`/documents/${id}`, body).pipe(tap((r) => this.applyUpdated(toMeta(r.document))));
+  }
+
+  /** Sets the material's language versions: the complete set, the document
+   *  itself included; an empty one leaves every document on its own. */
+  setVersions(id: string, versions: readonly DocVersion[]): Observable<DocumentMeta[]> {
+    return this.api.put<unknown>(`/documents/${id}/versions`, { versions }).pipe(switchMap(() => this.load(true)));
   }
 
   /** Binds a document to a project. */

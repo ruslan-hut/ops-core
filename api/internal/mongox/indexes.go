@@ -268,6 +268,8 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 		// Wiki sections: a section's documents and subsections, counted before
 		// it may be deleted.
 		{coll: "documents", keys: bson.D{{Key: "rubric_id", Value: 1}}, name: "rubric_id"},
+		// Language versions of one material (documents.Repo.ListVersions).
+		{coll: "documents", keys: bson.D{{Key: "lang_group", Value: 1}}, name: "lang_group"},
 		// Documents opened to named people: the list's arm for the caller.
 		{coll: "documents", keys: bson.D{{Key: "readers", Value: 1}}, name: "readers"},
 		{coll: "wiki_rubrics", keys: bson.D{{Key: "parent_id", Value: 1}}, name: "parent_id"},

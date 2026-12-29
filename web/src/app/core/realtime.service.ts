@@ -220,6 +220,9 @@ export class RealtimeService {
         this.docsStore.applyCreated(payload as DocumentMeta); break;
       case 'document.updated':
         this.docsStore.applyUpdated(payload as DocumentMeta); break;
+      case 'document.versions':
+        // A bare hint: which versions a reader has, only their list says.
+        this.docsStore.reload(); break;
       case 'document.deleted':
         this.docsStore.applyDeleted((payload as { id: string }).id); break;
 

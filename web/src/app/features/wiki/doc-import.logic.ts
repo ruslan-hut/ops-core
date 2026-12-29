@@ -86,7 +86,8 @@ const IMPORT_ERROR_CODES = new Set([
   'invalid_sections', 'invalid_status', 'missing_title',
   'invalid_category', 'invalid_section', 'section_forbidden',
   'invalid_access', 'owner_required', 'project_required', 'graph_backed', 'owner_forbidden',
-  'invalid_rubric', 'unknown_rubric', 'rubric_forbidden', 'unknown_reader', 'too_many_readers'
+  'invalid_rubric', 'unknown_rubric', 'rubric_forbidden', 'unknown_reader', 'too_many_readers',
+  'invalid_lang', 'lang_linked',
 ]);
 
 /** Maps a backend error code to its i18n key, generic fallback included. */

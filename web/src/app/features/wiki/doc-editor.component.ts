@@ -8,7 +8,7 @@ import { map } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
-import { LANGUAGE_LABELS, SUPPORTED_LANGUAGES } from '../../core/i18n/language';
+import { DOC_LANGS } from '../../shared/doc-langs';
 import { DOC_CATEGORIES, DocCategory } from '../../state/documents.store';
 import { SectionsStore } from '../../state/sections.store';
 import { OrgStore } from '../../state/org.store';
@@ -106,7 +106,7 @@ type EditorMode = 'edit' | 'preview';
             <div class="de__props" id="de-props">
               <ds-select [label]="'wiki.import.metaLang' | translate"
                 [help]="'fieldHelp.docImport.lang' | translate"
-                [options]="langOptions"
+                [options]="langOptions()"
                 [ngModel]="d.lang" (ngModelChange)="patch({ lang: $event })" />
               <ds-select [label]="'wiki.import.metaStatus' | translate"
                 [help]="'fieldHelp.docImport.status' | translate"
@@ -645,7 +645,8 @@ export class DocEditorComponent {
   private readonly sectionChoices = computed(() =>
     sectionOptions(this.sections.mine(), this.draft().section));
 
-  protected readonly langOptions: DsSelectOption[] = SUPPORTED_LANGUAGES.map((l) => ({ value: l, label: LANGUAGE_LABELS[l] }));
+  protected readonly langOptions = computed<DsSelectOption[]>(() =>
+    DOC_LANGS.map((l) => ({ value: l.code, label: this.tr(`docLangs.${l.code}`) })));
   protected readonly statusOptions = computed<DsSelectOption[]>(() =>
     (['imported', 'manual', 'link_only'] as const).map((v) => ({ value: v, label: this.tr(`wiki.docs.statuses.${v}`) })));
   protected readonly categoryOptions = computed<DsSelectOption[]>(() => [

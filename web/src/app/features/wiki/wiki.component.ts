@@ -333,10 +333,10 @@ const CONTENT_DEBOUNCE_MS = 250;
             }
             @for (v of r.variants; track v.id) {
               @if (v.external) {
-                <a class="cat__variant" [href]="v.url" target="_blank" rel="noopener" [attr.title]="v.title"
-                   [attr.aria-label]="v.title + ' — ' + ('wiki.catalog.opensNewTab' | translate)">{{ v.variant }}</a>
+                <a class="cat__variant" [href]="v.url" target="_blank" rel="noopener" [attr.title]="variantTitle(v)"
+                   [attr.aria-label]="variantTitle(v) + ' — ' + ('wiki.catalog.opensNewTab' | translate)">{{ v.variant }}</a>
               } @else {
-                <a class="cat__variant" [routerLink]="v.link" [attr.title]="v.title" [attr.aria-label]="v.title">{{ v.variant }}</a>
+                <a class="cat__variant" [routerLink]="v.link" [attr.title]="variantTitle(v)" [attr.aria-label]="variantTitle(v)">{{ v.variant }}</a>
               }
             }
             @if (r.primary.doc) {
@@ -682,6 +682,12 @@ export class WikiComponent {
   protected shelfLabel(s: Shelf): string {
     this.langTick();
     return s.labelKey ? this.translate.instant(`wiki.catalog.shelves.${s.labelKey}`) : s.label;
+  }
+
+  /** A version's title, with the language's name when it is a language one. */
+  protected variantTitle(v: CatalogEntry): string {
+    this.langTick();
+    return v.versions && v.doc ? `${v.title} — ${this.translate.instant('docLangs.' + v.doc.lang)}` : v.title;
   }
 
   /** A shelf's name outside the tree: a subsection with its section. */

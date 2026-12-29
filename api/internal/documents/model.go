@@ -109,7 +109,7 @@ type Document struct {
 	Icon    string `bson:"icon,omitempty"    json:"icon,omitempty"` // Material Symbols name or an emoji glyph (e.g. the Notion page icon)
 	Summary string `bson:"summary,omitempty" json:"summary,omitempty"`
 	Kind    string `bson:"kind"              json:"kind"` // document | diagram
-	Lang    string `bson:"lang"              json:"lang"` // content language hint: "uk" | "en"
+	Lang    string `bson:"lang"              json:"lang"` // content language, one of docLangs
 	Status  string `bson:"status"            json:"status"`
 
 	Source   *Source   `bson:"source,omitempty"   json:"source,omitempty"`
@@ -148,6 +148,10 @@ type Document struct {
 	// Rubric is the free-text shelf from before wiki sections. TRANSITIONAL:
 	// read only, until MigrateRubrics turns it into RubricID and unsets it.
 	Rubric string `bson:"rubric,omitempty" json:"rubric,omitempty"`
+	// LangGroup is the key the language versions of one material share
+	// (versions.go); empty for a document without versions. Never served: it
+	// would tell a reader of versions they do not see.
+	LangGroup string `bson:"lang_group,omitempty" json:"-"`
 
 	CreatedBy string    `bson:"created_by"           json:"createdBy"`
 	CreatedAt time.Time `bson:"created_at"           json:"createdAt"`
@@ -182,6 +186,10 @@ type Meta struct {
 	Readers     []string `bson:"readers,omitempty"       json:"readers,omitempty"`
 	RubricID    string   `bson:"rubric_id,omitempty"     json:"rubricId,omitempty"`
 	Rubric      string   `bson:"rubric,omitempty"        json:"rubric,omitempty"`
+	// LangGroup: see Document. VersionIDs are the other language versions the
+	// caller reads, filled per list (fillVersions). Never stored.
+	LangGroup  string   `bson:"lang_group,omitempty" json:"-"`
+	VersionIDs []string `bson:"-"                    json:"versionIds,omitempty"`
 	// CreatedBy is the author: outside projects, they and the admins edit it.
 	CreatedBy string    `bson:"created_by"        json:"createdBy"`
 	CreatedAt time.Time `bson:"created_at"        json:"createdAt"`

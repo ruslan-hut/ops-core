@@ -1912,7 +1912,8 @@ section, `graph.catalog`, or its type) — and `createdBy`, its author. A
 reached yet (read only; `cmd/migrate -migrate-wiki-rubrics`). Query filters (all optional): `projectId` — documents
 bound to that project, `category` — one of `brief | spec | instruction | plan |
 notes | review | other` (422 `invalid_category` otherwise), `search` —
-case-insensitive substring of the title.
+case-insensitive substring of the title. `versionIds` on a row — the other
+language versions of the same material (see «Language versions»).
 
 **Restricted documents.** `section` (a key of the restricted sections, e.g.
 `review`) closes a document to everyone the section is not open to: it is left
@@ -1957,6 +1958,17 @@ enter the link inventory or the graph. Errors on create/patch/bind: 422
 403 `owner_forbidden` (handing a document to or from a unit the caller does
 not manage). A knowledge-graph document closes like any other: `graph_backed`
 is gone.
+
+**Language versions.** One material in several languages is several documents,
+each with its own text, title, access and history, linked by a key that never
+leaves the server (`documents.lang_group`). `lang` is one of `uk | en | pl | cs
+| de | ru` (422 `invalid_lang` on create, patch and import); a material has one
+document per language. `GET /documents` names on each row the other versions
+**the caller reads** and the same answer holds, as `versionIds`: a version
+closed to them is not mentioned, and its card, if it shows, names none. No
+other answer carries versions, and `document.created` / `document.updated`
+don't either. The link is not part of the graph card: the knowledge graph, its
+export and the training register see separate documents, as before.
 
 **Two layers: the card and the content** (G107). Every document is in the
 knowledge graph as its **card** — id, title, icon, kind, status, owner unit,
@@ -2144,10 +2156,25 @@ even if left out of the list) and cannot change `kind`, `status` or `sourceUrl` 
 content like `sections` does (never both). Replacing `sections` re-materialises
 transient images and sweeps stored images no section references anymore.
 Status changes append `status_changed` history, other edits `edited`.
+`lang` of a document that has language versions changes only through
+`PUT /documents/:id/versions` (409 `lang_linked`).
 `{ status: "link_only" }` is the "revert to a plain link" path the reader's
 admin action uses — content stays stored and comes back when the status is
 switched again. Returns `{ document, warnings }`; broadcasts
 `document.updated`.
+
+### `PUT /documents/:id/versions` — whoever edits every version
+`{ versions: [{ id, lang }] }` — the complete set of the material's language
+versions, the document itself included; fewer than two dissolve it. Texts,
+titles, access and `updatedAt` don't change; each document that changed gets a
+`versions_changed` history row. Returns `{ versions: [{ id, title, lang }] }`,
+the main version first. Needs the right to edit every document of the set and
+every current version, those leaving included (403 `versions_forbidden`,
+without saying which). 422 `invalid_lang`, `lang_taken` (two documents of one
+language, or one named twice), `self_missing`, `unknown_version` (`{ id }`:
+gone, or not the caller's to read), 409 `already_linked` (`{ id }`: a version
+of another material). Broadcasts `document.versions` with no payload — load the
+list again; the same goes out when a version's readers change.
 
 ### `POST /documents/:id/projects` — project editor
 `{ projectId }` binds the document to a project the caller can edit (admins:
@@ -2172,7 +2199,8 @@ Deletes the document and cascades its scope=document files. 204.
 Broadcasts `document.deleted`.
 
 Realtime events carry the document **meta** (no sections): `document.created`,
-`document.updated`, `document.deleted` (`{ id }`).
+`document.updated`, `document.deleted` (`{ id }`); `document.versions` is a bare
+hint without a payload.
 
 ## Wiki sections
 

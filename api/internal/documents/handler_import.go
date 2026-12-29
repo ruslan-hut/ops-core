@@ -67,6 +67,10 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Lang != "" && langError(w, req.Lang) {
+		return
+	}
+
 	sections, warnings, err := parseRaw(req.Format, []byte(req.Content), req.SourceURL)
 	if err != nil {
 		if errors.Is(err, ErrUnsupportedFormat) {
@@ -160,6 +164,10 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 		}
 		h.broadcastDoc(r.Context(), EventDocumentCreated, doc, MetaOf(doc))
 		httpx.JSON(w, http.StatusCreated, map[string]any{"created": true, "document": doc, "warnings": emptyNotNil(warnings)})
+		return
+	}
+
+	if req.Lang != "" && h.linkedLangError(w, r, existing, req.Lang) {
 		return
 	}
 

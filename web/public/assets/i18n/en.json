@@ -3116,7 +3116,9 @@
         "unknown_rubric": "This section no longer exists — pick another.",
         "rubric_forbidden": "You can add documents only to your own sections.",
         "unknown_reader": "One of the people chosen is not in OpsCore or cannot sign in.",
-        "too_many_readers": "Too many people — up to 200."
+        "too_many_readers": "Too many people — up to 200.",
+        "invalid_lang": "Unknown document language.",
+        "lang_linked": "The document is a language version. Change its language under \"Language versions\" on its page."
       },
       "moveUp": "Move section up",
       "moveDown": "Move section down",
@@ -3234,6 +3236,22 @@
       "defaultAccess": "Who sees the section's new documents",
       "defaultAccessNote": "Filled into new documents of this section; the author may change it. Documents already here stay as they are.",
       "saved": "Section saved"
+    },
+    "versions": {
+      "heading": "Language versions",
+      "switch": "Document language",
+      "note": "One material in different languages. The wiki shows them as one row. Texts, titles and access stay as they are.",
+      "langOf": "Language of \"{title}\"",
+      "remove": "Unlink \"{title}\"",
+      "add": "Add a version",
+      "addPlaceholder": "Find a document by title",
+      "saved": "Language versions saved.",
+      "errors": {
+        "lang_taken": "Each language can have only one document.",
+        "already_linked": "This document is already a language version of another material.",
+        "versions_forbidden": "Only someone who edits every version can link them.",
+        "unknown_version": "One of the documents is gone. Reload the page."
+      }
     }
   },
   "review": {
@@ -9256,5 +9274,13 @@
   },
   "taskMove": {
     "title": "Move to…"
+  },
+  "docLangs": {
+    "uk": "Ukrainian",
+    "en": "English",
+    "pl": "Polish",
+    "cs": "Czech",
+    "de": "German",
+    "ru": "Russian"
   }
 }

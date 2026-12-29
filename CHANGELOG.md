@@ -4,6 +4,19 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Added — language versions of a document (T9542ff0d)
+
+- Documents that are one material in different languages are linked, not guessed
+  from "(UA)" / "(PL)" in the title. The wiki shows them as one row under the
+  Ukrainian version with a button per language, and counts them as one; a search
+  that finds any version brings the whole row.
+- A document has a switch between its languages. A version closed to the reader
+  is not on it and is not mentioned anywhere.
+- "Language versions" on a document's page links and unlinks them, for whoever
+  edits every version. Six languages: UA, EN, PL, CZ, DE, RU.
+- `PUT /documents/:id/versions`, `versionIds` in `GET /documents`. Numbered
+  versions (v1 / v2) still fold by the title.
+
 ### Fixed — goods and services: VAT is a line, not a discrepancy (T7ce2e7ed)
 
 - An invoice with prices before VAT no longer asks for a check: when its lines
