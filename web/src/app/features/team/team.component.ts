@@ -5,7 +5,7 @@ import { taskPanelUrlState } from '../../core/task-panel-url';
 import { TaskPanelComponent } from '../kanban/task-panel.component';
 import { TimeReportComponent } from '../time-report/time-report.component';
 
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { MyTeamComponent } from './my-team.component';
 import { OrgChartComponent } from './org-chart.component';
 import { UsersStore } from '../../state/users.store';
@@ -26,33 +26,20 @@ import { UsersStore } from '../../state/users.store';
 @Component({
   selector: 'op-team',
   standalone: true,
-  imports: [TranslateModule, EyebrowComponent, MyTeamComponent, OrgChartComponent, TimeReportComponent, TaskPanelComponent],
+  imports: [TranslateModule, PageComponent, MyTeamComponent, OrgChartComponent, TimeReportComponent, TaskPanelComponent],
   template: `
-    <div class="team">
-      <header class="team__head">
-        <div>
-          <ds-eyebrow domain="manage" scope="team" />
-          <h1 class="ds-h1 team__title">{{ 'team.title' | translate }}</h1>
-        </div>
-      </header>
-
+    <ds-page [heading]="'team.title' | translate">
       <op-my-team />
 
       <op-time-report mode="team" />
 
       <op-org-chart />
-    </div>
+    </ds-page>
 
     @if (panel.openTaskId(); as id) {
       <op-task-panel [taskId]="id" (close)="panel.close()" />
     }
   `,
-  styles: [`
-    .team { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.25rem; max-width: 1100px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .team { padding: 2rem; } }
-    .team__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
-    .team__title { margin: 0.125rem 0 0; }
-  `]
 })
 export class TeamComponent implements OnInit {
   private readonly users = inject(UsersStore);

@@ -84,15 +84,14 @@ interface TeamGroup {
         </ds-card>
       } @else {
         <!-- Desktop: one table, scannable by load. -->
-        <ds-card class="mt__desktop" padding="none">
-          <div class="mt__scroll">
-          <table class="mt__table">
+        <div class="ds-table-wrap ds-table-wrap--fit mt__desktop">
+          <table class="ds-table">
             <thead>
               <tr>
                 <th>{{ 'team.myTeam.col.person' | translate }}</th>
-                <th class="mt__num">{{ 'team.myTeam.col.open' | translate }}</th>
-                <th class="mt__num">{{ 'team.myTeam.col.overdue' | translate }}</th>
-                <th class="mt__num">{{ 'team.myTeam.col.blocked' | translate }}</th>
+                <th class="ds-table__num">{{ 'team.myTeam.col.open' | translate }}</th>
+                <th class="ds-table__num">{{ 'team.myTeam.col.overdue' | translate }}</th>
+                <th class="ds-table__num">{{ 'team.myTeam.col.blocked' | translate }}</th>
                 <th></th>
               </tr>
             </thead>
@@ -120,26 +119,28 @@ interface TeamGroup {
                       </div>
                     </div>
                   </td>
-                  <td class="mt__num ds-tabular">{{ r.open }}</td>
-                  <td class="mt__num ds-tabular">
+                  <td class="ds-table__num">{{ r.open }}</td>
+                  <td class="ds-table__num">
                     @if (r.overdue > 0) {
                       <ds-chip variant="status" token="blocked" size="sm">{{ r.overdue }}</ds-chip>
                     } @else { <span class="mt__dim">0</span> }
                   </td>
-                  <td class="mt__num ds-tabular">
+                  <td class="ds-table__num">
                     @if (r.blocked > 0) {
                       <span class="mt__warn">{{ r.blocked }}</span>
                     } @else { <span class="mt__dim">0</span> }
                   </td>
-                  <td class="mt__actions">
+                  <td>
                     <div class="mt__actions-in">
-                    <ds-button variant="ghost" size="sm"
+                    <ds-button variant="ghost" size="sm" [ariaLabel]="'team.myTeam.onBoard' | translate" [title]="'team.myTeam.onBoard' | translate"
                                [routerLink]="['/work', 'board']" [queryParams]="{ responsible: r.email }">
                       <ds-icon ds-button-leading name="view_kanban" [size]="16" />
-                      {{ 'team.myTeam.onBoard' | translate }}
+                      <span class="ds-table__p3">{{ 'team.myTeam.onBoard' | translate }}</span>
                     </ds-button>
-                    <ds-button variant="secondary" size="sm" [routerLink]="['/people', r.email]" [queryParams]="{ from: 'team' }">
-                      {{ 'team.myTeam.openPerson' | translate }}
+                    <ds-button variant="secondary" size="sm" [ariaLabel]="'team.myTeam.openPerson' | translate" [title]="'team.myTeam.openPerson' | translate"
+                               [routerLink]="['/people', r.email]" [queryParams]="{ from: 'team' }">
+                      <ds-icon ds-button-leading name="person" [size]="16" />
+                      <span class="ds-table__p3">{{ 'team.myTeam.openPerson' | translate }}</span>
                     </ds-button>
                     </div>
                   </td>
@@ -148,8 +149,7 @@ interface TeamGroup {
             </tbody>
             }
           </table>
-          </div>
-        </ds-card>
+        </div>
 
         <!-- Mobile: the same rows as cards. -->
         <div class="mt__mobile">
@@ -210,26 +210,9 @@ interface TeamGroup {
       padding: 1.5rem 1rem; text-align: center; color: var(--text-muted); margin: 0;
     }
 
-    .mt__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .mt__table thead th {
-      text-align: left;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600; font-size: 0.6875rem;
-      letter-spacing: 0.06em; text-transform: uppercase;
-      color: var(--text-muted);
-      padding: 0.625rem 0.875rem;
-      background: var(--surface-sunken);
-      border-bottom: 1px solid var(--border-subtle);
-    }
-    .mt__table tbody td {
-      padding: 0.625rem 0.875rem;
-      border-bottom: 1px solid var(--border-subtle);
-      vertical-align: middle;
-    }
-    .mt__table tbody:last-child tr:last-child td { border-bottom: none; }
     .mt__group th {
       text-align: left;
-      padding: 0.75rem 0.875rem 0.375rem;
+      padding: 0.75rem 0.625rem 0.375rem;
       font-family: var(--font-compact-narrow);
       font-weight: 600; font-size: 0.8125rem;
       color: var(--text-primary);
@@ -242,12 +225,8 @@ interface TeamGroup {
       margin: 0.5rem 0 0; color: var(--text-primary);
     }
     .mt__group-head:first-child { margin-top: 0; }
-    .mt__num { text-align: right; width: 1%; white-space: nowrap; }
-    /* Tablet widths squeeze two labelled buttons against the counts — let
-       them wrap, and let the table scroll rather than push the page wide. */
-    .mt__scroll { overflow-x: auto; }
     .mt__actions-in {
-      display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.375rem;
+      display: flex; justify-content: flex-end; gap: 0.375rem;
     }
 
     .mt__person { display: flex; align-items: center; gap: 0.625rem; min-width: 0; }

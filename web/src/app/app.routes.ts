@@ -213,6 +213,7 @@ export const routes: Routes = [
       },
       {
         path: 'tasks/new',
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/tasks/task-new.component').then((m) => m.TaskNewComponent)
       },
@@ -229,11 +230,13 @@ export const routes: Routes = [
       },
       {
         path: 'projects/materials/new',
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },
       {
         path: 'projects/materials/:id/edit',
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },
@@ -277,12 +280,14 @@ export const routes: Routes = [
       {
         path: 'playbooks/new',
         canActivate: [chiefOrAdminGuard],
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/playbooks/playbook-form.component').then((m) => m.PlaybookFormComponent)
       },
       {
         path: 'playbooks/:id/edit',
         canActivate: [chiefOrAdminGuard],
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/playbooks/playbook-form.component').then((m) => m.PlaybookFormComponent)
       },
@@ -322,6 +327,7 @@ export const routes: Routes = [
       {
         path: 'responsibility/import',
         canActivate: [matrixEditorGuard],
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/responsibility/resp-import.component').then((m) => m.RespImportComponent)
       },
@@ -330,6 +336,7 @@ export const routes: Routes = [
       {
         path: 'graph/import',
         canActivate: [sectionGuard('knowledge_graph'), graphEditorGuard],
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/graph/graph-import.component').then((m) => m.GraphImportComponent)
       },
@@ -350,6 +357,7 @@ export const routes: Routes = [
       {
         path: 'wiki/import',
         canActivate: [chiefOrAdminGuard],
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/wiki/doc-import.component').then((m) => m.DocImportComponent)
       },
@@ -358,19 +366,20 @@ export const routes: Routes = [
       // only the caller's own sections.
       {
         path: 'wiki/new',
-        data: { wiki: true },
+        data: { wiki: true, hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },
       {
         path: 'wiki/doc/:id/write',
-        data: { wiki: true },
+        data: { wiki: true, hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },
       {
         path: 'wiki/doc/:id/edit',
         canActivate: [chiefOrAdminGuard],
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/wiki/doc-edit.component').then((m) => m.DocEditComponent)
       },

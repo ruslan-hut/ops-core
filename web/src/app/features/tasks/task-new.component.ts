@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -23,6 +23,7 @@ import { FILE_ACCEPT } from '../../../ui/file-view';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SectionComponent } from '../../../ui/primitives/section.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { RichTextareaComponent } from '../../../ui/primitives/rich-textarea.component';
@@ -41,25 +42,13 @@ import { namePastedFile } from '../../../ui/stored-file';
     AccessBlockComponent,
     WhoSeesComponent,
     FormsModule, TranslateModule,
-    CardComponent, ButtonComponent, IconComponent, SectionComponent,
+    CardComponent, ButtonComponent, IconComponent, PageComponent, SectionComponent,
     RichTextareaComponent, HelpComponent, FieldHelpDirective, HelpTipComponent,
     WikiLinksFieldComponent, PersonPickerComponent, SelectComponent,
   ],
   template: `
-    <div class="tn">
-      <header class="tn__head">
-        <ds-button variant="ghost" size="sm" (click)="back()">
-          <ds-icon ds-button-leading name="arrow_back" [size]="18" />
-          {{ 'createTask.back' | translate }}
-        </ds-button>
-        <div class="tn__title-row">
-          <div>
-            <div class="ds-caption">{{ 'createTask.eyebrow' | translate }}</div>
-            <h1 class="ds-h1 tn__title">{{ 'createTask.title' | translate }}</h1>
-          </div>
-          <ds-help topic="task-create" />
-        </div>
-      </header>
+    <ds-page [heading]="'createTask.title' | translate">
+      <ds-help topic="task-create" />
 
       @if (parentId(); as pid) {
         <div class="tn__parent-banner">
@@ -69,7 +58,8 @@ import { namePastedFile } from '../../../ui/stored-file';
         </div>
       }
 
-      <form (submit)="submit($event)" class="tn__form" novalidate>
+      <form (submit)="submit($event)" class="ds-form" novalidate>
+        <div class="ds-form__main">
 
         <!-- Template picker — first, because picking one fills most of what
              follows. It used to sit behind "Show advanced", where nobody
@@ -100,7 +90,7 @@ import { namePastedFile } from '../../../ui/stored-file';
         <!-- Assignment: who's responsible for this task. ≥1 required;
              multiple allowed for cross-functional work (e.g. CPO + CFO
              on cross-zone tasks like Pricing). -->
-        <ds-section [heading]="'createTask.sections.assignment' | translate">
+        <ds-section data-part="assignment" [heading]="'createTask.sections.assignment' | translate">
           <ds-card padding="md">
             <div class="tn__field">
               <label class="tn__label">{{ 'task.fields.responsible' | translate }} *</label>
@@ -173,7 +163,7 @@ import { namePastedFile } from '../../../ui/stored-file';
         }
 
         <!-- Details -->
-        <ds-section [heading]="'createTask.sections.details' | translate">
+        <ds-section data-part="details" [heading]="'createTask.sections.details' | translate">
           <ds-card padding="md">
             <div class="tn__field">
               <label class="tn__label">{{ 'task.fields.title' | translate }} *</label>
@@ -243,7 +233,7 @@ import { namePastedFile } from '../../../ui/stored-file';
         </ds-section>
 
         <!-- Schedule -->
-        <ds-section [heading]="'createTask.sections.schedule' | translate">
+        <ds-section data-part="schedule" [heading]="'createTask.sections.schedule' | translate">
           <ds-card padding="md">
             <div class="tn__row">
               <div class="tn__field">
@@ -280,7 +270,7 @@ import { namePastedFile } from '../../../ui/stored-file';
              task, which is not a power-user concern.
              Hidden entirely for project tasks (simplified form). -->
         <!-- Who sees the task is its own decision, so it stays out of "advanced". -->
-        <ds-access-block class="tn__access" [options]="accessOptions()" [value]="access"
+        <ds-access-block data-part="access" [options]="accessOptions()" [value]="access"
                          [noteKey]="linkedProjectId ? 'access.note.limitedByProject' : ''"
                          (valueChange)="access = $any($event)">
           <op-who-sees [source]="audience()" />
@@ -407,7 +397,7 @@ import { namePastedFile } from '../../../ui/stored-file';
 
         <!-- Files: attach at creation. Blobs are held locally and
              POSTed to /files (scope=task) once the task exists. -->
-        <ds-section [heading]="'createTask.sections.files' | translate">
+        <ds-section data-part="files" [heading]="'createTask.sections.files' | translate">
           <ds-card padding="md">
             <div class="tn__field">
               @if (pendingFiles.length > 0) {
@@ -428,7 +418,7 @@ import { namePastedFile } from '../../../ui/stored-file';
               <label class="tn__attach-btn">
                 <ds-icon name="upload_file" [size]="16" />
                 <span>{{ 'createTask.attachFiles' | translate }}</span>
-                <input type="file" multiple hidden
+                <input type="file" multiple class="tn__attach-input"
                        [accept]="fileAccept"
                        (change)="onPickFiles($event)" />
               </label>
@@ -437,28 +427,34 @@ import { namePastedFile } from '../../../ui/stored-file';
           </ds-card>
         </ds-section>
 
-        @if (triggeredGreyZones().length) {
-          <div class="tn__grey">
-            <div class="tn__grey-head">
-              <ds-icon name="warning" [size]="16" />
-              <span>{{ 'createTask.greyZone.heading' | translate }}</span>
+        </div>
+
+        <div class="ds-form__side">
+        <div class="ds-form__bar">
+          <nav class="ds-form__nav" [attr.aria-label]="'createTask.parts' | translate">
+            @for (part of parts; track part.key) {
+              <button type="button" (click)="goTo(part.key)">{{ part.labelKey | translate }}</button>
+            }
+          </nav>
+          @if (triggeredGreyZones().length) {
+            <div class="tn__grey">
+              <div class="tn__grey-head">
+                <ds-icon name="warning" [size]="16" />
+                <span>{{ 'createTask.greyZone.heading' | translate }}</span>
+              </div>
+              <ul>
+                @for (g of triggeredGreyZones(); track g.id) {
+                  <li>{{ g.messageKey | translate }}</li>
+                }
+              </ul>
             </div>
-            <ul>
-              @for (g of triggeredGreyZones(); track g.id) {
-                <li>{{ g.messageKey | translate }}</li>
-              }
-            </ul>
-          </div>
-        }
-
-        @if (err()) {
-          <div class="tn__error">
-            <ds-icon name="error" [size]="16" />
-            <span>{{ err() }}</span>
-          </div>
-        }
-
-        <div class="tn__footer">
+          }
+          @if (err()) {
+            <div class="tn__error" role="alert">
+              <ds-icon name="error" [size]="16" />
+              <span>{{ err() }}</span>
+            </div>
+          }
           <ds-button type="button" variant="ghost" (click)="back()" [disabled]="busy()">
             {{ 'common.cancel' | translate }}
           </ds-button>
@@ -467,18 +463,12 @@ import { namePastedFile } from '../../../ui/stored-file';
             {{ 'common.create' | translate }}
           </ds-button>
         </div>
+        </div>
       </form>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .tn { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.25rem; max-width: 720px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .tn { padding: 2rem; } }
-
-    .tn__head { display: flex; flex-direction: column; gap: 0.5rem; }
-    .tn__title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.75rem; }
-    .tn__title { margin: 0.125rem 0 0; }
-
-    .tn__form { display: flex; flex-direction: column; gap: 1.25rem; }
+    [data-part] { scroll-margin-top: calc(var(--page-head, 0px) + 0.5rem); }
 
     .tn__field { display: flex; flex-direction: column; gap: 0.375rem; }
     .tn__field + .tn__field { margin-top: 1rem; }
@@ -549,6 +539,10 @@ import { namePastedFile } from '../../../ui/stored-file';
       font-size: 0.8125rem;
       transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
     }
+    .tn__attach-btn { position: relative; }
+    /* Out of sight but in the tab order. */
+    .tn__attach-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .tn__attach-btn:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
     .tn__attach-btn:hover { background: var(--accent-soft); color: var(--accent); }
     .tn__person-combo { position: relative; flex: 1; min-width: 0; }
     .tn__person-combo .tn__input { width: 100%; }
@@ -575,7 +569,6 @@ import { namePastedFile } from '../../../ui/stored-file';
       color: var(--accent); font: inherit; font-size: 0.75rem;
       text-decoration: underline; padding: 0;
     }
-    .tn__access { margin-bottom: 1rem; }
     .tn__advanced-toggle {
       display: inline-flex; align-items: center; gap: 0.25rem;
       align-self: flex-start;
@@ -632,6 +625,7 @@ import { namePastedFile } from '../../../ui/stored-file';
 
     .tn__grey {
       display: flex; flex-direction: column; gap: 0.375rem;
+      flex-basis: 100%; box-sizing: border-box; max-height: 9rem; overflow-y: auto;
       padding: 0.75rem 0.875rem;
       background: var(--status-review-bg);
       color: var(--status-review-fg);
@@ -646,21 +640,25 @@ import { namePastedFile } from '../../../ui/stored-file';
     .tn__grey ul { list-style: disc; margin: 0; padding-left: 1.125rem; display: flex; flex-direction: column; gap: 0.125rem; }
 
     .tn__error {
-      display: flex; align-items: center; gap: 0.5rem;
+      display: flex; align-items: center; gap: 0.5rem; flex-basis: 100%;
       padding: 0.5rem 0.75rem;
       background: var(--status-blocked-bg);
       color: var(--status-blocked-fg);
       border-radius: var(--radius-md);
       font-size: 0.8125rem;
     }
-
-    .tn__footer {
-      display: flex; align-items: center; justify-content: flex-end; gap: 0.625rem;
-    }
   `]
 })
 export class TaskNewComponent implements OnInit {
   protected readonly fileAccept = FILE_ACCEPT;
+  protected readonly parts = [
+    { key: 'assignment', labelKey: 'createTask.sections.assignment' },
+    { key: 'details', labelKey: 'createTask.sections.details' },
+    { key: 'schedule', labelKey: 'createTask.sections.schedule' },
+    { key: 'access', labelKey: 'access.heading' },
+    { key: 'files', labelKey: 'createTask.sections.files' },
+  ];
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly store = inject(TasksStore);
   private readonly api = inject(ApiService);
 
@@ -915,6 +913,12 @@ export class TaskNewComponent implements OnInit {
       const t = this.store.byId(p);
       this.parentTitle.set(t?.title ?? p);
     }
+  }
+
+  protected goTo(part: string): void {
+    const el = this.host.querySelector<HTMLElement>(`[data-part="${part}"]`);
+    el?.scrollIntoView({ block: 'start' });
+    el?.querySelector<HTMLElement>('input, select, textarea, button')?.focus({ preventScroll: true });
   }
 
   back(): void { history.length > 1 ? history.back() : this.router.navigate(['/my-tasks']); }

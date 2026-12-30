@@ -11,7 +11,7 @@ import { PlaybookStep, Priority } from '../../shared/models';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SectionComponent } from '../../../ui/primitives/section.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { DsSelectOption, FieldHelpDirective, HelpTipComponent, SelectComponent } from '../../../ui';
@@ -52,24 +52,12 @@ interface StepDraft {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     FormsModule, RouterLink, TranslateModule,
-    ButtonComponent, CardComponent, IconComponent, SectionComponent, EyebrowComponent,
+    ButtonComponent, CardComponent, IconComponent, SectionComponent, PageComponent,
     FieldHelpDirective, HelpTipComponent, SelectComponent,
   ],
   template: `
-<div class="pbf">
-  <header class="pbf__head">
-    <div>
-      <ds-eyebrow domain="process" />
-      <h1 class="ds-h1 pbf__title">
-        {{ (isEdit() ? 'playbooks.edit' : 'playbooks.new') | translate }}
-      </h1>
-    </div>
-    <ds-button variant="ghost" size="sm" routerLink="/playbooks">
-      <ds-icon ds-button-leading name="arrow_back" [size]="16" />
-      {{ 'common.back' | translate }}
-    </ds-button>
-  </header>
-
+<ds-page [heading]="(isEdit() ? 'playbooks.edit' : 'playbooks.new') | translate"
+         [back]="{ label: 'playbooks.title' | translate, link: '/playbooks' }">
   @if (loading()) {
     <ds-card padding="lg">
       <p class="pbf__empty">
@@ -85,7 +73,7 @@ interface StepDraft {
       </p>
     </ds-card>
   } @else {
-    <form (submit)="submit($event)" class="pbf__form">
+    <form (submit)="submit($event)" class="ds-form ds-form--full">
       <ds-section [heading]="'playbooks.fields.name' | translate">
         <ds-card>
           <div class="pbf__row pbf__row--2">
@@ -197,31 +185,26 @@ interface StepDraft {
         </ds-card>
       </ds-section>
 
-      @if (errMsg()) {
-        <div class="pbf__error">
-          <ds-icon name="error" [size]="16" />
-          <span>{{ errMsg() }}</span>
-        </div>
-      }
-      <div class="pbf__actions">
-        <ds-button type="submit" variant="primary" [loading]="busy()">
-          {{ 'common.save' | translate }}
-        </ds-button>
+      <div class="ds-form__bar">
+        @if (errMsg()) {
+          <div class="pbf__error" role="alert">
+            <ds-icon name="error" [size]="16" />
+            <span>{{ errMsg() }}</span>
+          </div>
+        }
         <ds-button type="button" variant="ghost" routerLink="/playbooks">
           {{ 'common.cancel' | translate }}
+        </ds-button>
+        <ds-button type="submit" variant="primary" [loading]="busy()">
+          {{ 'common.save' | translate }}
         </ds-button>
       </div>
     </form>
   }
-</div>
+</ds-page>
   `,
   styles: [`
-    .pbf { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1100px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .pbf { padding: 2rem; } }
-    .pbf__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem 1rem; }
-    .pbf__title { margin: 0; }
-    .pbf__form { display: flex; flex-direction: column; gap: 1rem; }
-    .pbf__row { display: grid; gap: 0.75rem; }
+    .pbf__row { display: grid; gap: 0.75rem; max-width: 44rem; }
     .pbf__row--2 { grid-template-columns: 1fr 1fr; }
     @media (max-width: 480px) { .pbf__row--2 { grid-template-columns: 1fr; } }
     .pbf__field { display: flex; flex-direction: column; gap: 0.25rem; }
@@ -292,9 +275,8 @@ interface StepDraft {
       border-top: 1px solid var(--border-subtle);
     }
 
-    .pbf__actions { display: flex; gap: 0.5rem; }
     .pbf__error {
-      display: flex; align-items: center; gap: 0.375rem;
+      display: flex; align-items: center; gap: 0.375rem; flex-basis: 100%;
       color: var(--status-blocked-fg); font-size: 0.8125rem;
     }
     .pbf__empty {

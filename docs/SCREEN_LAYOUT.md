@@ -1,6 +1,6 @@
 # Screen layout
 
-Status: **accepted** (2026-12-29). Steps 1 to 3 are built: lists, canvases and records stand on the frame. A new screen starts on it; a screen that is not moved yet keeps its old layout until its step (§ 6). Tokens, fonts, colours and the other primitives stay as they are: this is about where things stand on a screen.
+Status: **accepted** (2026-12-29). Steps 1 to 4 are built: everything but Administration stands on the frame. A new screen starts on it; a screen that is not moved yet keeps its old layout until its step (§ 6). Tokens, fonts, colours and the other primitives stay as they are: this is about where things stand on a screen.
 
 Out of scope: the Marketing section (`features/influence`, a documented exception) and the sign-in / password pages.
 
@@ -49,6 +49,16 @@ A screen picks a kind; it does not change the kind's rules.
 | **Summary** | judge the state of things | stats strip + `auto-fill` grid of blocks, 420px minimum | Dashboard, Me, Team, Analytics, admin status |
 | **Form** | enter data | section nav + fields up to 44rem + summary with the actions | New task, payment request, BP, playbook, material and document editors, imports, integrations, AI settings |
 
+### Summary and form
+
+- A summary is `.ds-stats` (tiles, 9rem minimum) over `.ds-blocks` (blocks, 420px minimum; `.ds-blocks__wide` takes the whole row).
+- A form is `.ds-form` > `.ds-form__main` + `.ds-form__side`, a direct child of the page. Fields stop at 44rem; the side column holds properties and `.ds-form__bar`, the actions, pinned under the header. Cancel comes first, the primary action last.
+- On a page narrower than 960px the side column folds under the fields and the bar sticks to the foot of the screen. The route sets `hideFab`, so on a phone the quick-create button does not stand over it.
+- A long form lists its sections in `.ds-form__nav`, shown only beside the fields.
+- `.ds-form--full` is a form whose table needs the whole page (playbook steps); its bar stays at the foot.
+- An import is a form up to its preview: the source card stops at 44rem, the preview takes the page.
+- Business process is still a drawer over its list, not a page.
+
 ### List with a docked record
 
 - The work area is at least 1400px wide: the record takes a column, `clamp(480px, 36%, 640px)`, with its own scroll. Selecting another row swaps the record and keeps the list's scroll position.
@@ -90,12 +100,12 @@ A sidebar entry is only for a new kind of object.
 
 | Piece | Owns |
 |---|---|
-| `<ds-page>` | gutters, header row, actions, the timer's place; the open record: docked or drawer, focus. `[fill]` for a canvas; `[back]` and the `.ds-record` grid for a record. The summary and form grids come with step 4 |
+| `<ds-page>` | gutters, header row, actions, the timer's place; the open record: docked or drawer, focus. `[fill]` for a canvas; `[back]` and the `.ds-record` grid for a record. `.ds-stats` and `.ds-blocks` for a summary, `.ds-form` for a form |
 | `<ds-more-menu>` | the rest of a record's actions, behind one button |
 | `<ds-toolbar>` | the toolbar order, chips, the panel built from filter descriptions (on `<ds-filter-sheet>`) |
 | `<ds-pane-nav>` | previous / next record of the list |
 | `.ds-table` | becomes the only table style; column priorities |
-| `<ds-empty>`, `<ds-stats>` | empty states, the stats strip — not built yet |
+| `<ds-empty>` | empty states — not built yet |
 
 `<op-task-panel>` has a `[docked]` mode for a screen on the frame; every other host still opens the drawer. The host renders the panel anew per task, and its route spreads `taskPaneRoute` (`features/work/task-pane.ts`), a guard that asks before unsaved text is left. Expanded to full screen, a docked panel is a dialog again.
 
@@ -106,7 +116,7 @@ Each step ships on its own; screens not moved yet keep working.
 1. The frame and a pilot: Payment requests, My tasks, Today. **Done.**
 2. The other lists: Notifications, Review, Security, 1C audit, BP, Projects, Materials, Playbooks, Library, Wiki. **Done.** Their records open as pages of their own.
 3. Records and canvases, the Work table with them (it shares a host with the board, calendar and timeline). **Done**, except docking: Projects, Materials, Review, Wiki, Playbooks, Security and 1C audit still open a record as a page of its own.
-4. Summaries and forms.
+4. Summaries and forms. **Done.**
 5. Administration: caps go, Fira Sans and density stay.
 
 A screen is done when:

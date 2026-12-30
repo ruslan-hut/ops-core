@@ -43,7 +43,9 @@ export function paneWidth(area: number): number {
  *
  * A record's page names its list in `[back]` and lays out as
  * `.ds-record` > `.ds-record__main` + `.ds-record__side`, with `.ds-props`
- * for the pairs in the side column.
+ * for the pairs in the side column. A summary is `.ds-stats` over `.ds-blocks`;
+ * a form is `.ds-form` > `.ds-form__main` + `.ds-form__side`, its actions in
+ * `.ds-form__bar`; `.ds-form--full` is one whose table needs the page.
  *
  * From 768px the header row is pinned; what a screen pins under it stands at
  * `top: var(--page-head, 0px)`.
@@ -180,6 +182,64 @@ export function paneWidth(area: number): number {
     }
     .ds-props dt { color: var(--text-secondary); font-size: 0.8125rem; }
     .ds-props dd { margin: 0; overflow-wrap: anywhere; }
+
+    /* A summary: the stats strip, then blocks as many to a row as fit. */
+    .ds-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 0.75rem; }
+    .ds-blocks {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
+      gap: 1.5rem; align-items: start;
+    }
+    .ds-blocks > * { min-width: 0; }
+    .ds-blocks > .ds-blocks__wide { grid-column: 1 / -1; }
+
+    /* A form: fields to 44rem and its actions in a sticky bar at the foot. A
+       page with the room puts the side column beside the fields, the bar on
+       top of it. The column's box is dropped on a narrow page, so that the bar
+       sticks for the length of the form and not of the column. */
+    .ds-form { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    .ds-form__main { display: flex; flex-direction: column; gap: 1rem; min-width: 0; width: 100%; }
+    .ds-form:not(.ds-form--full) > * { max-width: 44rem; }
+    .ds-form:not(.ds-form--full) > .ds-form__side > * { max-width: 44rem; }
+    .ds-form__side { display: contents; }
+    .ds-form__nav { display: none; }
+    .ds-form__bar {
+      position: sticky; z-index: 5;
+      bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px) - var(--main-pad-bottom, 0px));
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem;
+      padding: 0.625rem 0.875rem;
+      background: var(--surface-raised); border-radius: var(--radius-md); box-shadow: var(--shadow-2);
+    }
+    /* Above the bottom nav; the form's route hides the FAB (data hideFab). */
+    @media (max-width: 767.98px) {
+      .ds-form__bar { bottom: calc(56px + 0.5rem + env(safe-area-inset-bottom, 0px) - var(--main-pad-bottom, 0px)); padding: 0.5rem; }
+    }
+    /* Ends before the FAB: 20px from the right, 52px wide, in a 32px gutter. */
+    @media (min-width: 768px) {
+      .ds-form--full > .ds-form__bar, .ds-page:not(.ds-page--wide) .ds-form__bar { margin-right: 48px; }
+    }
+    /* The focus stops clear of a bar at the foot. The scroller's padding, not
+       the elements' margin: a textarea brings its caret into view, not its box. */
+    main:has(.ds-page:not(.ds-page--wide) .ds-form__bar, .ds-form--full > .ds-form__bar) {
+      scroll-padding-bottom: calc(56px + 5rem + env(safe-area-inset-bottom, 0px));
+    }
+    .ds-page--wide .ds-form:not(.ds-form--full) {
+      display: grid; grid-template-columns: minmax(0, 44rem) minmax(0, 340px); gap: 1rem 1.5rem;
+    }
+    .ds-page--wide .ds-form:not(.ds-form--full) > .ds-form__side {
+      display: flex; flex-direction: column; gap: 1rem; min-width: 0;
+    }
+    .ds-page--wide .ds-form:not(.ds-form--full) .ds-form__bar {
+      order: -1; top: var(--page-head, 0px); bottom: auto; box-shadow: var(--shadow-card);
+    }
+    .ds-page--wide .ds-form:not(.ds-form--full) .ds-form__nav {
+      display: flex; flex-direction: column; flex-basis: 100%; margin-bottom: 0.25rem;
+    }
+    .ds-form__nav button {
+      min-height: 32px; padding: 0 0.5rem; border: none; border-radius: var(--radius-sm); background: none;
+      color: var(--text-secondary); font-family: var(--font-compact); font-size: 0.875rem; text-align: left; cursor: pointer;
+    }
+    .ds-form__nav button:hover { background: var(--surface-sunken); color: var(--text-primary); }
+    .ds-form__nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
     /* A canvas: the page is as tall as the window and what it holds scrolls
        inside itself. A window too low for that scrolls the page. */

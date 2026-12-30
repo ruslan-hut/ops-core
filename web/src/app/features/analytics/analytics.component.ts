@@ -11,7 +11,7 @@ import { SessionStore } from '../../state/session.store';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { SectionComponent } from '../../../ui/primitives/section.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { PreviewPipe } from '../../../ui/pipes/preview.pipe';
@@ -25,22 +25,18 @@ import { TaskChangesComponent } from './task-changes.component';
   standalone: true,
   imports: [
     DecimalPipe, PercentPipe, RouterLink, TranslateModule,
-    CardComponent, SectionComponent, IconComponent, ChipComponent, EyebrowComponent,
+    CardComponent, SectionComponent, IconComponent, ChipComponent, PageComponent,
     ButtonComponent, MeetingProtocolModalComponent, PreviewPipe, ShowMoreComponent, DeadlineSlipsComponent,
     TaskChangesComponent
   ],
   template: `
-    <div class="anl">
-      <header class="anl__head">
-        <div>
-          <ds-eyebrow domain="manage" labelKey="analytics.eyebrow" />
-          <h1 class="ds-h1 anl__title">{{ 'analytics.title' | translate }}</h1>
-        </div>
-        <ds-button variant="secondary" (click)="openProtocol()">
-          <ds-icon name="picture_as_pdf" [size]="18" />
-          {{ 'analytics.meetingProtocol.button' | translate }}
-        </ds-button>
-      </header>
+    <ds-page [heading]="'analytics.title' | translate">
+      <ds-button ngProjectAs="[ds-page-actions]" variant="secondary" size="toolbar"
+                 [ariaLabel]="'analytics.meetingProtocol.button' | translate" [title]="'analytics.meetingProtocol.button' | translate"
+                 (click)="openProtocol()">
+        <ds-icon ds-button-leading name="picture_as_pdf" [size]="18" />
+        <span class="ds-label-wide">{{ 'analytics.meetingProtocol.button' | translate }}</span>
+      </ds-button>
 
       <op-meeting-protocol-modal [open]="protocolOpen()" (closed)="closeProtocol()" />
 
@@ -92,23 +88,23 @@ import { TaskChangesComponent } from './task-changes.component';
           </ds-card>
         </div>
 
-        <div class="anl__body">
+        <div class="ds-blocks">
           <!-- How much deadlines move -->
           @if (e.deadlineSlips; as slips) {
-            <ds-section [heading]="'analytics.sections.deadlineSlips' | translate" class="anl__span2">
+            <ds-section [heading]="'analytics.sections.deadlineSlips' | translate" class="ds-blocks__wide">
               <op-deadline-slips [data]="slips" [windowDays]="e.windowDays" />
             </ds-section>
           }
 
           <!-- How much tasks change after they are set: fields, deadline,
                people — who changes them, at which status, over a period. -->
-          <ds-section [heading]="'analytics.sections.taskChanges' | translate" class="anl__span2">
+          <ds-section [heading]="'analytics.sections.taskChanges' | translate" class="ds-blocks__wide">
             <op-task-changes />
           </ds-section>
 
           <!-- Cockpit: 6-month trends -->
           @if (store.trends(); as t) {
-            <ds-section [heading]="'analytics.sections.trends' | translate" class="anl__span2">
+            <ds-section [heading]="'analytics.sections.trends' | translate" class="ds-blocks__wide">
               <ds-card padding="md">
                 <p class="anl__hint ds-hint">
                   {{ 'analytics.trends.hint' | translate: { months: t.windowMonths } }}
@@ -143,7 +139,7 @@ import { TaskChangesComponent } from './task-changes.component';
 
           <!-- Cockpit: Workload heatmap (current load per person) -->
           @if (store.workload(); as w) {
-            <ds-section [heading]="'analytics.sections.workload' | translate" class="anl__span2">
+            <ds-section [heading]="'analytics.sections.workload' | translate" class="ds-blocks__wide">
               <ds-card padding="md">
                 <p class="anl__hint ds-hint">
                   {{ (w.isTopExec ? 'analytics.workload.scopeAll' : 'analytics.workload.scopeZone') | translate }}
@@ -209,7 +205,7 @@ import { TaskChangesComponent } from './task-changes.component';
 
           <!-- Cockpit: Performance ranking (rolling window) -->
           @if (store.performance(); as p) {
-            <ds-section [heading]="'analytics.sections.performance' | translate" class="anl__span2">
+            <ds-section [heading]="'analytics.sections.performance' | translate" class="ds-blocks__wide">
               <ds-card padding="none">
                 <div class="anl__perf-head">
                   <p class="anl__hint ds-hint">
@@ -226,15 +222,15 @@ import { TaskChangesComponent } from './task-changes.component';
                 } @else {
                   <!-- Desktop table -->
                   <div class="anl__desktop">
-                    <table class="anl__table anl__table--compact">
+                    <table class="ds-table">
                       <thead>
                         <tr>
                           <th>{{ 'analytics.performance.col.person' | translate }}</th>
-                          <th class="anl__table-num">{{ 'analytics.performance.col.completed' | translate }}</th>
-                          <th class="anl__table-num">{{ 'analytics.performance.col.onTime' | translate }}</th>
-                          <th class="anl__table-num">{{ 'analytics.performance.col.avgClose' | translate }}</th>
-                          <th class="anl__table-num">{{ 'analytics.performance.col.escalations' | translate }}</th>
-                          <th class="anl__table-num">{{ 'analytics.performance.col.reopened' | translate }}</th>
+                          <th class="ds-table__num">{{ 'analytics.performance.col.completed' | translate }}</th>
+                          <th class="ds-table__num">{{ 'analytics.performance.col.onTime' | translate }}</th>
+                          <th class="ds-table__num">{{ 'analytics.performance.col.avgClose' | translate }}</th>
+                          <th class="ds-table__num">{{ 'analytics.performance.col.escalations' | translate }}</th>
+                          <th class="ds-table__num">{{ 'analytics.performance.col.reopened' | translate }}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -246,20 +242,20 @@ import { TaskChangesComponent } from './task-changes.component';
                                 <div class="ds-caption">{{ r.position }}</div>
                               }
                             </td>
-                            <td class="anl__table-num ds-tabular">{{ r.completed }}</td>
-                            <td class="anl__table-num ds-tabular"
+                            <td class="ds-table__num">{{ r.completed }}</td>
+                            <td class="ds-table__num"
                                 [class.anl__table-good]="r.sampleSize > 0 && r.onTimeRate >= 0.9"
                                 [class.anl__table-warn]="r.sampleSize > 0 && r.onTimeRate < 0.9 && r.onTimeRate >= 0.7"
                                 [class.anl__table-bad]="r.sampleSize > 0 && r.onTimeRate < 0.7">
                               @if (r.sampleSize === 0) { — }
                               @else { {{ r.onTimeRate | percent:'1.0-0' }} }
                             </td>
-                            <td class="anl__table-num ds-tabular">
+                            <td class="ds-table__num">
                               @if (r.sampleSize === 0) { — }
                               @else { {{ r.avgTimeToCloseDays | number:'1.1-1' }}{{ 'analytics.units.daysShort' | translate }} }
                             </td>
-                            <td class="anl__table-num ds-tabular">{{ r.escalationsRaised }}</td>
-                            <td class="anl__table-num ds-tabular"
+                            <td class="ds-table__num">{{ r.escalationsRaised }}</td>
+                            <td class="ds-table__num"
                                 [class.anl__table-bad]="r.reopenedCount > 0">{{ r.reopenedCount }}</td>
                           </tr>
                         }
@@ -339,18 +335,18 @@ import { TaskChangesComponent } from './task-changes.component';
                   <span>{{ 'analytics.empty.overdue' | translate }}</span>
                 </p>
               } @else {
-                <table class="anl__table">
+                <table class="ds-table">
                   <thead>
                     <tr>
                       <th>{{ 'dashboard.fields.unit' | translate }}</th>
-                      <th class="anl__table-num">{{ 'dashboard.metrics.overdue' | translate }}</th>
+                      <th class="ds-table__num">{{ 'dashboard.metrics.overdue' | translate }}</th>
                     </tr>
                   </thead>
                   <tbody>
                     @for (r of e.overdueByUnit | preview: expanded.overdue(); track r.unitId) {
                       <tr>
                         <td>{{ unitLabel(r.unitId) }}</td>
-                        <td class="anl__table-num ds-tabular anl__table-bad">{{ r.overdue }}</td>
+                        <td class="ds-table__num anl__table-bad">{{ r.overdue }}</td>
                       </tr>
                     }
                   </tbody>
@@ -364,7 +360,7 @@ import { TaskChangesComponent } from './task-changes.component';
           @if (isAdmin() && store.management(); as h) {
             <ds-section [heading]="'analytics.sections.managementHealth' | translate"
                         [eyebrow]="('analytics.managementHealth.eyebrow' | translate: { days: h.windowDays, bpDays: h.bpCreatedWindowDays })"
-                        class="anl__span2">
+                        class="ds-blocks__wide">
               <ds-card padding="none">
                 @if (h.managers.length === 0) {
                   <p class="anl__empty">
@@ -373,15 +369,15 @@ import { TaskChangesComponent } from './task-changes.component';
                   </p>
                 } @else {
                   <div class="anl__mh-wrap anl__mh-desktop">
-                    <table class="anl__mh">
+                    <table class="ds-table">
                       <thead>
                         <tr>
                           <th>{{ 'analytics.managementHealth.cols.manager' | translate }}</th>
-                          <th class="anl__table-num">{{ 'analytics.managementHealth.cols.unpack' | translate }}</th>
-                          <th class="anl__table-num">{{ 'analytics.managementHealth.cols.checkins' | translate }}</th>
-                          <th class="anl__table-num">{{ 'analytics.managementHealth.cols.overdueNoAction' | translate }}</th>
-                          <th class="anl__table-num">{{ 'analytics.managementHealth.cols.split' | translate }}</th>
-                          <th class="anl__table-num">{{ 'analytics.managementHealth.cols.bps' | translate }}</th>
+                          <th class="ds-table__num">{{ 'analytics.managementHealth.cols.unpack' | translate }}</th>
+                          <th class="ds-table__num">{{ 'analytics.managementHealth.cols.checkins' | translate }}</th>
+                          <th class="ds-table__num">{{ 'analytics.managementHealth.cols.overdueNoAction' | translate }}</th>
+                          <th class="ds-table__num">{{ 'analytics.managementHealth.cols.split' | translate }}</th>
+                          <th class="ds-table__num">{{ 'analytics.managementHealth.cols.bps' | translate }}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -399,7 +395,7 @@ import { TaskChangesComponent } from './task-changes.component';
                                 <span>{{ m.email }}</span>
                               </div>
                             </td>
-                            <td class="anl__table-num ds-tabular">
+                            <td class="ds-table__num">
                               @if (m.createdTaskCount > 0) {
                                 <span [class.anl__table-good]="m.unpackRate >= 0.8"
                                       [class.anl__table-bad]="m.unpackRate < 0.5">
@@ -410,10 +406,10 @@ import { TaskChangesComponent } from './task-changes.component';
                                 <span class="anl__table-muted">—</span>
                               }
                             </td>
-                            <td class="anl__table-num ds-tabular">
+                            <td class="ds-table__num">
                               {{ m.avgCheckinsPerWeek | number:'1.1-1' }}
                             </td>
-                            <td class="anl__table-num ds-tabular">
+                            <td class="ds-table__num">
                               @if (m.overdueResponsible > 0) {
                                 <span [class.anl__table-bad]="m.overdueWithoutAction >= 0.5"
                                       [class.anl__table-warn]="m.overdueWithoutAction >= 0.25 && m.overdueWithoutAction < 0.5">
@@ -424,10 +420,10 @@ import { TaskChangesComponent } from './task-changes.component';
                                 <span class="anl__table-good">{{ 'analytics.managementHealth.noOverdue' | translate }}</span>
                               }
                             </td>
-                            <td class="anl__table-num ds-tabular">
+                            <td class="ds-table__num">
                               {{ m.selfCreated }} / {{ m.received }}
                             </td>
-                            <td class="anl__table-num ds-tabular">
+                            <td class="ds-table__num">
                               <span [class.anl__table-good]="m.bpsCreated90d >= h.bpCadenceTarget"
                                     [class.anl__table-warn]="m.bpsCreated90d * 2 >= h.bpCadenceTarget && m.bpsCreated90d < h.bpCadenceTarget"
                                     [class.anl__table-bad]="m.bpsCreated90d * 2 < h.bpCadenceTarget">
@@ -506,8 +502,7 @@ import { TaskChangesComponent } from './task-changes.component';
           @if (store.bonuses(); as b) {
             @if (b.recent.length > 0) {
               <ds-section [heading]="'analytics.sections.bonuses' | translate"
-                          [eyebrow]="b.period"
-                          class="anl__span2">
+                          [eyebrow]="b.period">
                 <ds-card padding="md">
                   <div class="anl__bonus-head">
                     <div class="anl__bonus-total ds-tabular">
@@ -517,20 +512,20 @@ import { TaskChangesComponent } from './task-changes.component';
                       {{ 'analytics.bonuses.hint' | translate }}
                     </p>
                   </div>
-                  <table class="anl__table">
+                  <table class="ds-table">
                     <thead>
                       <tr>
                         <th>{{ 'analytics.bonuses.cols.user' | translate }}</th>
-                        <th class="anl__table-num">{{ 'analytics.bonuses.cols.records' | translate }}</th>
-                        <th class="anl__table-num">{{ 'analytics.bonuses.cols.total' | translate }}</th>
+                        <th class="ds-table__num">{{ 'analytics.bonuses.cols.records' | translate }}</th>
+                        <th class="ds-table__num">{{ 'analytics.bonuses.cols.total' | translate }}</th>
                       </tr>
                     </thead>
                     <tbody>
                       @for (u of b.perUser | preview: expanded.bonuses(); track u.userEmail) {
                         <tr>
                           <td>{{ u.userName || u.userEmail }}</td>
-                          <td class="anl__table-num ds-tabular">{{ u.records }}</td>
-                          <td class="anl__table-num ds-tabular anl__table-good">
+                          <td class="ds-table__num">{{ u.records }}</td>
+                          <td class="ds-table__num anl__table-good">
                             \${{ u.total | number:'1.2-2' }}
                           </td>
                         </tr>
@@ -547,8 +542,7 @@ import { TaskChangesComponent } from './task-changes.component';
           @if (store.kudosBoard(); as k) {
             @if (k.entries.length > 0) {
               <ds-section [heading]="'analytics.sections.kudosLeaderboard' | translate"
-                          [eyebrow]="k.period"
-                          class="anl__span2">
+                          [eyebrow]="k.period">
                 <ds-card padding="md">
                   <div class="anl__bonus-head">
                     <div class="anl__bonus-total ds-tabular">{{ k.total }}</div>
@@ -556,22 +550,22 @@ import { TaskChangesComponent } from './task-changes.component';
                       {{ 'analytics.kudosLeaderboard.hint' | translate }}
                     </p>
                   </div>
-                  <table class="anl__table">
+                  <table class="ds-table anl__kudos">
                     <thead>
                       <tr>
-                        <th class="anl__table-num">#</th>
+                        <th class="ds-table__num">#</th>
                         <th>{{ 'analytics.kudosLeaderboard.cols.user' | translate }}</th>
-                        <th class="anl__table-num">{{ 'analytics.kudosLeaderboard.cols.received' | translate }}</th>
-                        <th class="anl__table-num">{{ 'analytics.kudosLeaderboard.cols.givers' | translate }}</th>
+                        <th class="ds-table__num">{{ 'analytics.kudosLeaderboard.cols.received' | translate }}</th>
+                        <th class="ds-table__num">{{ 'analytics.kudosLeaderboard.cols.givers' | translate }}</th>
                       </tr>
                     </thead>
                     <tbody>
                       @for (u of k.entries | preview: expanded.kudos(); track u.userEmail; let idx = $index) {
                         <tr>
-                          <td class="anl__table-num ds-tabular ds-caption">{{ idx + 1 }}</td>
+                          <td class="ds-table__num ds-caption">{{ idx + 1 }}</td>
                           <td>{{ u.userName || u.userEmail }}</td>
-                          <td class="anl__table-num ds-tabular anl__table-good">{{ u.received }}</td>
-                          <td class="anl__table-num ds-tabular">{{ u.givers }}</td>
+                          <td class="ds-table__num anl__table-good">{{ u.received }}</td>
+                          <td class="ds-table__num">{{ u.givers }}</td>
                         </tr>
                       }
                     </tbody>
@@ -583,7 +577,7 @@ import { TaskChangesComponent } from './task-changes.component';
           }
 
           <!-- Top blockers -->
-          <ds-section [heading]="'analytics.sections.topBlockers' | translate" class="anl__span2">
+          <ds-section [heading]="'analytics.sections.topBlockers' | translate">
             <ds-card padding="none">
               @if (e.topBlockers.length === 0) {
                 <p class="anl__empty">
@@ -615,19 +609,9 @@ import { TaskChangesComponent } from './task-changes.component';
           </ds-section>
         </div>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .anl {
-      padding: 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1.5rem;
-      max-width: 1400px; width: 100%; margin-inline: auto;
-    }
-    @media (min-width: 768px) { .anl { padding: 2rem; } }
-    .anl__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
-    .anl__title { margin: 0.125rem 0 0; }
     .anl__muted { color: var(--text-muted); }
     .anl__error {
       display: flex; align-items: center; gap: 0.5rem;
@@ -674,16 +658,6 @@ import { TaskChangesComponent } from './task-changes.component';
     }
     .anl__esc-cell--warn { color: var(--status-review-fg); background: var(--status-review-bg); }
     .anl__esc-cell--bad  { color: var(--status-blocked-fg); background: var(--status-blocked-bg); }
-
-    /* minmax(0, 1fr): a bare 1fr keeps an auto minimum, so nowrap content
-       inside a section would push the page wider than the viewport. */
-    .anl__body {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      gap: 1.5rem;
-    }
-    @media (min-width: 1024px) { .anl__body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-    .anl__span2 { grid-column: 1 / -1; }
 
     /* Bonus section styling */
     .anl__bonus-head {
@@ -745,62 +719,15 @@ import { TaskChangesComponent } from './task-changes.component';
     }
 
     /* Tables / lists shared with dashboard look */
-    .anl__table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.8125rem;
-    }
-    .anl__table td { overflow-wrap: anywhere; }
-    .anl__table thead th {
-      text-align: left;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600;
-      font-size: 0.6875rem;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      padding: 0.625rem 0.875rem;
-      background: var(--surface-sunken);
-    }
-    .anl__table tbody td {
-      padding: 0.5rem 0.875rem;
-      border-bottom: 1px solid var(--border-subtle);
-    }
-    .anl__table tbody tr:last-child > * { border-bottom: none; }
-    .anl__table tbody tr:last-child td { border-bottom: none; }
-    .anl__table-num { text-align: right; }
+    .ds-table td { overflow-wrap: anywhere; }
     .anl__table-bad { color: var(--status-blocked-fg); font-weight: 500; }
     .anl__table-warn { color: var(--status-review-fg); font-weight: 500; }
+    .anl__kudos thead th { white-space: normal; }
     .anl__table-good { color: var(--status-done-fg); font-weight: 500; }
     .anl__table-muted { color: var(--text-muted); }
 
     /* Management-health table */
     .anl__mh-wrap { overflow-x: auto; }
-    .anl__mh {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.8125rem;
-    }
-    .anl__mh thead th {
-      text-align: right;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600;
-      font-size: 0.6875rem;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      padding: 0.625rem 0.875rem;
-      background: var(--surface-sunken);
-      white-space: nowrap;
-    }
-    .anl__mh thead th:first-child { text-align: left; }
-    .anl__mh tbody td {
-      padding: 0.625rem 0.875rem;
-      border-bottom: 1px solid var(--border-subtle);
-      vertical-align: top;
-    }
-    .anl__mh tbody tr:last-child > * { border-bottom: none; }
-    .anl__mh tbody tr:last-child td { border-bottom: none; }
     .anl__mh-mgr { min-width: 14rem; }
     .anl__mh-name {
       font-size: 0.8125rem;
@@ -892,7 +819,11 @@ import { TaskChangesComponent } from './task-changes.component';
 
     /* ── Cockpit: workload heatmap ─────────────────────────────── */
     .anl__hint { margin: 0 0 0.75rem; color: var(--text-muted); }
-    .anl__load { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+    /* Equal columns, so the gauges in them read against each other. */
+    .anl__load {
+      list-style: none; margin: 0; padding: 0;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 0.5rem 1rem;
+    }
     /* Two levels, on every width: who and their numbers on top, the gauge
        on its own full-width line below. The bar used to be a middle column
        between the name and the counters, and every row is its own grid — so
@@ -964,7 +895,6 @@ import { TaskChangesComponent } from './task-changes.component';
 
     /* ── Cockpit: performance ranking ───────────────────────────── */
     .anl__perf-head { padding: 0.75rem 0.875rem 0.25rem; }
-    .anl__table--compact th, .anl__table--compact td { padding: 0.5rem 0.75rem; }
     .anl__perf-name { font-weight: 500; color: var(--text-primary); }
     .anl__perf-low td { opacity: 0.5; }
     .anl__perf-mobile { list-style: none; margin: 0; padding: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; }

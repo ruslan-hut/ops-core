@@ -22,7 +22,7 @@ import { CardComponent } from '../../../ui/primitives/card.component';
 import { SectionComponent } from '../../../ui/primitives/section.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { SegComponent } from '../../../ui/primitives/seg.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
@@ -49,16 +49,10 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
     SegComponent,
     DatePipe, PercentPipe, RouterLink, TranslateModule,
     TaskPanelComponent, SlippersComponent, DashboardDrillComponent,
-    CardComponent, SectionComponent, ChipComponent, IconComponent, EyebrowComponent, ButtonComponent
+    CardComponent, SectionComponent, ChipComponent, IconComponent, ButtonComponent, PageComponent
   ],
   template: `
-    <div class="dash">
-      <header class="dash__head">
-        <div>
-          <ds-eyebrow domain="overview" />
-          <h1 class="ds-h1 dash__title">{{ 'dashboard.title' | translate }}</h1>
-        </div>
-      </header>
+    <ds-page [heading]="'dashboard.title' | translate">
 
       <!-- ===== Needs you now — the workflow guide ("what's next") ===== -->
       @if (tasks.tasks().length > 0) {
@@ -134,7 +128,7 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
              the loaded tasks in the lens (dashboard-drill.ts), so the number
              and the list can't disagree. -->
         @let c = counts();
-        <div class="dash__metrics">
+        <div class="ds-stats">
           @for (tile of tiles; track tile.key) {
             <!-- The surface is <ds-card interactive>; the button is what gets
                  pressed. Two tiles open the same list (the rate and done), so
@@ -163,7 +157,7 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
                               (openTask)="open($event)" (closed)="openTile.set(null)" />
         }
 
-        <div class="dash__body">
+        <div class="ds-blocks">
           <!-- Upcoming deadlines -->
           <ds-section [heading]="'dashboard.sections.upcomingDeadlines' | translate">
             <ds-card>
@@ -299,22 +293,23 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
                   <span>{{ 'common.noData' | translate }}</span>
                 </p>
               } @else {
-                <table class="dash__table dash__desktop-only">
+                <div class="ds-table-wrap dash__desktop-only">
+                <table class="ds-table">
                   <thead>
                     <tr>
                       <th>{{ 'dashboard.fields.unit' | translate }}</th>
-                      <th class="dash__table-num">{{ 'dashboard.metrics.open' | translate }}</th>
-                      <th class="dash__table-num">{{ 'dashboard.metrics.done' | translate }}</th>
-                      <th class="dash__table-num">{{ 'dashboard.metrics.overdue' | translate }}</th>
+                      <th class="ds-table__num">{{ 'dashboard.metrics.open' | translate }}</th>
+                      <th class="ds-table__num">{{ 'dashboard.metrics.done' | translate }}</th>
+                      <th class="ds-table__num">{{ 'dashboard.metrics.overdue' | translate }}</th>
                     </tr>
                   </thead>
                   <tbody>
                     @for (r of d.byUnit; track r.unitId) {
                       <tr>
-                        <td class="dash__table-role">{{ unitLabel(r.unitId) }}</td>
-                        <td class="dash__table-num ds-tabular">{{ r.open }}</td>
-                        <td class="dash__table-num ds-tabular dash__table-good">{{ r.done }}</td>
-                        <td class="dash__table-num ds-tabular"
+                        <td>{{ unitLabel(r.unitId) }}</td>
+                        <td class="ds-table__num">{{ r.open }}</td>
+                        <td class="ds-table__num dash__table-good">{{ r.done }}</td>
+                        <td class="ds-table__num"
                             [class.dash__table-bad]="r.overdue > 0"
                             [class.dash__table-muted]="r.overdue === 0">
                           {{ r.overdue }}
@@ -323,6 +318,7 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
                     }
                   </tbody>
                 </table>
+                </div>
                 <ul class="dash__role-list dash__mobile-only">
                   @for (r of d.byUnit; track r.unitId) {
                     <li class="dash__role-row">
@@ -355,19 +351,9 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
       @if (openTaskId()) {
         <op-task-panel [taskId]="openTaskId()!" (close)="panel.close()" />
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .dash {
-      padding: 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1.5rem;
-      max-width: 1400px; width: 100%; margin-inline: auto;
-    }
-    @media (min-width: 768px) { .dash { padding: 2rem; } }
-    .dash__head { display: flex; align-items: center; justify-content: space-between; }
-    .dash__title { margin: 0.125rem 0 0; }
     .dash__loading { color: var(--text-muted); }
     .dash__error {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
@@ -381,7 +367,11 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
       color: var(--status-done-fg);
       font-size: 0.8125rem;
     }
-    .dash__next-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.375rem; }
+    .dash__next-list {
+      list-style: none; margin: 0; padding: 0;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 0.5rem 0.75rem;
+    }
+    .dash__next-list > li { min-width: 0; }
     .dash__next-row {
       display: flex; align-items: center; gap: 0.75rem;
       width: 100%;
@@ -429,13 +419,6 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
 
     /* ----- Metrics ----- */
     .dash__capped { margin: 0.25rem 0 0; }
-    .dash__metrics {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0.75rem;
-    }
-    @media (min-width: 768px)  { .dash__metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-    @media (min-width: 1280px) { .dash__metrics { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
     /* The card carries the surface and the hover; the button is the press
        target and fills it, so the whole tile is clickable. */
     .dash__tile {
@@ -459,16 +442,6 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
     .dash__metric-value--bad   { color: var(--status-blocked-fg); }
     .dash__metric-value--warn  { color: var(--status-review-fg); }
     .dash__metric-value--muted { color: var(--text-muted); }
-
-    /* ----- Body grid ----- */
-    /* minmax(0, 1fr): a bare 1fr keeps an auto minimum, so a nowrap list
-       title would widen the track past the viewport instead of ellipsizing. */
-    .dash__body {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      gap: 1.5rem;
-    }
-    @media (min-width: 1024px) { .dash__body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 
     /* ----- List ----- */
     .dash__empty {
@@ -544,30 +517,6 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
       font-weight: 500;
     }
 
-    /* ----- Table ----- */
-    .dash__table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.8125rem;
-    }
-    .dash__table thead th {
-      text-align: left;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600;
-      font-size: 0.6875rem;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      padding: 0.625rem 0.875rem;
-      background: var(--surface-sunken);
-    }
-    .dash__table tbody td {
-      padding: 0.5rem 0.875rem;
-      border-bottom: 1px solid var(--border-subtle);
-    }
-    .dash__table tbody tr:last-child td { border-bottom: none; }
-    .dash__table-role { color: var(--text-primary); font-weight: 500; }
-    .dash__table-num  { text-align: right; }
     .dash__table-good { color: var(--status-done-fg); }
     .dash__table-bad  { color: var(--status-blocked-fg); font-weight: 500; }
     .dash__table-muted{ color: var(--text-muted); }
@@ -575,7 +524,7 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
     .dash__desktop-only { display: none; }
     .dash__mobile-only { display: block; }
     @media (min-width: 768px) {
-      .dash__desktop-only { display: table; }
+      .dash__desktop-only { display: block; }
       .dash__mobile-only { display: none; }
     }
     .dash__role-list { list-style: none; padding: 0; margin: 0; }

@@ -16,7 +16,7 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { FieldHelpDirective } from '../../../ui/primitives/field-help.directive';
 import { DsFileMeta, FileDropComponent } from '../../../ui/primitives/file-drop.component';
 import { HelpTipComponent } from '../../../ui/primitives/help-tip.component';
@@ -151,30 +151,19 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
   selector: 'op-payment-request-form',
   imports: [
     DatePipe, FormsModule, RouterLink, TranslateModule, ButtonComponent, CardComponent, ChipComponent,
-    EyebrowComponent, FieldHelpDirective, FileDropComponent, HelpTipComponent, IconComponent, InputComponent,
+    FieldHelpDirective, FileDropComponent, HelpTipComponent, IconComponent, InputComponent, PageComponent,
     PaymentRequestArchiveComponent,
     SegComponent, SelectComponent, PaymentRequestSupplierComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="prf">
-      <header class="prf__head">
-        <ds-button class="prf__back" variant="ghost" size="sm" routerLink="/payment-requests">
-          <ds-icon ds-button-leading name="arrow_back" [size]="18" />
-          <span class="ds-label-wide">{{ 'paymentRequests.back' | translate }}</span>
-        </ds-button>
-        <div class="prf__titles">
-          <ds-eyebrow class="ds-hide-phone" domain="budget" />
-          <h1 class="ds-h1 prf__title">
-            {{ (draft() ? 'paymentRequests.form.titleDraft' : 'paymentRequests.form.titleNew') | translate }}
-          </h1>
-        </div>
-        @if (draft(); as d) {
-          <ds-chip variant="status" size="md" [token]="statusToken(d)">
-            {{ 'paymentRequests.draftStatus.' + d.status | translate }}
-          </ds-chip>
-        }
-      </header>
+    <ds-page [heading]="(draft() ? 'paymentRequests.form.titleDraft' : 'paymentRequests.form.titleNew') | translate"
+             [back]="{ label: 'paymentRequests.title' | translate, link: '/payment-requests' }">
+      @if (draft(); as d) {
+        <ds-chip ngProjectAs="[ds-page-meta]" variant="status" size="md" [token]="statusToken(d)">
+          {{ 'paymentRequests.draftStatus.' + d.status | translate }}
+        </ds-chip>
+      }
 
       @if (loading()) {
         <p class="prf__state">{{ 'common.loading' | translate }}</p>
@@ -197,6 +186,8 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
           </div>
         </ds-card>
       } @else {
+        <div class="ds-form">
+        <div class="ds-form__main">
         @if (draft(); as d) {
           @if (d.status === 'sent') {
             <ds-card padding="md">
@@ -662,16 +653,17 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
           </div>
         </ds-card>
 
+        </div>
+
         @if (editable()) {
-          @if (draft()) {
-            <div class="prf__danger">
+          <div class="ds-form__side">
+          <div class="ds-form__bar">
+            @if (draft()) {
               <ds-button variant="ghost" [loading]="busy() === 'delete'" [disabled]="!!busy()" (click)="remove()">
                 <ds-icon ds-button-leading name="delete" [size]="18" />
                 {{ 'paymentRequests.form.delete' | translate }}
               </ds-button>
-            </div>
-          }
-          <div class="prf__actions">
+            }
             <ds-button variant="primary" [loading]="busy() === 'send'"
                        [disabled]="!!busy() || !canSubmit() || uploading() > 0 || parseState() === 'reading' || !!sendBlock()"
                        [disabledReason]="!canSubmit() ? ('paymentRequests.form.cannotSubmit' | translate)
@@ -683,18 +675,13 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
               {{ 'paymentRequests.form.send' | translate }}
             </ds-button>
           </div>
+          </div>
         }
+        </div>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    /* The size container the action bar measures the FAB gutter against. */
-    :host { display: block; container-type: inline-size; }
-    .prf { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 760px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .prf { padding: 2rem; } }
-    .prf__head { display: flex; align-items: center; gap: 0.5rem 0.75rem; }
-    .prf__titles { flex: 1; min-width: 0; }
-    .prf__title { margin: 0.125rem 0 0; }
     .prf__state {
       display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
       margin: 0; padding: 1.5rem 0; text-align: center; color: var(--text-secondary);
@@ -755,30 +742,6 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
     .prf__confirm-value { grid-area: value; font-size: 0.875rem; color: var(--text-primary); overflow-wrap: anywhere; }
     .prf__doc { display: grid; grid-template-columns: 1fr; gap: 1.125rem 0.75rem; }
     @media (min-width: 768px) { .prf__doc { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-    .prf__danger { display: flex; }
-    /* Send stays in reach while the form scrolls: a sticky bar like the
-       wiki and material editors' (doc-editor .de__commit-bar), held inside the
-       shell scroller's padding, hence the --main-pad-bottom taken back out. */
-    .prf__actions {
-      display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.5rem;
-      position: sticky;
-      bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px) - var(--main-pad-bottom, 0px));
-      /* Ends before the desktop FAB (20px from the right, 52px wide) where the page reaches it. */
-      margin-right: max(0px, calc(48px - max(0px, (100cqw - 760px) / 2)));
-      padding: 0.625rem 0.875rem;
-      background: var(--surface-raised);
-      border-radius: var(--radius-md);
-      box-shadow: var(--shadow-2);
-    }
-    /* A phone's bar spans the page right above the bottom nav (56px); the
-       route hides the FAB there (data hideFab), which would cover Send. */
-    @media (max-width: 767.98px) {
-      .prf__actions {
-        bottom: calc(56px + 0.5rem + env(safe-area-inset-bottom, 0px) - var(--main-pad-bottom, 0px));
-        margin-right: 0;
-        padding: 0.5rem;
-      }
-    }
   `],
 })
 export class PaymentRequestFormComponent implements OnInit {

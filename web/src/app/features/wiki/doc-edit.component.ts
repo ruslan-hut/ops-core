@@ -9,6 +9,7 @@ import { DocDraft, buildCommitPayload, draftFromDocument, importErrorKey, import
 
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
@@ -23,18 +24,9 @@ import { DocEditorComponent } from './doc-editor.component';
 @Component({
   selector: 'op-doc-edit',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslateModule, CardComponent, IconComponent, ButtonComponent, DocEditorComponent],
+  imports: [TranslateModule, CardComponent, IconComponent, ButtonComponent, PageComponent, DocEditorComponent],
   template: `
-    <div class="dep">
-      <button type="button" class="dep__back" (click)="cancel()">
-        <ds-icon name="arrow_back" [size]="16" />
-        <span>{{ 'common.back' | translate }}</span>
-      </button>
-
-      <header class="dep__head">
-        <h1 class="ds-h1">{{ 'wiki.editor.editTitle' | translate }}</h1>
-      </header>
-
+    <ds-page [heading]="'wiki.editor.editTitle' | translate">
       @if (draft(); as d) {
         <op-doc-editor
           [draft]="d"
@@ -50,45 +42,15 @@ import { DocEditorComponent } from './doc-editor.component';
             <ds-icon name="error" [size]="20" />
             {{ 'wiki.errors.load_failed' | translate }}
             <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
+            <ds-button variant="ghost" size="sm" (click)="cancel()">{{ 'common.back' | translate }}</ds-button>
           </p>
         </ds-card>
       } @else {
         <p class="dep__muted">{{ 'common.loading' | translate }}</p>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    /* The size container the editor's commit bar measures the FAB gutter
-       against — the full-width host, not the capped page. */
-    :host { display: block; container-type: inline-size; }
-    .dep {
-      max-width: 1100px;
-      margin: 0 auto;
-      padding: 1.75rem 1.25rem 4rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-    }
-    @media (max-width: 767.98px) {
-      .dep { padding: 1rem 1rem 3rem; }
-    }
-    .dep__back {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.375rem;
-      align-self: flex-start;
-      min-height: 32px;
-      padding: 0;
-      border: none;
-      background: none;
-      color: var(--text-secondary);
-      font: inherit;
-      font-size: 0.8125rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .dep__back:hover { color: var(--accent); }
-    .dep__head h1 { margin: 0; }
     .dep__muted { margin: 0; color: var(--text-muted); }
     .dep__missing { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
   `]

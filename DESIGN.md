@@ -196,6 +196,10 @@ its content in the main column and its properties in a 340px one, under the
 content on a narrow page; actions past the second are behind a More menu. Text
 is capped at 48rem.
 
+A summary is a strip of figures over a grid of blocks, 420px at least each. A
+form keeps its fields to 44rem with its properties and actions in a 340px column
+beside them; on a narrow page the actions are a sticky bar at the foot.
+
 ## Elevation & Depth
 
 Tonal first, lifted second. Light uses soft shadows; in dark `--shadow-1` to

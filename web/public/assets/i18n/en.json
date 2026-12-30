@@ -1536,8 +1536,6 @@
   },
   "createTask": {
     "title": "New task",
-    "eyebrow": "Create task",
-    "back": "Back",
     "created": "Task created",
     "showAdvanced": "Advanced fields: process, template, KPI, tags",
     "hideAdvanced": "Hide advanced fields",
@@ -1609,7 +1607,8 @@
       "euExport": "EU / export work is a known gap in the responsibility map — confirm the owner with the COO before committing a deadline."
     },
     "unitLabel": "Department",
-    "unitAuto": "Automatic — from the assignee"
+    "unitAuto": "Automatic — from the assignee",
+    "parts": "Form sections"
   },
   "kanban": {
     "search": "Search…",
@@ -2918,7 +2917,6 @@
     "title": "Wiki",
     "lede": "In-app handbook: how OpsCore’s rules connect to the methodology behind them. Each page links to the parts of the system it shapes.",
     "open": "Open",
-    "backToIndex": "All articles",
     "errors": {
       "load_failed": "Failed to load the article.",
       "not_found": "Article not found."
@@ -4805,7 +4803,6 @@
     "loadFailed": "Could not load the data.",
     "notFound": "This request does not exist or is not available to you.",
     "more": "Show more ({shown} of {total})",
-    "back": "Back to the list",
     "bankAccess": {
       "connected": {
         "label": "Account connected",

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { ApiService } from '../../core/api.service';
@@ -15,6 +15,7 @@ import {
 
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { BadgeComponent } from '../../../ui/primitives/badge.component';
 import { InputComponent } from '../../../ui/primitives/input.component';
@@ -35,30 +36,23 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
   selector: 'op-doc-import',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    NgTemplateOutlet, FormsModule, RouterLink, TranslateModule,
-    CardComponent, IconComponent, ButtonComponent, BadgeComponent, InputComponent,
+    NgTemplateOutlet, FormsModule, TranslateModule,
+    CardComponent, PageComponent, IconComponent, ButtonComponent, BadgeComponent, InputComponent,
     DocEditorComponent, FieldHelpDirective, HelpTipComponent
   ],
   template: `
-    <div class="di">
-      <a class="di__back" routerLink="/wiki">
-        <ds-icon name="arrow_back" [size]="16" />
-        <span>{{ 'wiki.backToIndex' | translate }}</span>
-      </a>
-
-      <header class="di__head">
-        <h1 class="ds-h1">{{ 'wiki.import.title' | translate }}</h1>
-        <p class="di__lede">{{ 'wiki.import.lede' | translate }}</p>
-        @if (projectId) {
-          <p class="di__project">
-            <ds-icon name="workspaces" [size]="16" />
-            <span>{{ 'wiki.import.forProject' | translate: { name: projectName() } }}</span>
-          </p>
-        }
-      </header>
+    <ds-page [heading]="(step() === 'editor' ? 'wiki.import.editorTitle' : 'wiki.import.title') | translate"
+             [back]="{ label: 'nav.wiki' | translate, link: '/wiki' }">
+      @if (projectId) {
+        <p class="di__project">
+          <ds-icon name="workspaces" [size]="16" />
+          <span>{{ 'wiki.import.forProject' | translate: { name: projectName() } }}</span>
+        </p>
+      }
 
       @switch (step()) {
         @case ('list') {
+          <p class="di__lede ds-hide-phone">{{ 'wiki.import.lede' | translate }}</p>
           <!-- Warnings the server attached to the last commit. The editor that
                would have shown them is gone by then, so they surface here. -->
           @if (warnings().length) {
@@ -128,13 +122,13 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
             </ds-card>
           } @else {
             <!-- Desktop table -->
-            <ds-card padding="none" class="di__desktop">
-              <table class="di__table">
+            <div class="ds-table-wrap ds-table-wrap--fit di__desktop">
+              <table class="ds-table">
                 <thead>
                   <tr>
                     <th>{{ 'wiki.import.colLink' | translate }}</th>
                     <th>{{ 'wiki.import.colRefs' | translate }}</th>
-                    <th>{{ 'wiki.import.colStatus' | translate }}</th>
+                    <th class="ds-table__p2">{{ 'wiki.import.colStatus' | translate }}</th>
                     <th class="di__th-actions">{{ 'wiki.import.colActions' | translate }}</th>
                   </tr>
                 </thead>
@@ -161,7 +155,7 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
                           </ul>
                         }
                       </td>
-                      <td class="di__td-status">
+                      <td class="ds-table__p2 di__td-status">
                         <ds-badge [variant]="l.document ? 'success' : 'neutral'">
                           {{ statusKey(l) | translate }}
                         </ds-badge>
@@ -175,7 +169,7 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
                   }
                 </tbody>
               </table>
-            </ds-card>
+            </div>
 
             <!-- Mobile cards -->
             <div class="di__mobile">
@@ -281,49 +275,20 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
 
         @case ('editor') {
           @if (draft(); as d) {
-            <h2 class="ds-h2 di__editor-title">{{ 'wiki.import.editorTitle' | translate }}</h2>
             <op-doc-editor
               [draft]="d"
               (draftChange)="draft.set($event)"
               [warnings]="warnings()"
               [busy]="busy()"
-              [propertiesOpen]="true"
               [cancelLabel]="'wiki.import.backToList' | translate"
               (save)="commit()"
               (cancel)="backToList()" />
           }
         }
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    /* A size container, so the commit bar can tell how close the page's right
-       edge comes to the FAB. It has to be the full-width host (.di is capped
-       at 1100px and would hide the gutter). Containment makes the host the
-       containing block for position: fixed — an overlay added here must
-       re-parent to the body the way ds-select's panel does. */
-    :host { display: block; container-type: inline-size; }
-    .di {
-      max-width: 1100px;
-      margin: 0 auto;
-      padding: 1.75rem 1.25rem 4rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-    }
-    .di__back {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.375rem;
-      align-self: flex-start;
-      color: var(--text-secondary);
-      text-decoration: none;
-      font-size: 0.8125rem;
-      font-weight: 500;
-    }
-    .di__back:hover { color: var(--accent); }
-    .di__head { display: flex; flex-direction: column; gap: 0.375rem; }
-    .di__head h1 { margin: 0; }
     .di__lede {
       margin: 0;
       max-width: 62ch;
@@ -376,33 +341,11 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
     .di__desktop { display: none; }
     .di__mobile { display: flex; flex-direction: column; gap: 0.75rem; }
     @media (min-width: 768px) {
-      .di__desktop { display: block; overflow-x: auto; }
+      .di__desktop { display: block; }
       .di__mobile { display: none; }
     }
 
-    .di__table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .di__table th {
-      text-align: left;
-      padding: 0.625rem 0.875rem;
-      color: var(--text-muted);
-      font-weight: 600;
-      font-size: 0.75rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      border-bottom: 1px solid var(--border-subtle);
-      white-space: nowrap;
-    }
-    .di__table td {
-      padding: 0.625rem 0.875rem;
-      border-bottom: 1px solid var(--border-subtle);
-      vertical-align: top;
-    }
-    .di__table tbody tr:last-child > * { border-bottom: none; }
-    .di__table tr:last-child td { border-bottom: none; }
+    .ds-table tbody td { vertical-align: top; }
     .di__td-link { max-width: 24rem; }
     .di__link-title {
       display: inline-flex;
@@ -422,6 +365,7 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
       white-space: nowrap;
       max-width: 22rem;
     }
+    @container (max-width: 759.98px) { .ds-table .di__link-url { max-width: 10rem; } }
     .di__link-url:hover { color: var(--accent); text-decoration: underline; }
     .di__refs-toggle {
       display: inline-flex;
@@ -447,7 +391,7 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
     }
     .di__ref-proc { color: var(--text-muted); }
     .di__td-status { white-space: nowrap; }
-    .di__table .di__th-actions, .di__td-actions { text-align: right; }
+    .ds-table .di__th-actions,.di__td-actions { text-align: right; }
     /* The flex box sits inside the cell: on the <td> itself it stops being a
        table cell, and its border no longer follows the row's height. */
     .di__actions {
@@ -531,7 +475,7 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
       gap: 0.125rem;
     }
 
-    .di__editor-title { margin: 0; }
+    .di__panel { max-width: 44rem; }
   `]
 })
 export class DocImportComponent {

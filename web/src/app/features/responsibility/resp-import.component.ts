@@ -14,7 +14,7 @@ import { CardComponent } from '../../../ui/primitives/card.component';
 import { SectionComponent } from '../../../ui/primitives/section.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { BadgeComponent } from '../../../ui/primitives/badge.component';
 import { InputComponent } from '../../../ui/primitives/input.component';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
@@ -65,25 +65,20 @@ interface CommitSummary {
   imports: [
     NgTemplateOutlet, FormsModule, TranslateModule,
     CardComponent, SectionComponent, ButtonComponent, IconComponent,
-    EyebrowComponent, BadgeComponent, InputComponent, SegComponent, SelectComponent,
+    PageComponent, BadgeComponent, InputComponent, SegComponent, SelectComponent,
     FieldHelpDirective, HelpTipComponent
   ],
   template: `
-    <div class="ri">
-      <header class="ri__head">
-        <div>
-          <ds-eyebrow domain="process" scope="org" />
-          <h1 class="ds-h1">{{ 'respImport.title' | translate }}</h1>
-          <p class="ri__lede">{{ 'respImport.lede' | translate }}</p>
-        </div>
-      </header>
+    <ds-page [heading]="'respImport.title' | translate"
+             [back]="{ label: 'nav.responsibility' | translate, link: '/responsibility' }">
+      <p class="ri__lede ds-hide-phone">{{ 'respImport.lede' | translate }}</p>
 
-      <ds-section [heading]="'respImport.source.heading' | translate"
+      <ds-section class="ri__source" [heading]="'respImport.source.heading' | translate"
                   [eyebrow]="'respImport.source.eyebrow' | translate">
         <ds-card padding="lg">
           <div class="ri__form">
             <div class="ri__entity">
-              <ds-seg [manual]="true" [options]="entityOptions()" [value]="entity()" (change)="setEntity($event)" />
+              <ds-seg [manual]="true" [inline]="true" [options]="entityOptions()" [value]="entity()" (change)="setEntity($event)" />
               <ds-help-tip [text]="'fieldHelp.respImport.entity' | translate" />
             </div>
             @if (entity() === 'matrix' && catalog.nodes().length === 0) {
@@ -126,7 +121,7 @@ interface CommitSummary {
       @if (summary(); as sum) {
         <ds-section [heading]="'respImport.result.heading' | translate">
           <ds-card padding="lg">
-            <div class="ri__stats">
+            <div class="ds-stats ri__stats">
               <div class="ri__stat">
                 <span class="ds-metric ds-tabular">{{ sum.inserted }}</span>
                 <span class="ds-caption">{{ 'respImport.result.inserted' | translate }}</span>
@@ -164,7 +159,7 @@ interface CommitSummary {
 
       @if (matrixPreview(); as pv) {
         <ds-section [heading]="'respImport.preview.heading' | translate">
-          <div class="ri__stats">
+          <div class="ds-stats ri__stats">
             <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.total }}</span><span class="ds-caption">{{ 'respImport.stats.total' | translate }}</span></div>
             <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.matched }}</span><span class="ds-caption">{{ 'respImport.stats.matched' | translate }}</span></div>
             <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.fuzzy }}</span><span class="ds-caption">{{ 'respImport.stats.fuzzy' | translate }}</span></div>
@@ -336,7 +331,7 @@ interface CommitSummary {
             }
           </div>
 
-          <div class="ri__commit">
+          <div class="ds-form__bar ri__commit">
             @if (commitProgress(); as p) {
               <span class="ri__progress ds-tabular">{{ 'respImport.chunkProgress' | translate: { chunk: p.chunk, chunks: p.chunks } }}</span>
             }
@@ -354,7 +349,7 @@ interface CommitSummary {
 
       @if (catalogPreview(); as pv) {
         <ds-section [heading]="'respImport.preview.heading' | translate">
-          <div class="ri__stats">
+          <div class="ds-stats ri__stats">
             <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.total }}</span><span class="ds-caption">{{ 'respImport.stats.total' | translate }}</span></div>
             <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.matched }}</span><span class="ds-caption">{{ 'respImport.stats.matched' | translate }}</span></div>
             <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.fuzzy }}</span><span class="ds-caption">{{ 'respImport.stats.fuzzy' | translate }}</span></div>
@@ -451,7 +446,7 @@ interface CommitSummary {
             }
           </div>
 
-          <div class="ri__commit">
+          <div class="ds-form__bar ri__commit">
             @if (commitProgress(); as p) {
               <span class="ri__progress ds-tabular">{{ 'respImport.chunkProgress' | translate: { chunk: p.chunk, chunks: p.chunks } }}</span>
             }
@@ -509,19 +504,18 @@ interface CommitSummary {
           </div>
         }
       </ng-template>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    /* Page gutter — same values as /users and /dashboard. */
-    .ri { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.5rem; max-width: 1200px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .ri { padding: 2rem; } }
-    .ri__lede { color: var(--text-secondary); margin: 0.25rem 0 0; }
+    .ri__source { max-width: 44rem; }
+    .ri__lede { color: var(--text-secondary); margin: 0; max-width: 48rem; }
     .ri__form { display: flex; flex-direction: column; gap: 1rem; }
     .ri__hint {
       display: flex; align-items: center; gap: 0.5rem;
       color: var(--text-secondary); font-size: 0.875rem;
     }
     .ri__entity { display: flex; align-items: center; gap: 0.25rem; }
+    .ri__entity ds-seg { min-width: 0; }
     .ri__file { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
     .ri__file-input { display: none; }
     .ri__file-name { color: var(--text-secondary); font-size: 0.875rem; word-break: break-all; }
@@ -530,15 +524,14 @@ interface CommitSummary {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
       padding: 1.5rem 0; color: var(--text-secondary); text-align: center;
     }
-    .ri__stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; margin-bottom: 1rem; }
+    .ri__stats { margin-bottom: 1rem; }
     .ri__stat {
       display: flex; flex-direction: column; gap: 0.125rem;
       padding: 0.75rem 1rem;
       background: var(--surface-raised);
-      border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
     }
-    .ri__stat--warn { border-color: var(--priority-high-fg); }
+    .ri__stat--warn .ds-metric { color: var(--priority-high-fg); }
     .ri__options { display: flex; flex-direction: column; gap: 1rem; }
     .ri__option-group { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
     .ri__radio { display: flex; align-items: center; gap: 0.375rem; cursor: pointer; }
@@ -593,23 +586,11 @@ interface CommitSummary {
       display: flex; flex-direction: column; gap: 0.5rem;
       padding: 0.75rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
     }
-    .ri__commit {
-      display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem;
-      margin-top: 1rem; flex-wrap: wrap;
-      /* Long previews: keep cancel/import reachable while scrolling the rows. */
-      position: sticky; bottom: 0; z-index: 5;
-      background: var(--surface-canvas);
-      border-top: 1px solid var(--border-subtle);
-      padding: 0.75rem 0;
-    }
-    /* The shell's scroller runs under the fixed mobile bottom nav, so a
-       sticky bottom:0 would park the bar behind it — lift it clear. */
-    @media (max-width: 767px) {
-      .ri__commit { bottom: calc(56px + env(safe-area-inset-bottom, 0)); }
-    }
+    .ri__commit { margin-top: 1rem; }
     .ri__progress { color: var(--text-secondary); font-size: 0.8125rem; }
     @media (min-width: 768px) {
-      .ri__stats { grid-template-columns: repeat(5, 1fr); }
+      /* Ends before the FAB, as a full-width form's bar does. */
+      .ri__commit { margin-right: 48px; }
       .ri__cells { grid-template-columns: repeat(2, 1fr); }
       .ri__draft { display: grid; grid-template-columns: auto 1fr 1fr 1fr; align-items: center; }
     }

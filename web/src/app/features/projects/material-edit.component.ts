@@ -18,7 +18,7 @@ import { WikiSectionsComponent } from '../wiki/wiki-sections.component';
 
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
-import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { InputComponent } from '../../../ui/primitives/input.component';
 import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
 import { DsSegOption, SegComponent } from '../../../ui/primitives/seg.component';
@@ -56,58 +56,22 @@ interface MaterialDraft {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     FormsModule, TranslateModule, WikiSectionsComponent, DocAccessComponent,
-    ButtonComponent, CardComponent, IconComponent, InputComponent, SelectComponent, SegComponent,
+    ButtonComponent, CardComponent, InputComponent, PageComponent, SelectComponent, SegComponent,
     AutoGrowDirective, FieldHelpDirective, HelpTipComponent,
   ],
   template: `
-    <div class="me">
-      <button type="button" class="me__back" (click)="cancel()">
-        <ds-icon name="arrow_back" [size]="16" />
-        <span>{{ 'common.back' | translate }}</span>
-      </button>
-
-      <header class="me__head">
-        <h1 class="ds-h1">{{ titleKey() | translate }}</h1>
-        <ds-seg [options]="modeOptions()" [value]="mode()" (change)="setMode($event)"
-                [inline]="true" [ariaLabel]="'wiki.editor.modeLabel' | translate" />
-      </header>
+    <ds-page [heading]="titleKey() | translate">
+      <ds-seg ds-page-views [options]="modeOptions()" [value]="mode()" (change)="setMode($event)"
+              [inline]="true" [ariaLabel]="'wiki.editor.modeLabel' | translate" />
 
       @if (draft(); as d) {
+        <div class="ds-form">
+        <div class="ds-form__main">
         @if (mode() === 'edit') {
-          <div class="me__fields">
-            <ds-input class="me__title"
-              [label]="'wiki.import.metaTitle' | translate"
-              [help]="'fieldHelp.docImport.title' | translate"
-              [ngModel]="d.title" (ngModelChange)="patch({ title: $event })" />
-            @if (!id && !wiki()) {
-              <ds-select
-                [label]="'materials.project' | translate"
-                [help]="'fieldHelp.materials.project' | translate"
-                [options]="projectOptions()"
-                [placeholder]="'materials.pickProject' | translate"
-                [ngModel]="projectId()" (ngModelChange)="projectId.set($event)" />
-            }
-            @if (wiki() && rubricChoices().length) {
-              <ds-select
-                [label]="'wiki.import.metaRubric' | translate"
-                [help]="'fieldHelp.wikiDoc.rubric' | translate"
-                [options]="rubricChoices()"
-                [placeholder]="'wiki.rubrics.pick' | translate"
-                [ngModel]="d.rubricId" (ngModelChange)="patch({ rubricId: $event ?? '' })" />
-            }
-            <ds-select
-              [label]="'wiki.import.metaCategory' | translate"
-              [help]="'fieldHelp.docImport.category' | translate"
-              [options]="categoryOptions()"
-              [ngModel]="d.category" (ngModelChange)="patch({ category: $event })" />
-          </div>
-          @if (wiki()) {
-            <op-doc-access class="me__access"
-              [options]="accessOptions()" [ownerOptions]="ownerOptions()" [audience]="audience()"
-              [access]="d.access" (accessChange)="setAccess($event)"
-              [ownerUnitId]="d.ownerUnitId" (ownerUnitIdChange)="touch({ ownerUnitId: $event })"
-              [readers]="d.readers" (readersChange)="touch({ readers: $event })" />
-          }
+          <ds-input
+            [label]="'wiki.import.metaTitle' | translate"
+            [help]="'fieldHelp.docImport.title' | translate"
+            [ngModel]="d.title" (ngModelChange)="patch({ title: $event })" />
           <div class="me__field" [dsFieldHelp]="'fieldHelp.docImport.summary' | translate">
             <label class="me__label" for="me-summary">{{ 'wiki.import.metaSummary' | translate }}<ds-help-tip /></label>
             <textarea id="me-summary" class="me__textarea" rows="1"
@@ -139,51 +103,66 @@ interface MaterialDraft {
           }
         }
 
-        <div class="me__commit-bar">
-          <ds-button variant="ghost" (click)="cancel()">{{ 'common.cancel' | translate }}</ds-button>
-          <ds-button variant="primary"
-                     [disabled]="!canSave()" [disabledReason]="saveBlocker() | translate"
-                     [loading]="busy()" (click)="save()">
-            {{ 'common.save' | translate }}
-          </ds-button>
+        </div>
+
+        <div class="ds-form__side">
+          @if (mode() === 'edit') {
+            <div class="me__props">
+              @if (!id && !wiki()) {
+                <ds-select
+                  [label]="'materials.project' | translate"
+                  [help]="'fieldHelp.materials.project' | translate"
+                  [options]="projectOptions()"
+                  [placeholder]="'materials.pickProject' | translate"
+                  [ngModel]="projectId()" (ngModelChange)="projectId.set($event)" />
+              }
+              @if (wiki() && rubricChoices().length) {
+                <ds-select
+                  [label]="'wiki.import.metaRubric' | translate"
+                  [help]="'fieldHelp.wikiDoc.rubric' | translate"
+                  [options]="rubricChoices()"
+                  [placeholder]="'wiki.rubrics.pick' | translate"
+                  [ngModel]="d.rubricId" (ngModelChange)="patch({ rubricId: $event ?? '' })" />
+              }
+              <ds-select
+                [label]="'wiki.import.metaCategory' | translate"
+                [help]="'fieldHelp.docImport.category' | translate"
+                [options]="categoryOptions()"
+                [ngModel]="d.category" (ngModelChange)="patch({ category: $event })" />
+              @if (wiki()) {
+                <op-doc-access
+                  [options]="accessOptions()" [ownerOptions]="ownerOptions()" [audience]="audience()"
+                  [access]="d.access" (accessChange)="setAccess($event)"
+                  [ownerUnitId]="d.ownerUnitId" (ownerUnitIdChange)="touch({ ownerUnitId: $event })"
+                  [readers]="d.readers" (readersChange)="touch({ readers: $event })" />
+              }
+            </div>
+          }
+          <div class="ds-form__bar">
+            <ds-button variant="ghost" (click)="cancel()">{{ 'common.cancel' | translate }}</ds-button>
+            <ds-button variant="primary"
+                       [disabled]="!canSave()" [disabledReason]="saveBlocker() | translate"
+                       [loading]="busy()" (click)="save()">
+              {{ 'common.save' | translate }}
+            </ds-button>
+          </div>
+        </div>
         </div>
       } @else if (failed()) {
         <ds-card padding="md">
           <p class="me__muted" role="alert">{{ 'wiki.errors.load_failed' | translate }}</p>
+          <ds-button variant="ghost" size="sm" (click)="cancel()">{{ 'common.back' | translate }}</ds-button>
         </ds-card>
       } @else {
         <p class="me__muted">{{ 'common.loading' | translate }}</p>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    /* The size container the commit bar measures the FAB gutter against. */
-    :host { display: block; container-type: inline-size; }
-    .me {
-      max-width: 1100px;
-      margin: 0 auto;
-      padding: 1.75rem 1.25rem 4rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-    }
-    @media (max-width: 767.98px) { .me { padding: 1rem 1rem 3rem; } }
-    .me__back {
-      display: inline-flex; align-items: center; gap: 0.375rem; align-self: flex-start;
-      min-height: 32px; padding: 0; border: none; background: none; cursor: pointer;
-      color: var(--text-secondary); font: inherit; font-size: 0.8125rem; font-weight: 500;
-    }
-    .me__back:hover { color: var(--accent); }
-    .me__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
-    .me__head h1 { margin: 0; }
     .me__muted { margin: 0; color: var(--text-muted); }
 
-    .me__fields { display: grid; grid-template-columns: 1fr; gap: 0.75rem; }
-    @media (min-width: 768px) {
-      .me__fields { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-    }
+    .me__props { display: flex; flex-direction: column; gap: 0.75rem; }
     .me__field { display: flex; flex-direction: column; gap: 0.375rem; }
-    .me__access { max-width: 40rem; }
     .me__label { color: var(--text-secondary); font-size: 0.8125rem; font-weight: 500; }
     .me__textarea {
       width: 100%;
@@ -204,27 +183,6 @@ interface MaterialDraft {
     .me__preview { display: flex; flex-direction: column; gap: 0.75rem; max-width: 52rem; min-width: 0; }
     .me__preview-title { margin: 0; }
     .me__preview-summary { margin: 0; color: var(--text-secondary); font-size: 1rem; line-height: 1.55; }
-
-    .me__commit-bar {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-      gap: 0.5rem;
-      position: sticky;
-      bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px) - var(--main-pad-bottom, 0px));
-      margin-right: max(0px, calc(60px - max(0px, (100cqw - 1100px) / 2)));
-      background: var(--surface-raised);
-      border-radius: var(--radius-md);
-      padding: 0.625rem 0.875rem;
-      box-shadow: var(--shadow-2);
-      max-width: calc(100vw - 1.5rem);
-    }
-    @media (max-width: 767.98px) {
-      .me__commit-bar {
-        bottom: calc(56px + 1rem + 52px + 0.5rem + env(safe-area-inset-bottom, 0px) - var(--main-pad-bottom, 0px));
-        margin-right: 0;
-      }
-    }
   `]
 })
 export class MaterialEditComponent {

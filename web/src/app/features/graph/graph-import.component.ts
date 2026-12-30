@@ -15,7 +15,7 @@ import { CardComponent } from '../../../ui/primitives/card.component';
 import { SectionComponent } from '../../../ui/primitives/section.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { BadgeComponent } from '../../../ui/primitives/badge.component';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 import { SelectComponent, DsSelectOption } from '../../../ui/primitives/select.component';
@@ -42,22 +42,13 @@ const MAX_RENDERED = 800;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     TranslateModule, FormsModule, RouterLink,
-    CardComponent, SectionComponent, ButtonComponent, IconComponent, EyebrowComponent, BadgeComponent,
+    CardComponent, SectionComponent, ButtonComponent, IconComponent, PageComponent, BadgeComponent,
     SegComponent, SelectComponent, FieldHelpDirective, HelpTipComponent,
   ],
   template: `
-    <div class="gi">
-      <header class="gi__head">
-        <div>
-          <ds-eyebrow domain="process" scope="org" />
-          <h1 class="ds-h1">{{ 'graphImport.title' | translate }}</h1>
-          <p class="gi__lede">{{ 'graphImport.lede' | translate }}</p>
-        </div>
-        <ds-button variant="ghost" size="sm" routerLink="/graph">
-          <ds-icon ds-button-leading name="hub" [size]="18" />
-          {{ 'graphImport.toGraph' | translate }}
-        </ds-button>
-      </header>
+    <ds-page [heading]="'graphImport.title' | translate"
+             [back]="{ label: 'nav.graph' | translate, link: '/graph' }">
+      <p class="gi__lede ds-hide-phone">{{ 'graphImport.lede' | translate }}</p>
 
       @if (store.meta(); as meta) {
         <ds-card padding="md" class="gi__current">
@@ -69,7 +60,7 @@ const MAX_RENDERED = 800;
         </ds-card>
       }
 
-      <ds-section [heading]="'graphImport.source.heading' | translate" [eyebrow]="'graphImport.source.eyebrow' | translate">
+      <ds-section class="gi__source" [heading]="'graphImport.source.heading' | translate" [eyebrow]="'graphImport.source.eyebrow' | translate">
         <ds-card padding="lg">
           <div class="gi__form">
             <div class="gi__file" [dsFieldHelp]="'fieldHelp.graph.file' | translate">
@@ -107,7 +98,7 @@ const MAX_RENDERED = 800;
       @if (result(); as res) {
         <ds-section [heading]="'graphImport.result.heading' | translate">
           <ds-card padding="lg">
-            <div class="gi__stats">
+            <div class="ds-stats">
               @for (r of resultRows(res); track r.key) {
                 <div class="gi__stat">
                   <span class="ds-metric ds-tabular">{{ r.written }}</span>
@@ -159,29 +150,29 @@ const MAX_RENDERED = 800;
         </ds-section>
 
         <ds-section [heading]="'graphImport.kinds.heading' | translate">
-          <ds-card padding="none" class="gi__desktop">
-            <table class="gi__table">
+          <div class="ds-table-wrap gi__desktop">
+            <table class="ds-table">
               <thead>
                 <tr>
                   <th>{{ 'graphImport.kinds.kind' | translate }}</th>
-                  @for (s of states; track s) { <th class="ds-tabular">{{ ('graphImport.states.' + s) | translate }}</th> }
+                  @for (s of states; track s) { <th class="ds-table__num">{{ ('graphImport.states.' + s) | translate }}</th> }
                 </tr>
               </thead>
               <tbody>
                 @for (k of kindRows(); track k.kind) {
                   <tr>
                     <td>{{ ('graphImport.kinds.' + k.kind) | translate }}</td>
-                    <td class="ds-tabular">{{ k.plan.new }}</td>
-                    <td class="ds-tabular">{{ k.plan.linked }}</td>
-                    <td class="ds-tabular">{{ k.plan.unchanged }}</td>
-                    <td class="ds-tabular">{{ k.plan.changed }}</td>
-                    <td class="ds-tabular" [class.gi__warn]="k.plan.conflicts > 0">{{ k.plan.conflicts }}</td>
-                    <td class="ds-tabular" [class.gi__warn]="k.plan.missing > 0">{{ k.plan.missing }}</td>
+                    <td class="ds-table__num">{{ k.plan.new }}</td>
+                    <td class="ds-table__num">{{ k.plan.linked }}</td>
+                    <td class="ds-table__num">{{ k.plan.unchanged }}</td>
+                    <td class="ds-table__num">{{ k.plan.changed }}</td>
+                    <td class="ds-table__num" [class.gi__warn]="k.plan.conflicts > 0">{{ k.plan.conflicts }}</td>
+                    <td class="ds-table__num" [class.gi__warn]="k.plan.missing > 0">{{ k.plan.missing }}</td>
                   </tr>
                 }
               </tbody>
             </table>
-          </ds-card>
+          </div>
           <div class="gi__mobile">
             @for (k of kindRows(); track k.kind) {
               <ds-card padding="md">
@@ -352,13 +343,11 @@ const MAX_RENDERED = 800;
           </ds-card>
         </ds-section>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .gi { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1200px; width: 100%; margin-inline: auto; box-sizing: border-box; }
-    @media (min-width: 768px) { .gi { padding: 2rem; } }
-    .gi__head { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: flex-start; justify-content: space-between; }
-    .gi__lede { margin: .25rem 0 0; color: var(--text-secondary); max-width: 60ch; }
+    .gi__source { max-width: 44rem; }
+    .gi__lede { margin: 0; color: var(--text-secondary); max-width: 48rem; }
     .gi__current, .gi__error, .gi__ok { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
     .gi__error { color: var(--status-blocked-fg); }
     .gi__ok { color: var(--status-done-fg); margin: 0; }
@@ -369,16 +358,12 @@ const MAX_RENDERED = 800;
     .gi__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     .gi__center { display: flex; flex-direction: column; align-items: center; gap: .5rem; color: var(--text-muted); }
     .gi__hint { margin: 0; color: var(--text-muted); font-size: .85rem; }
-    .gi__stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: .75rem; margin-bottom: .75rem; }
     .gi__stat { display: flex; flex-direction: column; }
     .gi__stat-sub { font-size: .72rem; color: var(--text-muted); }
     .gi__passport { display: grid; grid-template-columns: auto 1fr; gap: .25rem .75rem; margin: 0; font-size: .875rem; }
     .gi__passport dt { color: var(--text-muted); }
     .gi__passport dd { margin: 0; overflow-wrap: anywhere; }
     .gi__mismatch { margin: .5rem 0 0; padding-left: 1.2rem; font-size: .85rem; }
-    .gi__table { width: 100%; border-collapse: collapse; font-size: .875rem; }
-    .gi__table th, .gi__table td { padding: .5rem .75rem; text-align: left; border-bottom: 1px solid var(--border-subtle); }
-    .gi__table th:not(:first-child), .gi__table td:not(:first-child) { text-align: right; }
     .gi__warn { color: var(--status-review-fg); font-weight: 600; }
     .gi__desktop { display: none; }
     .gi__mobile { display: flex; flex-direction: column; gap: .5rem; }
@@ -406,7 +391,6 @@ const MAX_RENDERED = 800;
     .gi__mode { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
     .gi__radio { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
     @media (min-width: 768px) {
-      .gi__stats { grid-template-columns: repeat(4, 1fr); }
       .gi__desktop { display: block; }
       .gi__mobile { display: none; }
     }

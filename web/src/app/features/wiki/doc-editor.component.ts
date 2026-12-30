@@ -1,6 +1,6 @@
 import {
   ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender,
-  computed, inject, input, linkedSignal, model, output, signal
+  computed, inject, input, model, output, signal
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
@@ -58,7 +58,8 @@ type EditorMode = 'edit' | 'preview';
   ],
   template: `
     @let d = draft();
-    <div class="de">
+    <div class="ds-form">
+      <div class="ds-form__main">
       <div class="de__toolbar">
         <ds-seg [options]="modeOptions()" [value]="mode()" (change)="setMode($event)"
                 [inline]="true" [ariaLabel]="'wiki.editor.modeLabel' | translate" />
@@ -96,48 +97,6 @@ type EditorMode = 'edit' | 'preview';
                       [ngModel]="d.summary"
                       (ngModelChange)="patch({ summary: $event })"></textarea>
           </div>
-
-          <button type="button" class="de__props-toggle" (click)="propsOpen.set(!propsOpen())"
-                  [attr.aria-expanded]="propsOpen()" aria-controls="de-props">
-            <ds-icon [name]="propsOpen() ? 'expand_more' : 'chevron_right'" [size]="18" />
-            <span>{{ 'wiki.editor.properties' | translate }}</span>
-          </button>
-          @if (propsOpen()) {
-            <div class="de__props" id="de-props">
-              <ds-select [label]="'wiki.import.metaLang' | translate"
-                [help]="'fieldHelp.docImport.lang' | translate"
-                [options]="langOptions()"
-                [ngModel]="d.lang" (ngModelChange)="patch({ lang: $event })" />
-              <ds-select [label]="'wiki.import.metaStatus' | translate"
-                [help]="'fieldHelp.docImport.status' | translate"
-                [options]="statusOptions()"
-                [ngModel]="d.status" (ngModelChange)="patch({ status: $event })" />
-              <ds-select [label]="'wiki.import.metaCategory' | translate"
-                [help]="'fieldHelp.docImport.category' | translate"
-                [options]="categoryOptions()"
-                [ngModel]="d.category" (ngModelChange)="setCategory($event)" />
-              <ds-select [label]="'wiki.import.metaRubric' | translate"
-                [help]="'fieldHelp.docImport.rubric' | translate"
-                [options]="rubricSelectOptions()"
-                [ngModel]="d.rubricId" (ngModelChange)="patch({ rubricId: $event ?? '' })" />
-              <ds-select [label]="'wiki.import.metaOwner' | translate"
-                [help]="'fieldHelp.docImport.owner' | translate"
-                [options]="ownerOptions()"
-                [ngModel]="d.ownerUnitId" (ngModelChange)="setOwner($event)" />
-              <ds-select [label]="'wiki.import.metaSection' | translate"
-                [help]="'fieldHelp.docImport.section' | translate"
-                [options]="sectionSelectOptions()"
-                [ngModel]="d.section" (ngModelChange)="patch({ section: $event })" />
-              <op-doc-access class="de__access"
-                [options]="accessOptions()" [showOwner]="false" [audience]="audience()"
-                [disabled]="!!d.section"
-                [access]="d.access" (accessChange)="patch({ access: $any($event) })"
-                [readers]="d.readers" (readersChange)="patch({ readers: $event })" />
-              @if (d.section) {
-                <p class="de__hint de__props-note">{{ 'wiki.import.accessBySection' | translate }}</p>
-              }
-            </div>
-          }
         </div>
 
         <h2 class="ds-h3 de__sections-title">
@@ -276,20 +235,57 @@ type EditorMode = 'edit' | 'preview';
         }
       }
 
-      <div class="de__commit-bar">
+      </div>
+
+      <div class="ds-form__side">
+      @if (mode() === 'edit') {
+        <section class="de__props" [attr.aria-label]="'wiki.editor.properties' | translate">
+          <ds-select [label]="'wiki.import.metaLang' | translate"
+            [help]="'fieldHelp.docImport.lang' | translate"
+            [options]="langOptions()"
+            [ngModel]="d.lang" (ngModelChange)="patch({ lang: $event })" />
+          <ds-select [label]="'wiki.import.metaStatus' | translate"
+            [help]="'fieldHelp.docImport.status' | translate"
+            [options]="statusOptions()"
+            [ngModel]="d.status" (ngModelChange)="patch({ status: $event })" />
+          <ds-select [label]="'wiki.import.metaCategory' | translate"
+            [help]="'fieldHelp.docImport.category' | translate"
+            [options]="categoryOptions()"
+            [ngModel]="d.category" (ngModelChange)="setCategory($event)" />
+          <ds-select [label]="'wiki.import.metaRubric' | translate"
+            [help]="'fieldHelp.docImport.rubric' | translate"
+            [options]="rubricSelectOptions()"
+            [ngModel]="d.rubricId" (ngModelChange)="patch({ rubricId: $event ?? '' })" />
+          <ds-select [label]="'wiki.import.metaOwner' | translate"
+            [help]="'fieldHelp.docImport.owner' | translate"
+            [options]="ownerOptions()"
+            [ngModel]="d.ownerUnitId" (ngModelChange)="setOwner($event)" />
+          <ds-select [label]="'wiki.import.metaSection' | translate"
+            [help]="'fieldHelp.docImport.section' | translate"
+            [options]="sectionSelectOptions()"
+            [ngModel]="d.section" (ngModelChange)="patch({ section: $event })" />
+          <op-doc-access
+            [options]="accessOptions()" [showOwner]="false" [audience]="audience()"
+            [disabled]="!!d.section"
+            [access]="d.access" (accessChange)="patch({ access: $any($event) })"
+            [readers]="d.readers" (readersChange)="patch({ readers: $event })" />
+          @if (d.section) {
+            <p class="de__hint">{{ 'wiki.import.accessBySection' | translate }}</p>
+          }
+        </section>
+      }
+      <div class="ds-form__bar">
         <ds-button variant="ghost" (click)="cancel.emit()">{{ cancelLabel() }}</ds-button>
         <ds-button variant="primary" [disabled]="!d.title.trim()" [disabledReason]="('disabledReason.titleRequired' | translate)"
                    [loading]="busy()" (click)="save.emit()">
           {{ 'wiki.import.commit' | translate }}
         </ds-button>
       </div>
+      </div>
     </div>
   `,
   styles: [`
-    /* The commit bar's 100cqw is the hosting page's: the host screen is the
-       full-width size container (the page itself is capped at 1100px). */
     :host { display: block; }
-    .de { display: flex; flex-direction: column; gap: 1rem; }
 
     .de__toolbar {
       display: flex;
@@ -330,40 +326,7 @@ type EditorMode = 'edit' | 'preview';
     }
     .de__hint { margin: 0; color: var(--text-muted); font-size: 0.8125rem; }
 
-    .de__props-toggle {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.25rem;
-      align-self: flex-start;
-      min-height: 32px;
-      padding: 0 0.25rem;
-      border: none;
-      background: none;
-      color: var(--text-secondary);
-      font: inherit;
-      font-family: var(--font-compact);
-      font-size: 0.875rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .de__props-toggle:hover { color: var(--accent); }
-    .de__props {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 0.75rem;
-      padding: 0.875rem;
-      border-radius: var(--radius-md);
-      background: var(--surface-sunken);
-    }
-    @media (min-width: 768px) {
-      .de__props { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-    @media (min-width: 1024px) {
-      .de__props { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    }
-    .de__props-note { grid-column: 1 / -1; }
-    /* Who sees is its own block across the grid, set apart from the fields. */
-    .de__access { grid-column: 1 / -1; max-width: 40rem; }
+    .de__props { display: flex; flex-direction: column; gap: 0.75rem; }
 
     .de__sections-title {
       margin: 0.5rem 0 0;
@@ -547,33 +510,6 @@ type EditorMode = 'edit' | 'preview';
       white-space: pre-wrap;
       word-break: break-word;
     }
-
-    .de__commit-bar {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-      gap: 0.5rem;
-      position: sticky;
-      /* Held inside the scroller's bottom padding (room for the FAB), a plain
-         0.75rem left the bar floating ~5rem up the screen: take it back out. */
-      bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px) - var(--main-pad-bottom, 0px));
-      /* Down at the edge the bar shares a band with the FAB (20px from the
-         right, 52px wide): where the page reaches that far, end before it. */
-      margin-right: max(0px, calc(60px - max(0px, (100cqw - 1100px) / 2)));
-      background: var(--surface-raised);
-      border-radius: var(--radius-md);
-      padding: 0.625rem 0.875rem;
-      box-shadow: var(--shadow-2);
-      max-width: calc(100vw - 1.5rem);
-    }
-    /* A phone's bar spans the screen, so it sits just above the FAB (bottom
-       nav 56px + 1rem lift + 52px) instead of beside it. */
-    @media (max-width: 767.98px) {
-      .de__commit-bar {
-        bottom: calc(56px + 1rem + 52px + 0.5rem + env(safe-area-inset-bottom, 0px) - var(--main-pad-bottom, 0px));
-        margin-right: 0;
-      }
-    }
   `]
 })
 export class DocEditorComponent {
@@ -592,15 +528,11 @@ export class DocEditorComponent {
   /** Label of the way out — "back to the list" in the wizard, "cancel" on
    *  the edit page. */
   readonly cancelLabel = input.required<string>();
-  /** A fresh import opens with its properties showing: they have never been
-   *  set. An existing document opens straight at its text. */
-  readonly propertiesOpen = input(false);
   readonly save = output<void>();
   readonly cancel = output<void>();
 
   protected readonly mode = signal<EditorMode>('edit');
   protected readonly previewTab = signal<'parsed' | 'raw'>('parsed');
-  protected readonly propsOpen = linkedSignal(() => this.propertiesOpen());
   /** Where the type picker is open: the index the new section will take. */
   protected readonly insertAt = signal<number | null>(null);
   protected readonly addable = ADDABLE_SECTION_TYPES;

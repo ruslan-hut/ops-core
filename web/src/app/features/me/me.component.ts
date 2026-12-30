@@ -1,11 +1,10 @@
-import { Component, OnInit, afterRenderEffect, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, afterRenderEffect, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { MeStore } from '../../state/me.store';
-import { SessionStore } from '../../state/session.store';
 import { VacationsStore } from '../../state/vacations.store';
 import { TelegramStore } from '../../state/telegram.store';
 import { AuthService } from '../../core/auth.service';
@@ -24,7 +23,7 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { SectionComponent } from '../../../ui/primitives/section.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { FieldHelpService } from '../../../ui/primitives/field-help.service';
 
 @Component({
@@ -33,28 +32,33 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
   imports: [
     DatePipe, DecimalPipe, PercentPipe, FormsModule, RouterLink, TranslateModule,
     CardComponent, ButtonComponent, ChipComponent, IconComponent, SectionComponent,
-    EyebrowComponent, TaskPanelComponent, LeaveBalanceComponent, TelegramConnectComponent, TimeReportComponent
+    PageComponent, TaskPanelComponent, LeaveBalanceComponent, TelegramConnectComponent, TimeReportComponent
   ],
   template: `
-<div class="me">
+<ds-page [heading]="store.data()?.profile?.name || ('nav.me' | translate)">
+  @if (store.data()?.profile?.systemRole === 'admin') {
+    <ds-chip ngProjectAs="[ds-page-meta]" variant="priority" token="critical" size="sm">
+      {{ 'role.system.admin' | translate }}
+    </ds-chip>
+  }
+  @if (store.data()) {
+    <ds-button ngProjectAs="[ds-page-actions]" variant="secondary" size="toolbar"
+               [ariaLabel]="'me.settings' | translate" [title]="'me.settings' | translate"
+               [ariaExpanded]="settingsOpen()"
+               (click)="settingsOpen.set(!settingsOpen())">
+      <ds-icon ds-button-leading [name]="settingsOpen() ? 'expand_less' : 'settings'" [size]="18" />
+      <span class="ds-label-wide">{{ 'me.settings' | translate }}</span>
+    </ds-button>
+  }
   @if (store.data(); as d) {
 
-    <!-- ── Profile header ───────────────────────────────────── -->
-    <header class="me__head">
-      <div class="me__avatar" aria-hidden="true">{{ initials() }}</div>
-      <div class="me__head-main">
-        <ds-eyebrow domain="overview" scope="personal" />
-        <h1 class="ds-h1 me__name">{{ d.profile.name }}</h1>
-        <p class="me__email">{{ d.profile.email }}</p>
-        <div class="me__chips">
-          @if (d.profile.systemRole === 'admin') {
-            <ds-chip variant="priority" token="critical" size="sm">
-              {{ 'role.system.admin' | translate }}
-            </ds-chip>
-          }
+    <!-- Profile facts: sentence case with an icon each, the text in one
+         span so a long post wraps as a paragraph next to its icon. -->
+    <div class="me__facts">
+        <div class="me__head-meta">
+          <ds-icon name="mail" [size]="16" />
+          <span>{{ d.profile.email }}</span>
         </div>
-        <!-- Profile facts: sentence case with an icon each, the text in one
-             span so a long post wraps as a paragraph next to its icon. -->
         @if (d.profile.position) {
           <div class="me__head-meta">
             <ds-icon name="work" [size]="16" />
@@ -84,16 +88,7 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
             <span>{{ d.profile.birthDate | date:'d MMM' }}</span>
           </div>
         }
-      </div>
-      <div class="me__head-settings">
-        <button type="button" class="me__settings-btn"
-          (click)="settingsOpen.set(!settingsOpen())"
-          [attr.aria-expanded]="settingsOpen()">
-          <ds-icon [name]="settingsOpen() ? 'expand_less' : 'settings'" [size]="18" />
-          {{ 'me.settings' | translate }}
-        </button>
-      </div>
-    </header>
+    </div>
 
     @if (settingsOpen()) {
       <ds-card class="me__settings-card" padding="md">
@@ -162,7 +157,7 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
     }
 
     <!-- ── Metrics tiles ────────────────────────────────────── -->
-    <div class="me__tiles">
+    <div class="ds-stats">
       <!-- A real anchor around the card, so the tile is focusable and
            announced as a link — a routerLink on <ds-card> is neither. -->
       <a class="me__tile-link" routerLink="/my-tasks">
@@ -234,6 +229,7 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
       </ds-section>
     }
 
+    <div class="ds-blocks">
     <!-- ── Kudos rank (this month) ─────────────────────────── -->
     @if (d.myKudos && d.myKudos.rank > 0) {
       <ds-section [heading]="'me.kudosRank.title' | translate">
@@ -290,11 +286,6 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
       </ds-section>
     }
 
-    <!-- ── Two-column layout ───────────────────────────────── -->
-    <div class="me__cols">
-
-      <!-- LEFT COLUMN -->
-      <div class="me__col">
         <!-- Upcoming deadlines -->
         <ds-section [heading]="'me.sections.upcoming' | translate">
           <ds-card>
@@ -386,10 +377,7 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
             </ds-card>
           </ds-section>
         }
-      </div>
 
-      <!-- RIGHT COLUMN -->
-      <div class="me__col">
         <!-- Manager zone (only when processRoles non-empty) -->
         @if (d.managerZone; as mz) {
           <ds-section [heading]="'me.sections.zone' | translate">
@@ -536,7 +524,6 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
             </ds-card>
           </ds-section>
         }
-      </div>
     </div>
 
   } @else if (store.loading()) {
@@ -555,16 +542,14 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
       </div>
     </ds-card>
   }
-</div>
+</ds-page>
 
 @if (openTaskId()) {
   <op-task-panel [taskId]="openTaskId()!" (close)="panel.close()" />
 }
   `,
   styles: [`
-    .me { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.25rem; min-height: 100%; }
-    @media (min-width: 768px) { .me { padding: 2rem; } }
-
+    #telegram { scroll-margin-top: calc(var(--page-head, 0px) + 0.5rem); }
     .me__loading {
       display: flex; justify-content: center; padding: 4rem;
       color: var(--text-muted);
@@ -577,51 +562,16 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
     }
     .me__error p { margin: 0; color: var(--text-secondary); font-size: 0.875rem; }
 
-    /* Header */
-    .me__head {
-      display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem;
-      padding: 1rem;
-      background: var(--surface-raised);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-    }
-    .me__avatar {
-      width: 56px; height: 56px;
-      flex-shrink: 0;
-      display: flex; align-items: center; justify-content: center;
-      border-radius: var(--radius-pill);
-      background: var(--accent);
-      color: var(--accent-fg);
-      font-family: var(--font-compact-narrow);
-      font-weight: 700;
-      font-size: 1.25rem;
-      text-transform: uppercase;
-    }
-    .me__head-main { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
-    .me__name { margin: 0; }
-    .me__email { margin: 0; color: var(--text-muted); font-size: 0.875rem; overflow-wrap: anywhere; }
-    .me__chips { display: flex; gap: 0.25rem; flex-wrap: wrap; margin-top: 0.25rem; }
+    .me__facts { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
     .me__head-meta {
       display: flex; align-items: flex-start; gap: 0.375rem;
       font-size: 0.8125rem; line-height: 1.4;
       color: var(--text-secondary);
     }
     .me__head-meta ds-icon { flex: none; margin-top: 0.0625rem; color: var(--text-muted); }
-    .me__head-meta > span { min-width: 0; }
+    .me__head-meta > span { min-width: 0; overflow-wrap: anywhere; }
     .me__head-dept { color: var(--text-muted); }
     .me__head-sep { color: var(--text-muted); }
-    .me__head-settings { flex-shrink: 0; }
-    .me__settings-btn {
-      display: inline-flex; align-items: center; gap: 0.375rem;
-      padding: 0.5rem 0.75rem;
-      background: transparent;
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius-md);
-      font: inherit; font-size: 0.8125rem;
-      color: var(--text-secondary);
-      cursor: pointer;
-    }
-    .me__settings-btn:hover { background: var(--surface-sunken); color: var(--text-primary); }
 
     /* Settings card */
     .me__settings-row { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
@@ -652,7 +602,6 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
     }
 
     /* Tiles */
-    .me__tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.75rem; }
     .me__tile {
       cursor: default;
       transition: transform var(--motion-fast) var(--motion-ease),
@@ -671,7 +620,6 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
     .me__tile--bad .ds-metric { color: var(--status-blocked-fg); }
     .me__tile--warn .ds-metric { color: var(--status-review-fg); }
 
-    /* Two-column layout */
     /* Achievements grid (Phase: gamification MVP) */
     .me__ach-grid {
       display: grid;
@@ -731,12 +679,6 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
       font-weight: 600; color: var(--status-done-fg);
       flex-shrink: 0;
     }
-
-    /* minmax(0, 1fr): a bare 1fr track has an auto minimum, so a nowrap
-       task title would widen the column past the viewport. */
-    .me__cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
-    @media (min-width: 1024px) { .me__cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-    .me__col { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 
     /* Lists */
     .me__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
@@ -825,7 +767,6 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
 })
 export class MeComponent implements OnInit {
   protected readonly store = inject(MeStore);
-  private readonly session = inject(SessionStore);
   private readonly auth = inject(AuthService);
   protected readonly theme = inject(ThemeService);
   protected readonly i18n = inject(TranslationService);
@@ -848,12 +789,6 @@ export class MeComponent implements OnInit {
   protected readonly languages: readonly Language[] = SUPPORTED_LANGUAGES;
   protected readonly langShort = LANGUAGE_SHORT;
   protected readonly hintModes: readonly boolean[] = [true, false];
-
-  protected readonly initials = computed(() => {
-    const name = this.store.data()?.profile.name ?? this.session.user()?.name ?? '';
-    const parts = name.trim().split(/\s+/).slice(0, 2);
-    return parts.map((p) => p[0] ?? '').join('') || '?';
-  });
 
   constructor() {
     // /me#telegram (the Today banner, the bot's reply) lands on the connect

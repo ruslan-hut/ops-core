@@ -4,6 +4,18 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — summaries and forms on the one frame (docs/SCREEN_LAYOUT.md, step 4)
+
+- Dashboard, Cabinet, Team and Analytics use the whole width of the window:
+  figures in a strip, blocks in as many columns as fit.
+- New task, payment request, document and material editors: the fields keep a
+  readable width, and the properties and the Save button stand beside them; on a
+  narrow window and a phone the button is in a bar at the foot of the screen.
+- New task has buttons that jump to a section of the form.
+- A document's properties are always shown, no longer behind a toggle.
+- Imports (documents, responsibility, graph) and the playbook editor stand on
+  the same frame, with a link back before the title.
+
 ### Changed — records and canvases on the one frame (docs/SCREEN_LAYOUT.md, step 3)
 
 - Work (board, list, calendar, timeline), Knowledge graph and Responsibility use
