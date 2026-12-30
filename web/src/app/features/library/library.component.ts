@@ -1,14 +1,16 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { TranslationService } from '../../core/i18n/translation.service';
 
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { ButtonComponent } from '../../../ui/primitives/button.component';
+import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 
-import { LIBRARY_VIEWS, LibraryView, libraryViewFromUrl, rememberLibraryView } from './library.view';
+import { LIBRARY_VIEWS, LibraryView, LibraryViewHost, libraryViewFromUrl, rememberLibraryView } from './library.view';
 
 /**
  * Library — the task specs a chief writes once and reuses.
@@ -23,61 +25,36 @@ import { LIBRARY_VIEWS, LibraryView, libraryViewFromUrl, rememberLibraryView } f
  */
 @Component({
   selector: 'op-library',
-  standalone: true,
-  imports: [RouterOutlet, TranslateModule, EyebrowComponent, SegComponent],
+  imports: [RouterOutlet, TranslateModule, ButtonComponent, IconComponent, PageComponent, SegComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <!-- One row, title and view switch — same as the Work host. -->
-    <header class="lib__head">
-      <div class="lib__heading">
-        <ds-eyebrow class="lib__eyebrow" domain="process" />
-        <h1 class="ds-h1 lib__title">{{ 'library.title' | translate }}</h1>
-      </div>
-      <ds-seg class="lib__views"
-              [inline]="true"
-              iconOnly="mobile"
-              [options]="viewOptions()"
-              [value]="activeView()"
+    <ds-page [heading]="'library.title' | translate">
+      <ds-seg ngProjectAs="[ds-page-views]" [inline]="true" iconOnly="mobile"
+              [options]="viewOptions()" [value]="activeView()"
               [ariaLabel]="'library.views.label' | translate"
-              [style.--seg-accent]="'var(--domain-process)'"
-              [style.--seg-accent-soft]="'var(--domain-process-soft)'"
               (change)="switchTo($any($event))" />
-    </header>
-
-    <router-outlet />
-  `,
-  styles: [`
-    /* The header carries the page's horizontal padding; each view keeps its
-       own, so the view's padding-top is the gap below the switcher. Matches
-       the Work host — same pattern, same reason. */
-    .lib__head {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 0.75rem;
-      padding: 0.75rem 1.25rem 0;
-    }
-    .lib__heading { min-width: 0; }
-    .lib__eyebrow { display: none; }
-    .lib__title { margin: 0; }
-    .lib__views { display: block; max-width: 100%; overflow-x: auto; }
-    @media (min-width: 768px) {
-      .lib__head {
-        grid-template-columns: auto minmax(0, 1fr);
-        align-items: end;
-        column-gap: 1.5rem;
-        padding: 1.25rem 2rem 0;
+      @if (action(); as a) {
+        <ds-button ngProjectAs="[ds-page-actions]" variant="primary" size="toolbar" (click)="a.run()"
+                   [ariaLabel]="a.labelKey | translate">
+          <ds-icon ds-button-leading [name]="a.icon" [size]="18" />
+          <span class="ds-label-wide">{{ a.labelKey | translate }}</span>
+        </ds-button>
       }
-      .lib__eyebrow { display: block; }
-      .lib__title { margin-top: 0.125rem; }
-      .lib__views { justify-self: start; }
-    }
-  `]
+
+      <router-outlet (activate)="view.set($event)" (deactivate)="view.set(null)" />
+    </ds-page>
+  `,
+  /* The outlet is an empty box before the view and would take a page gap. */
+  styles: [`router-outlet { display: none; }`],
 })
 export class LibraryComponent {
   private readonly router = inject(Router);
   private readonly translate = inject(TranslateService);
   private readonly i18n = inject(TranslationService);
+
+  /** The view on screen, for the button it puts in the header. */
+  protected readonly view = signal<LibraryViewHost | null>(null);
+  protected readonly action = computed(() => this.view()?.headerAction?.() ?? null);
 
   /** `router.url` is the authority for which view is showing — a local signal
    *  would drift on a deep link or the back button. */

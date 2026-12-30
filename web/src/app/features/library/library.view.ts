@@ -1,4 +1,17 @@
+import type { Signal } from '@angular/core';
+
 import { lastSegmentView, segmentView, storeSegmentView } from '../../core/segment-view';
+
+/** A view's create button. The header it stands in is the Library screen's,
+ *  so a view that has one hands it over instead of drawing it. */
+export interface LibraryAction {
+  labelKey: string;
+  icon: string;
+  run(): void;
+}
+export interface LibraryViewHost {
+  readonly headerAction?: Signal<LibraryAction | null>;
+}
 
 /**
  * The Library screen's two views.

@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -15,37 +15,29 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
 
 @Component({
   selector: 'op-playbooks',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DatePipe, FormsModule, RouterLink, TranslateModule,
-    CardComponent, ButtonComponent, ChipComponent, IconComponent, ModalComponent, EyebrowComponent,
-    FieldHelpDirective, HelpTipComponent
+    CardComponent, ButtonComponent, ChipComponent, IconComponent, ModalComponent, PageComponent,
+    FieldHelpDirective, HelpTipComponent,
   ],
   template: `
-<div class="pb">
-  <!-- ── Header ──────────────────────────────────────────── -->
-  <header class="pb__head">
-    <div>
-      <ds-eyebrow domain="process" />
-      <h1 class="ds-h1 pb__title">{{ 'playbooks.title' | translate }}</h1>
-    </div>
-    <ds-button variant="primary" size="sm" routerLink="/playbooks/new">
-      <ds-icon ds-button-leading name="add" [size]="18" />
-      {{ 'playbooks.new' | translate }}
-    </ds-button>
-  </header>
-
-  <p class="pb__hint ds-body-sm">{{ 'playbooks.hint' | translate }}</p>
+<ds-page [heading]="'playbooks.title' | translate">
+  <ds-button ngProjectAs="[ds-page-actions]" variant="primary" size="toolbar" routerLink="/playbooks/new"
+             [ariaLabel]="'playbooks.new' | translate">
+    <ds-icon ds-button-leading name="add" [size]="18" />
+    <span class="ds-label-wide">{{ 'playbooks.new' | translate }}</span>
+  </ds-button>
 
   <!-- ── Library ─────────────────────────────────────────── -->
-  <div class="pb__section-label ds-caption">{{ 'playbooks.library' | translate }}</div>
+  <h2 class="pb__section-label ds-h3">{{ 'playbooks.library' | translate }}</h2>
   @if (libLoading()) {
     <p class="ds-body-sm pb__loading">{{ 'common.loading' | translate }}</p>
   } @else if (libFailed()) {
@@ -61,22 +53,24 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
     </div>
   </ds-card>
   } @else {
-  <ds-card class="pb__desktop" padding="none">
+  <div class="pb__desktop">
     @if (store.list().length === 0) {
-      <p class="pb__empty">
-        <ds-icon name="assignment" [size]="32" />
-        <span>{{ 'playbooks.empty' | translate }}</span>
-      </p>
+      <ds-card padding="none">
+        <p class="pb__empty">
+          <ds-icon name="assignment" [size]="32" />
+          <span>{{ 'playbooks.empty' | translate }}</span>
+        </p>
+      </ds-card>
     } @else {
-      <div class="pb__scroll">
-      <table class="pb__table">
+      <div class="ds-table-wrap ds-table-wrap--fit">
+      <table class="ds-table">
         <thead>
           <tr>
             <th>{{ 'playbooks.fields.name' | translate }}</th>
-            <th>{{ 'playbooks.fields.steps' | translate }}</th>
-            <th>{{ 'playbooks.fields.description' | translate }}</th>
-            <th>{{ 'playbooks.fields.author' | translate }}</th>
-            <th>{{ 'playbooks.fields.created' | translate }}</th>
+            <th class="ds-table__num">{{ 'playbooks.fields.steps' | translate }}</th>
+            <th class="ds-table__p2">{{ 'playbooks.fields.description' | translate }}</th>
+            <th class="ds-table__p3">{{ 'playbooks.fields.author' | translate }}</th>
+            <th class="ds-table__p3">{{ 'playbooks.fields.created' | translate }}</th>
             <th></th>
           </tr>
         </thead>
@@ -93,10 +87,10 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
                   <span>{{ p.name }}</span>
                 </div>
               </td>
-              <td class="ds-tabular">{{ p.steps.length }}</td>
-              <td class="pb__muted">{{ p.description || '—' }}</td>
-              <td class="pb__muted">{{ p.createdBy }}</td>
-              <td class="pb__muted">{{ p.createdAt | date:'d MMM yyyy' }}</td>
+              <td class="ds-table__num">{{ p.steps.length }}</td>
+              <td class="pb__muted ds-table__p2">{{ p.description || '—' }}</td>
+              <td class="pb__muted ds-table__p3">{{ p.createdBy }}</td>
+              <td class="pb__muted ds-table__p3">{{ p.createdAt | date:'d MMM yyyy' }}</td>
               <td (click)="$event.stopPropagation()">
                 <div class="pb__row-actions">
                   <ds-button variant="primary" size="sm" (click)="openInstantiate(p)">
@@ -104,17 +98,20 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
                     {{ 'playbooks.run' | translate }}
                   </ds-button>
                   @if (canManage(p.createdBy)) {
-                    <ds-button variant="secondary" size="sm" [routerLink]="['/playbooks', p.id, 'edit']">
+                    <ds-button variant="secondary" size="sm" [routerLink]="['/playbooks', p.id, 'edit']"
+                               [ariaLabel]="'common.edit' | translate" [title]="'common.edit' | translate">
                       <ds-icon ds-button-leading name="edit" [size]="16" />
-                      {{ 'common.edit' | translate }}
+                      <span class="ds-table__p3">{{ 'common.edit' | translate }}</span>
                     </ds-button>
-                    <ds-button variant="ghost" size="sm" [loading]="isPending(p.id)" (click)="archivePlaybook(p.id)">
+                    <ds-button variant="ghost" size="sm" [loading]="isPending(p.id)" (click)="archivePlaybook(p.id)"
+                               [ariaLabel]="'common.archive' | translate" [title]="'common.archive' | translate">
                       <ds-icon ds-button-leading name="archive" [size]="16" />
-                      {{ 'common.archive' | translate }}
+                      <span class="ds-table__p3">{{ 'common.archive' | translate }}</span>
                     </ds-button>
-                    <ds-button variant="danger" size="sm" [loading]="isPending(p.id)" (click)="deletePlaybook(p.id)">
+                    <ds-button variant="danger" size="sm" [loading]="isPending(p.id)" (click)="deletePlaybook(p.id)"
+                               [ariaLabel]="'common.delete' | translate" [title]="'common.delete' | translate">
                       <ds-icon ds-button-leading name="delete" [size]="16" />
-                      {{ 'common.delete' | translate }}
+                      <span class="ds-table__p3">{{ 'common.delete' | translate }}</span>
                     </ds-button>
                   }
                 </div>
@@ -123,6 +120,10 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
             @if (expandedPlaybookId() === p.id) {
               <tr class="pb__lib-detail">
                 <td colspan="6">
+                  <p class="pb__detail-meta">
+                    @if (p.description) { <span class="ds-table__folded">{{ p.description }}</span> }
+                    {{ 'playbooks.fields.author' | translate }}: {{ p.createdBy }} · {{ p.createdAt | date:'d MMM yyyy' }}
+                  </p>
                   @if (p.steps.length === 0) {
                     <p class="pb__empty pb__empty--inline">
                       <ds-icon name="info" [size]="20" />
@@ -162,7 +163,7 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
       </table>
       </div>
     }
-  </ds-card>
+  </div>
 
   <div class="pb__mobile">
     @if (store.list().length === 0) {
@@ -241,7 +242,7 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
   }
 
   <!-- ── Runs ────────────────────────────────────────────── -->
-  <div class="pb__section-label ds-caption">{{ 'playbooks.runs.title' | translate }}</div>
+  <h2 class="pb__section-label ds-h3">{{ 'playbooks.runs.title' | translate }}</h2>
   @if (runsLoading()) {
     <p class="ds-body-sm pb__loading">{{ 'common.loading' | translate }}</p>
   } @else if (runsFailed()) {
@@ -256,23 +257,25 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
     </div>
   </ds-card>
   } @else {
-  <ds-card class="pb__desktop" padding="none">
+  <div class="pb__desktop">
     @if (activeRuns().length === 0) {
-      <p class="pb__empty">
-        <ds-icon name="pending_actions" [size]="32" />
-        <span>{{ 'playbooks.runs.empty' | translate }}</span>
-      </p>
+      <ds-card padding="none">
+        <p class="pb__empty">
+          <ds-icon name="pending_actions" [size]="32" />
+          <span>{{ 'playbooks.runs.empty' | translate }}</span>
+        </p>
+      </ds-card>
     } @else {
-      <div class="pb__scroll">
-      <table class="pb__table">
+      <div class="ds-table-wrap ds-table-wrap--fit">
+      <table class="ds-table">
         <thead>
           <tr>
             <th>{{ 'playbooks.runs.fields.name' | translate }}</th>
-            <th>{{ 'playbooks.runs.fields.playbook' | translate }}</th>
+            <th class="ds-table__p2">{{ 'playbooks.runs.fields.playbook' | translate }}</th>
             <th>{{ 'playbooks.runs.fields.startDate' | translate }}</th>
             <th>{{ 'playbooks.runs.fields.status' | translate }}</th>
-            <th>{{ 'playbooks.runs.fields.tasks' | translate }}</th>
-            <th>{{ 'playbooks.fields.author' | translate }}</th>
+            <th class="ds-table__num ds-table__p2">{{ 'playbooks.runs.fields.tasks' | translate }}</th>
+            <th class="ds-table__p3">{{ 'playbooks.fields.author' | translate }}</th>
             <th></th>
           </tr>
         </thead>
@@ -282,7 +285,7 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
               <td class="pb__name">
                 <a [routerLink]="'/runs/' + run.id" class="pb__run-link">{{ run.name }}</a>
               </td>
-              <td class="pb__muted">{{ run.playbookName }}</td>
+              <td class="pb__muted ds-table__p2">{{ run.playbookName }}</td>
               <td class="pb__muted">{{ run.startDate | date:'d MMM yyyy' }}</td>
               <td>
                 <ds-chip variant="neutral" size="sm"
@@ -292,26 +295,29 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
                   {{ ('playbooks.runs.status.' + run.status) | translate }}
                 </ds-chip>
               </td>
-              <td class="ds-tabular">{{ run.taskCount }}</td>
-              <td class="pb__muted">{{ run.createdBy }}</td>
+              <td class="ds-table__num ds-table__p2">{{ run.taskCount }}</td>
+              <td class="pb__muted ds-table__p3">{{ run.createdBy }}</td>
               <td>
                 <div class="pb__row-actions">
                   @if (run.status === 'active') {
                     @if (canManage(run.createdBy)) {
-                      <ds-button variant="secondary" size="sm" (click)="openReschedule(run)">
+                      <ds-button variant="secondary" size="sm" (click)="openReschedule(run)"
+                                 [ariaLabel]="'playbooks.runs.reschedule' | translate" [title]="'playbooks.runs.reschedule' | translate">
                         <ds-icon ds-button-leading name="edit_calendar" [size]="16" />
-                        {{ 'playbooks.runs.reschedule' | translate }}
+                        <span class="ds-table__p3">{{ 'playbooks.runs.reschedule' | translate }}</span>
                       </ds-button>
-                      <ds-button variant="danger" size="sm" [loading]="isPending(run.id)" (click)="cancelRun(run)">
+                      <ds-button variant="danger" size="sm" [loading]="isPending(run.id)" (click)="cancelRun(run)"
+                                 [ariaLabel]="'playbooks.runs.cancel' | translate" [title]="'playbooks.runs.cancel' | translate">
                         <ds-icon ds-button-leading name="cancel" [size]="16" />
-                        {{ 'playbooks.runs.cancel' | translate }}
+                        <span class="ds-table__p3">{{ 'playbooks.runs.cancel' | translate }}</span>
                       </ds-button>
                     }
                   }
                   @if (isAdmin()) {
-                    <ds-button variant="danger" size="sm" [loading]="isPending(run.id)" (click)="deleteRun(run)">
+                    <ds-button variant="danger" size="sm" [loading]="isPending(run.id)" (click)="deleteRun(run)"
+                               [ariaLabel]="'playbooks.runs.delete' | translate" [title]="'playbooks.runs.delete' | translate">
                       <ds-icon ds-button-leading name="delete_forever" [size]="16" />
-                      {{ 'playbooks.runs.delete' | translate }}
+                      <span class="ds-table__p3">{{ 'playbooks.runs.delete' | translate }}</span>
                     </ds-button>
                   }
                 </div>
@@ -322,7 +328,7 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
       </table>
       </div>
     }
-  </ds-card>
+  </div>
 
   <div class="pb__mobile">
     @if (activeRuns().length === 0) {
@@ -377,7 +383,8 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
     }
   </div>
   }
-</div>
+  <p class="pb__hint ds-hint ds-hide-phone">{{ 'playbooks.hint' | translate }}</p>
+</ds-page>
 
 <!-- ── Instantiate modal ───────────────────────────────── -->
 <ds-modal [open]="!!instantiateTarget()" size="md" (closed)="instantiateTarget.set(null)"
@@ -476,12 +483,8 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
 </ds-modal>
   `,
   styles: [`
-    .pb { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1400px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .pb { padding: 2rem; } }
-    .pb__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-    .pb__title { margin: 0.125rem 0 0; }
-    .pb__hint { color: var(--text-secondary); max-width: 60ch; margin: 0; }
-    .pb__section-label { color: var(--text-muted); letter-spacing: 0.06em; text-transform: uppercase; margin-top: 0.5rem; }
+    .pb__hint { max-width: 70ch; margin: 0; }
+    .pb__section-label { margin: 0.75rem 0 -0.25rem; }
 
     /* ── Create form ── */
     .pb__form { background: var(--surface-raised); border-radius: var(--radius-md); box-shadow: var(--shadow-card); padding: 1.25rem; display: flex; flex-direction: column; gap: 0.875rem; }
@@ -516,23 +519,11 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
     .pb__error { display: flex; align-items: center; gap: 0.375rem; color: var(--status-blocked-fg); font-size: 0.8125rem; }
 
     /* ── Tables ── */
-    .pb__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .pb__table thead th {
-      text-align: left;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600; font-size: 0.6875rem;
-      letter-spacing: 0.06em; text-transform: uppercase;
-      color: var(--text-muted);
-      padding: 0.625rem 0.875rem;
-      background: var(--surface-sunken);
-    }
-    .pb__table tbody td { padding: 0.625rem 0.875rem; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
-    .pb__table tbody tr:last-child td { border-bottom: none; }
     .pb__name  { color: var(--text-primary); font-weight: 500; }
     /* Flex lives on an inner div — display:flex on a <td> drops it out of
        the table layout (row heights and borders stop lining up). */
     .pb__name-in { display: flex; align-items: center; gap: 0.375rem; }
-    .pb__scroll { overflow-x: auto; }
+    .pb__detail-meta { margin: 0 0 0.375rem; color: var(--text-secondary); font-size: 0.8125rem; }
     .pb__loading { color: var(--text-muted); margin: 0; }
     .pb__lib-row { cursor: pointer; }
     .pb__lib-row:hover td { background: var(--surface-sunken); }

@@ -23,12 +23,12 @@ import { bindQueryParams } from '../../core/list-query';
 
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
-import { SelectComponent, DsSelectOption } from '../../../ui/primitives/select.component';
-import { ToggleChipComponent } from '../../../ui/primitives/toggle-chip.component';
-import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
+import { DsSelectOption } from '../../../ui/primitives/select.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
+import { DsFilter, DsFilterChange } from '../../../ui/toolbar-filters';
 import { scrollIntoView } from '../../../ui/scroll';
 import { DocAccessBadgeComponent } from './doc-access-badge.component';
 import {
@@ -78,60 +78,34 @@ const CONTENT_DEBOUNCE_MS = 250;
   selector: 'op-wiki',
   imports: [
     NgTemplateOutlet, FormsModule, RouterLink, TranslateModule,
-    CardComponent, IconComponent, EyebrowComponent, ButtonComponent, SearchBoxComponent, SelectComponent,
-    ToggleChipComponent, FilterSheetComponent, FilterToggleComponent, DocAccessBadgeComponent,
+    CardComponent, IconComponent, ButtonComponent, PageComponent, SearchBoxComponent, ToolbarComponent,
+    DocAccessBadgeComponent,
     ModalComponent, InputComponent, DocAccessComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="cat">
-      <header class="cat__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="process" labelKey="wiki.eyebrow" />
-          <h1 class="ds-h1 cat__title">{{ 'wiki.title' | translate }}</h1>
-        </div>
-        <div class="cat__head-actions">
-          @if (canAddSection()) {
-            <ds-button variant="secondary" size="sm" (click)="addSection()">
-              <ds-icon ds-button-leading name="create_new_folder" [size]="18" />
-              <span class="ds-label-wide">{{ 'wiki.rubrics.addSection' | translate }}</span>
-            </ds-button>
-          }
-          @if (canImport()) {
-            <ds-button variant="secondary" size="sm" routerLink="/wiki/import">
-              <ds-icon ds-button-leading name="download" [size]="18" />
-              <span class="ds-label-wide">{{ 'wiki.docs.importButton' | translate }}</span>
-            </ds-button>
-          }
-        </div>
-      </header>
+    <ds-page [heading]="'wiki.title' | translate">
+      <ng-container ngProjectAs="[ds-page-actions]">
+        @if (canAddSection()) {
+          <ds-button variant="secondary" size="toolbar" (click)="addSection()"
+                     [ariaLabel]="'wiki.rubrics.addSection' | translate">
+            <ds-icon ds-button-leading name="create_new_folder" [size]="18" />
+            <span class="ds-label-wide">{{ 'wiki.rubrics.addSection' | translate }}</span>
+          </ds-button>
+        }
+        @if (canImport()) {
+          <ds-button variant="secondary" size="toolbar" routerLink="/wiki/import"
+                     [ariaLabel]="'wiki.docs.importButton' | translate">
+            <ds-icon ds-button-leading name="download" [size]="18" />
+            <span class="ds-label-wide">{{ 'wiki.docs.importButton' | translate }}</span>
+          </ds-button>
+        }
+      </ng-container>
 
-      <div class="cat__toolbar">
-        <ds-search-box class="cat__search" [(value)]="query"
+      <ds-toolbar [filters]="filters()" (filterChange)="applyFilter($event)" (reset)="resetFilters()">
+        <ds-search-box size="toolbar" [(value)]="query"
                        [placeholder]="'wiki.catalog.searchPlaceholder' | translate" />
-        <ds-filter-toggle class="cat__filter-toggle" [sheet]="filters" />
-      </div>
-
-      <ds-filter-sheet #filters="dsFilterSheet"
-                       [heading]="'ds.filterSheet.heading' | translate"
-                       [count]="filterCount()"
-                       (reset)="resetFilters()">
-        <div class="cat__sheet">
-          <ds-select class="cat__sheet-field"
-                     [label]="'wiki.catalog.filters.type' | translate"
-                     [options]="typeOptions()" [clearable]="true"
-                     [placeholder]="'wiki.catalog.filters.anyType' | translate"
-                     [ngModel]="type()" (ngModelChange)="type.set($event ?? '')" />
-          <ds-select class="cat__sheet-field"
-                     [label]="'wiki.catalog.filters.source' | translate"
-                     [options]="sourceOptions()" [clearable]="true"
-                     [placeholder]="'wiki.catalog.filters.anySource' | translate"
-                     [ngModel]="source()" (ngModelChange)="source.set($event ?? '')" />
-          <ds-toggle-chip [pressed]="contentOnly()" (pressedChange)="contentOnly.set($event)">
-            {{ 'wiki.catalog.filters.contentOnly' | translate }}
-          </ds-toggle-chip>
-        </div>
-      </ds-filter-sheet>
+      </ds-toolbar>
 
       @if (documents.error()) {
         <ds-card padding="md">
@@ -262,7 +236,7 @@ const CONTENT_DEBOUNCE_MS = 250;
           }
         </section>
       </div>
-    </div>
+    </ds-page>
 
     <ng-template #shelfList>
       <ul class="cat__shelves" role="list">
@@ -396,21 +370,6 @@ const CONTENT_DEBOUNCE_MS = 250;
     </ds-modal>
   `,
   styles: [`
-    .cat { padding: 1.25rem; display: flex; flex-direction: column; gap: 0.875rem; max-width: 1200px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .cat { padding: 2rem; gap: 1rem; } }
-
-    .cat__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.875rem; }
-    .cat__head-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    @media (max-width: 767.98px) { .cat__head { flex-wrap: nowrap; align-items: center; } }
-    .cat__title { margin: 0.125rem 0 0; }
-
-    .cat__toolbar { display: flex; align-items: center; gap: 0.5rem; }
-    .cat__search { flex: 1 1 100%; min-width: 0; }
-    @media (min-width: 768px) { .cat__search { flex: 0 1 28rem; } }
-    .cat__filter-toggle { margin-left: auto; }
-    .cat__sheet { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
-    .cat__sheet-field { flex: 1 1 14rem; max-width: 20rem; }
-
     .cat__error { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--status-blocked-fg); margin: 0; }
     .cat__muted { color: var(--text-muted); margin: 0; }
 
@@ -419,7 +378,10 @@ const CONTENT_DEBOUNCE_MS = 250;
 
     .cat__nav { display: flex; flex-direction: column; gap: 0.25rem; }
     @media (min-width: 1024px) {
-      .cat__nav { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow-y: auto; }
+      .cat__nav {
+        position: sticky; top: calc(var(--page-head, 0px) + 0.5rem);
+        max-height: calc(100dvh - var(--page-head, 0px) - 1rem); overflow-y: auto;
+      }
     }
     .cat__shelves { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
     .cat__shelves-head { margin: 0.75rem 0 0.25rem; padding-inline: 0.5rem; color: var(--text-muted); }
@@ -652,6 +614,22 @@ export class WikiComponent {
       .map((s) => ({ value: s, label: this.sourceName(s) }))
       .sort((a, b) => a.label.localeCompare(b.label, 'uk'));
   });
+
+  protected readonly filters = computed<DsFilter[]>(() => {
+    this.langTick();
+    const t = (key: string) => this.translate.instant('wiki.catalog.filters.' + key) as string;
+    return [
+      { key: 'type', kind: 'one', group: 'what', label: t('type'), options: this.typeOptions(), value: this.type() },
+      { key: 'src', kind: 'one', group: 'what', label: t('source'), options: this.sourceOptions(), value: this.source() },
+      { key: 'content', kind: 'flag', group: 'state', label: t('contentOnly'), value: this.contentOnly() },
+    ];
+  });
+
+  protected applyFilter(change: DsFilterChange): void {
+    if ('type' in change) this.type.set(change['type']);
+    if ('src' in change) this.source.set(change['src']);
+    if ('content' in change) this.contentOnly.set(change['content'] === '1');
+  }
 
   constructor() {
     this.documents.load().subscribe({ error: () => undefined });

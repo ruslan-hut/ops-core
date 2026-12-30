@@ -81,8 +81,18 @@
  * so a record docked beside the list drops columns the way a narrow window
  * does. Nothing fixed-position may live inside a --fit wrapper. */
 .ds-table-wrap--fit { container-type: inline-size; }
-@container (max-width: 1179.98px) { .ds-table .ds-table__p3 { display: none; } }
+@container (max-width: 1179.98px) {
+  .ds-table .ds-table__p3 { display: none; }
+  /* A row action whose label dropped: a square icon button, named by ariaLabel. */
+  .ds-table .ds-btn:has(.ds-table__p3) { width: 32px; padding: 0; gap: 0; justify-content: center; }
+}
 @container (max-width: 759.98px) { .ds-table .ds-table__p2 { display: none; } }
+/* What the --p2 columns said, as a line under the name — for a list whose rows
+ * open no record to read it in. */
+.ds-table .ds-table__folded { display: none; }
+@container (max-width: 759.98px) {
+  .ds-table .ds-table__folded { display: block; color: var(--text-secondary); font-size: 0.75rem; font-weight: 400; overflow-wrap: anywhere; }
+}
 
 /* A row that opens a record, and the one that is open. */
 .ds-table .ds-table__row--link { cursor: pointer; }

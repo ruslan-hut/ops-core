@@ -3,7 +3,9 @@ import { SegComponent } from '../../../ui/primitives/seg.component';
 import type { DsSegOption } from '../../../ui/primitives/seg.component';
 import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
 import { matchesQuery } from '../../../ui/search';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
+import { scrollIntoView } from '../../../ui/scroll';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -23,40 +25,38 @@ import { ToastService } from '../../../ui/primitives/toast.service';
 
 import { FieldHelpDirective, HelpTipComponent, PersonPickerComponent } from '../../../ui';
 
-import { ownedBy } from '../library/library.view';
+import { LibraryAction, LibraryViewHost, ownedBy } from '../library/library.view';
 
 @Component({
   selector: 'op-recurring',
-  standalone: true,
-  imports: [SegComponent, SearchBoxComponent, 
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    SegComponent, SearchBoxComponent, ToolbarComponent,
     FormsModule, RouterLink, TranslateModule,
     CardComponent, ButtonComponent, TooltipDirective, ChipComponent, IconComponent,
     FieldHelpDirective, HelpTipComponent, PersonPickerComponent,
   ],
   template: `
     <div class="rec">
-      <!-- Toolbar only: the page header belongs to the Library screen.
-           Hidden while the educational empty state is up — that card
-           carries its own "new routine" call to action, and two identical
-           primary buttons one above the other read as a rendering bug. -->
+      <!-- Toolbar only: the page header belongs to the Library screen, with
+           this view's button in it (headerAction). Nothing to narrow while
+           the educational empty state is up. -->
       @if (!showIntro()) {
-        <div class="rec__head">
-          <ds-search-box class="rec__search" [(value)]="query"
+        <ds-toolbar>
+          <span ngProjectAs="[ds-toolbar-scope]" class="rec__scope">
+            <ds-seg [inline]="true" iconOnly="mobile" [options]="scopeOptions()"
+                    [value]="onlyMine() ? 'mine' : 'all'"
+                    [ariaLabel]="'library.scope.label' | translate"
+                    (change)="onlyMine.set($event === 'mine')" />
+            <ds-help-tip class="ds-hide-phone" [text]="'fieldHelp.recurring.onlyMine' | translate" />
+          </span>
+          <ds-search-box size="toolbar" [(value)]="query"
                          [placeholder]="'recurring.search.placeholder' | translate" />
-          <ds-seg [inline]="true" iconOnly="mobile" [options]="scopeOptions()"
-                  [value]="onlyMine() ? 'mine' : 'all'"
-                  [ariaLabel]="'library.scope.label' | translate"
-                  (change)="onlyMine.set($event === 'mine')" />
-          <ds-help-tip class="ds-hide-phone" [text]="'fieldHelp.recurring.onlyMine' | translate" />
-          <ds-button class="rec__new" (click)="showForm.set(!showForm())" variant="primary" size="sm">
-            <ds-icon ds-button-leading [name]="showForm() ? 'close' : 'add'" [size]="18" />
-            <span class="ds-label-wide">{{ (showForm() ? 'common.close' : 'recurring.newRoutine') | translate }}</span>
-          </ds-button>
-        </div>
+        </ds-toolbar>
       }
 
       @if (showForm()) {
-        <form (submit)="submit($event)" class="rec__form">
+        <form #formEl (submit)="submit($event)" class="rec__form">
           <p class="ds-hint rec__intro-hint">{{ 'recurring.hints.intro' | translate }}</p>
           <div class="rec__row rec__row--2">
             <label class="rec__field">
@@ -240,17 +240,17 @@ import { ownedBy } from '../library/library.view';
       }
 
       @if (visible().length > 0) {
-        <ds-card class="rec__desktop" padding="none">
-          <table class="rec__table">
+        <div class="ds-table-wrap ds-table-wrap--fit rec__desktop">
+          <table class="ds-table">
             <thead>
               <tr>
                 <th>{{ 'task.fields.status' | translate }}</th>
                 <th>{{ 'recurring.fields.title' | translate }}</th>
-                <th>{{ 'recurring.fields.responsible' | translate }}</th>
+                <th class="ds-table__p2">{{ 'recurring.fields.responsible' | translate }}</th>
                 <th>{{ 'recurring.fields.schedule' | translate }}</th>
                 <th>{{ 'recurring.fields.time' | translate }}</th>
-                <th>{{ 'task.fields.priority' | translate }}</th>
-                <th>{{ 'recurring.lastGenerated' | translate }}</th>
+                <th class="ds-table__p2">{{ 'task.fields.priority' | translate }}</th>
+                <th class="ds-table__p2">{{ 'recurring.lastGenerated' | translate }}</th>
                 <th></th>
               </tr>
             </thead>
@@ -265,21 +265,28 @@ import { ownedBy } from '../library/library.view';
                       {{ (r.active ? 'recurring.active' : 'recurring.paused') | translate }}
                     </button>
                   </td>
-                  <td class="rec__name">{{ r.title }}</td>
-                  <td class="rec__muted">{{ peopleLabel(r) }}</td>
+                  <td class="rec__name">
+                    {{ r.title }}
+                    <span class="ds-table__folded">
+                      {{ peopleLabel(r) }} · {{ ('task.priority.' + r.priority) | translate }}
+                      @if (r.lastCreated) { · {{ 'recurring.lastGenerated' | translate }}: {{ r.lastCreated }} }
+                    </span>
+                  </td>
+                  <td class="rec__muted ds-table__p2">{{ peopleLabel(r) }}</td>
                   <td class="rec__muted">{{ scheduleLabel(r) }}</td>
-                  <td class="ds-tabular ds-mono">{{ r.time }}</td>
-                  <td>
+                  <td class="ds-tabular">{{ r.time }}</td>
+                  <td class="ds-table__p2">
                     <ds-chip variant="priority" [token]="r.priority" size="sm">
                       {{ ('task.priority.' + r.priority) | translate }}
                     </ds-chip>
                   </td>
-                  <td class="rec__muted">{{ r.lastCreated || '—' }}</td>
+                  <td class="rec__muted ds-table__p2">{{ r.lastCreated || '—' }}</td>
                   <td class="rec__actions-cell">
                     @if (canManage(r.createdBy)) {
-                      <ds-button variant="danger" size="sm" [loading]="isPending(r.id)" [disabled]="isPending(r.id)" (click)="remove(r.id)">
+                      <ds-button variant="danger" size="sm" [loading]="isPending(r.id)" [disabled]="isPending(r.id)" (click)="remove(r.id)"
+                                 [ariaLabel]="'common.delete' | translate" [title]="'common.delete' | translate">
                         <ds-icon ds-button-leading name="delete" [size]="16" />
-                        {{ 'common.delete' | translate }}
+                        <span class="ds-table__p3">{{ 'common.delete' | translate }}</span>
                       </ds-button>
                     }
                   </td>
@@ -287,7 +294,7 @@ import { ownedBy } from '../library/library.view';
               }
             </tbody>
           </table>
-        </ds-card>
+        </div>
 
         <div class="rec__mobile">
           @for (r of visible(); track r.id) {
@@ -335,8 +342,8 @@ import { ownedBy } from '../library/library.view';
     </div>
   `,
   styles: [`
-    .rec { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1200px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .rec { padding: 2rem; } }
+    .rec { display: flex; flex-direction: column; gap: 1rem; }
+    .rec__scope { --seg-accent: var(--text-primary); display: inline-flex; align-items: center; gap: 0.25rem; }
     .rec__loading { color: var(--text-muted); margin: 0; }
     .rec__empty {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
@@ -344,10 +351,9 @@ import { ownedBy } from '../library/library.view';
       text-align: center;
     }
 
-    .rec__head { display: flex; align-items: center; gap: 0.5rem; }
-    .rec__search { flex: 1 1 auto; min-width: 0; max-width: 28rem; }
-    .rec__new { margin-left: auto; }
     .rec__form {
+      max-width: 60rem;
+      scroll-margin-top: calc(var(--page-head, 0px) + 1rem);
       display: flex; flex-direction: column; gap: 0.75rem;
       padding: 1.25rem;
       background: var(--surface-raised);
@@ -382,24 +388,7 @@ import { ownedBy } from '../library/library.view';
     }
     .rec__actions { display: flex; gap: 0.5rem; }
 
-    .rec__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .rec__table thead th {
-      text-align: left;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600;
-      font-size: 0.6875rem;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      padding: 0.625rem 0.875rem;
-      background: var(--surface-sunken);
-    }
-    .rec__table tbody td {
-      padding: 0.625rem 0.875rem;
-      border-bottom: 1px solid var(--border-subtle);
-    }
-    .rec__table tbody tr:last-child td { border-bottom: none; }
-    .rec__name  { color: var(--text-primary); font-weight: 500; }
+    .rec__name  { min-width: 9rem; color: var(--text-primary); font-weight: 500; }
     .rec__muted { color: var(--text-secondary); font-size: 0.8125rem; }
     .rec__intro-hint { max-width: 60ch; margin-bottom: 0.5rem; }
 
@@ -494,7 +483,7 @@ import { ownedBy } from '../library/library.view';
     .rec__desktop { display: none; }
     .rec__mobile { display: flex; flex-direction: column; gap: 0.625rem; }
     @media (min-width: 768px) {
-      .rec__desktop { display: block; overflow-x: auto; }
+      .rec__desktop { display: block; }
       .rec__mobile { display: none; }
     }
     .rec__card-head {
@@ -517,7 +506,7 @@ import { ownedBy } from '../library/library.view';
     .rec__card-actions { display: flex; justify-content: flex-end; }
   `]
 })
-export class RecurringComponent implements OnInit {
+export class RecurringComponent implements OnInit, LibraryViewHost {
   readonly store = inject(RecurringStore);
   private readonly session = inject(SessionStore);
   protected readonly people = inject(PeopleStore);
@@ -532,6 +521,25 @@ export class RecurringComponent implements OnInit {
    *  the page's call to action while it is showing. */
   readonly showIntro = computed(() =>
     this.loaded() && this.store.list().length === 0 && !this.showForm());
+  /** The header's button, off while the intro shows its own. */
+  readonly headerAction = computed<LibraryAction | null>(() => this.showIntro() ? null : {
+    labelKey: this.showForm() ? 'common.close' : 'recurring.newRoutine',
+    icon: this.showForm() ? 'close' : 'add',
+    run: () => this.toggleForm(),
+  });
+  private readonly formRef = viewChild<ElementRef<HTMLElement>>('formEl');
+  private readonly injector = inject(Injector);
+
+  /** The button is pinned, the form is not: opening it goes to it. */
+  private toggleForm(): void {
+    this.showForm.update((v) => !v);
+    if (!this.showForm()) return;
+    afterNextRender(() => {
+      const form = this.formRef()?.nativeElement;
+      scrollIntoView(form, 'start');
+      form?.querySelector('input')?.focus({ preventScroll: true });
+    }, { injector: this.injector });
+  }
   /** Gate for the intro: until the first answer lands, an empty list means
    *  "still asking", not "you have none". A cached list counts as loaded. */
   readonly loaded = signal(false);

@@ -1,6 +1,6 @@
 # Screen layout
 
-Status: **accepted** (2026-12-29). Step 1 is built: Payment requests, My tasks and Today stand on the frame, and of step 2 Notifications. A new screen starts on it; a screen that is not moved yet keeps its old layout until its step (§ 6). Tokens, fonts, colours and the other primitives stay as they are: this is about where things stand on a screen.
+Status: **accepted** (2026-12-29). Steps 1 and 2 are built: the lists stand on the frame, except the Work table, which moves with its host in step 3. A new screen starts on it; a screen that is not moved yet keeps its old layout until its step (§ 6). Tokens, fonts, colours and the other primitives stay as they are: this is about where things stand on a screen.
 
 Out of scope: the Marketing section (`features/influence`, a documented exception) and the sign-in / password pages.
 
@@ -60,7 +60,7 @@ A screen picks a kind; it does not change the kind's rules.
 
 ### Table columns
 
-Every column has a priority. 1 is always shown, 2 from a 760px list, 3 from 1180px. Spare width goes to columns, not to a stretched title. What a narrow list hides is in the record. Below 768px a table is still a card list (R2).
+Every column has a priority. 1 is always shown, 2 from a 760px list, 3 from 1180px. Spare width goes to columns, not to a stretched title. What a narrow list hides is in the record. A row with no record says it in a line under the name (`ds-table__folded`), or in the row it expands to. A row action keeps its icon and drops its label below 1180px (`ds-table__p3` on the label), with `[ariaLabel]` and `title` naming it. Below 768px a table is still a card list (R2).
 
 ## 4. Where new things go
 
@@ -95,8 +95,8 @@ A sidebar entry is only for a new kind of object.
 Each step ships on its own; screens not moved yet keep working.
 
 1. The frame and a pilot: Payment requests, My tasks, Today. **Done.**
-2. The other lists. Notifications is done.
-3. Records and canvases.
+2. The other lists: Notifications, Review, Security, 1C audit, BP, Projects, Materials, Playbooks, Library, Wiki. **Done.** Their records still open as pages of their own: docking comes with the records.
+3. Records and canvases, the Work table with them (it shares a host with the board, calendar and timeline).
 4. Summaries and forms.
 5. Administration: caps go, Fira Sans and density stay.
 

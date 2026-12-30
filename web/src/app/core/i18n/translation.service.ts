@@ -13,6 +13,7 @@ export class TranslationService {
   private readonly translate = inject(TranslateService);
 
   readonly lang = signal<Language>(this.detectInitial());
+  private wanted: Language = this.lang();
 
   constructor() {
     this.translate.addLangs([...SUPPORTED_LANGUAGES]);
@@ -26,7 +27,12 @@ export class TranslationService {
     });
   }
 
-  setLang(l: Language): void { this.lang.set(l); }
+  /** The signal moves once the dictionary is there: a computed that reads
+   *  `lang()` and then `t()` would otherwise keep the old language's words. */
+  setLang(l: Language): void {
+    this.wanted = l;
+    this.translate.use(l).subscribe({ next: () => { if (this.wanted === l) this.lang.set(l); } });
+  }
 
   /** Synchronous lookup — prefer the `t` pipe in templates. */
   t(key: string, params?: Record<string, unknown>): string {

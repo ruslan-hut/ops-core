@@ -15,6 +15,8 @@ interface FilterBase {
  *  chip and the count from this. */
 export type DsFilter =
   | (FilterBase & { kind: 'one'; options: readonly DsSelectOption[]; value: string })
+  /** Several of a long list; its change is read with `manyValues`. */
+  | (FilterBase & { kind: 'many'; options: readonly DsSelectOption[]; value: readonly string[] })
   | (FilterBase & { kind: 'flag'; value: boolean })
   /** Two calendar days, YYYY-MM-DD; '' is an open end. */
   | (FilterBase & { kind: 'period'; fromKey: string; toKey: string; from: string; to: string });
@@ -31,6 +33,13 @@ export interface ActiveFilter {
   clear: DsFilterChange;
 }
 
+/** Not a comma: a value may be a name with one in it. */
+const MANY_SEP = '\u001f';
+
+/** The values of a `many` filter as its change carries them, and back. */
+export function manyParam(values: readonly string[]): string { return values.join(MANY_SEP); }
+export function manyValues(param: string): string[] { return param ? param.split(MANY_SEP) : []; }
+
 /** More fields than this and the panel shows them under group captions. */
 export const UNGROUPED_MAX = 6;
 
@@ -42,6 +51,11 @@ export function activeFilters(filters: readonly DsFilter[], day: (iso: string) =
       if (!f.from && !f.to) continue;
       const text = f.from === f.to ? day(f.from) : `${f.from ? day(f.from) : '…'} – ${f.to ? day(f.to) : '…'}`;
       out.push({ key: f.key, label: f.label, text, clear: { [f.fromKey]: '', [f.toKey]: '' } });
+    } else if (f.kind === 'many') {
+      if (!f.value.length) continue;
+      const first = f.options.find((o) => o.value === f.value[0])?.label ?? f.value[0];
+      const text = f.value.length > 1 ? `${first} +${f.value.length - 1}` : first;
+      out.push({ key: f.key, label: f.label, text, clear: { [f.key]: '' } });
     } else if (f.value) {
       const text = f.kind === 'flag' ? f.label : f.options.find((o) => o.value === f.value)?.label ?? f.value;
       out.push({ key: f.key, label: f.label, text, clear: { [f.key]: '' } });

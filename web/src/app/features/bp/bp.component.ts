@@ -3,7 +3,7 @@ import { SegComponent } from '../../../ui/primitives/seg.component';
 import type { DsSegOption } from '../../../ui/primitives/seg.component';
 import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
 import { matchesQuery } from '../../../ui/search';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -18,36 +18,33 @@ import { BpFormComponent } from './bp-form.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
 
 @Component({
   selector: 'op-bp',
-  standalone: true,
-  imports: [SegComponent, SearchBoxComponent, 
+  imports: [
     DatePipe, TranslateModule,
     BpFormComponent,
-    CardComponent, ButtonComponent, IconComponent, EyebrowComponent
+    ButtonComponent, CardComponent, IconComponent, PageComponent, SearchBoxComponent, SegComponent, ToolbarComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="bp">
-      <header class="bp__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="process" />
-          <h1 class="ds-h1 bp__title">{{ 'bp.title' | translate }}</h1>
-        </div>
-        <ds-button (click)="openCreate()" variant="primary" size="sm">
-          <ds-icon ds-button-leading name="add" [size]="18" />
-          <span class="ds-label-wide">{{ 'bp.createNew' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'bp.title' | translate">
+      <ds-button ngProjectAs="[ds-page-actions]" (click)="openCreate()" variant="primary" size="toolbar"
+                 [ariaLabel]="'bp.createNew' | translate">
+        <ds-icon ds-button-leading name="add" [size]="18" />
+        <span class="ds-label-wide">{{ 'bp.createNew' | translate }}</span>
+      </ds-button>
 
-      <div class="bp__toolbar">
-        <ds-seg [inline]="true" iconOnly="mobile" [options]="statusOptions()" [value]="activeStatus()"
+      <ds-toolbar>
+        <ds-seg ngProjectAs="[ds-toolbar-scope]" class="bp__scope" [inline]="true" iconOnly="mobile"
+                [options]="statusOptions()" [value]="activeStatus()"
                 [ariaLabel]="'bp.statusFilter' | translate"
                 (change)="activeStatus.set($any($event))" />
-        <ds-search-box class="bp__search" [(value)]="query"
+        <ds-search-box size="toolbar" [(value)]="query"
                        [placeholder]="'bp.search.placeholder' | translate" />
-      </div>
+      </ds-toolbar>
 
       @if (store.byStatus()[activeStatus()].length === 0 && loadState() === 'loading') {
         <ds-card padding="lg">
@@ -110,22 +107,10 @@ import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
       @if (editing(); as e) {
         <op-bp-form [bp]="e" (close)="editing.set(null)" />
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .bp {
-      padding: 1.25rem;
-      display: flex; flex-direction: column;
-      gap: 1rem;
-      max-width: 1200px; width: 100%; margin-inline: auto;
-    }
-    @media (min-width: 768px) { .bp { padding: 2rem; } }
-    .bp__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.75rem 1rem; }
-    @media (max-width: 767.98px) { .bp__head { flex-wrap: nowrap; align-items: center; } }
-    .bp__title { margin: 0.125rem 0 0; }
-    .bp__toolbar { display: flex; align-items: center; gap: 0.5rem; }
-    .bp__search { flex: 1 1 auto; min-width: 0; max-width: 28rem; }
-
+    .bp__scope { --seg-accent: var(--text-primary); }
 
     .bp__empty {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
@@ -134,22 +119,23 @@ import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
 
     .bp__grid {
       display: grid; gap: 0.75rem;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
-    @media (min-width: 768px) { .bp__grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (min-width: 768px) { .bp__grid { grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); } }
     .bp__card {
       display: flex; gap: 0.75rem;
       padding: 0.875rem 1rem;
       background: var(--surface-raised);
-      border: 1px solid var(--border-subtle);
+      border: none;
       border-radius: var(--radius-md);
-      box-shadow: var(--shadow-1);
+      box-shadow: var(--shadow-card);
+      font: inherit;
       cursor: pointer;
       text-align: left;
-      transition: transform var(--motion-fast) var(--motion-ease),
-                  box-shadow var(--motion-base) var(--motion-ease);
+      transition: box-shadow var(--motion-base) var(--motion-ease);
     }
-    .bp__card:hover { transform: translateY(-1px); box-shadow: var(--shadow-2); }
+    .bp__card:hover { box-shadow: var(--shadow-card-hover); }
+    .bp__card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .bp__card-main  { flex: 1; min-width: 0; }
     .bp__card-title { font-size: 0.9375rem; font-weight: 600; color: var(--text-primary); }
     .bp__card-meta  { font-size: 0.6875rem; color: var(--text-muted); margin-top: 0.125rem; }

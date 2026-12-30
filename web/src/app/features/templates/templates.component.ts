@@ -1,7 +1,8 @@
 import { bindQueryParams } from '../../core/list-query';
 import { SegComponent } from '../../../ui/primitives/seg.component';
 import type { DsSegOption } from '../../../ui/primitives/seg.component';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -25,8 +26,9 @@ import { ownedBy } from '../library/library.view';
 
 @Component({
   selector: 'op-templates',
-  standalone: true,
-  imports: [SegComponent, 
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    SegComponent, ToolbarComponent,
     DatePipe, FormsModule, TranslateModule,
     CardComponent, ButtonComponent, ChipComponent, IconComponent, ModalComponent,
     FieldHelpDirective, HelpTipComponent, SearchBoxComponent,
@@ -35,16 +37,17 @@ import { ownedBy } from '../library/library.view';
     <div class="tpl">
       <!-- The page header belongs to the Library screen that hosts this view. -->
 
-      <p class="tpl__hint ds-body-sm ds-hide-phone">{{ 'templates.hint' | translate }}</p>
-      <div class="tpl__bar">
-        <ds-search-box class="tpl__search" [(value)]="query"
+      <ds-toolbar>
+        <span ngProjectAs="[ds-toolbar-scope]" class="tpl__scope">
+          <ds-seg [inline]="true" iconOnly="mobile" [options]="scopeOptions()"
+                  [value]="onlyMine() ? 'mine' : 'all'"
+                  [ariaLabel]="'library.scope.label' | translate"
+                  (change)="onlyMine.set($event === 'mine')" />
+          <ds-help-tip class="ds-hide-phone" [text]="'fieldHelp.templates.onlyMine' | translate" />
+        </span>
+        <ds-search-box size="toolbar" [(value)]="query"
                        [placeholder]="'templates.search.placeholder' | translate" />
-        <ds-seg [inline]="true" iconOnly="mobile" [options]="scopeOptions()"
-                [value]="onlyMine() ? 'mine' : 'all'"
-                [ariaLabel]="'library.scope.label' | translate"
-                (change)="onlyMine.set($event === 'mine')" />
-        <ds-help-tip class="ds-hide-phone" [text]="'fieldHelp.templates.onlyMine' | translate" />
-      </div>
+      </ds-toolbar>
 
       @if (loading()) {
         <p class="ds-body-sm tpl__loading">{{ 'common.loading' | translate }}</p>
@@ -61,39 +64,47 @@ import { ownedBy } from '../library/library.view';
           </div>
         </ds-card>
       } @else {
-      <ds-card class="tpl__desktop" padding="none">
+      <div class="tpl__desktop">
         @if (visible().length === 0) {
-          <p class="tpl__empty">
-            <ds-icon name="folder_open" [size]="32" />
-            <span>{{ emptyKey() | translate }}</span>
-          </p>
+          <ds-card padding="none">
+            <p class="tpl__empty">
+              <ds-icon name="folder_open" [size]="32" />
+              <span>{{ emptyKey() | translate }}</span>
+            </p>
+          </ds-card>
         } @else {
-          <div class="tpl__scroll">
-          <table class="tpl__table">
+          <div class="ds-table-wrap ds-table-wrap--fit">
+          <table class="ds-table">
             <thead>
               <tr>
                 <th>{{ 'templates.fields.name' | translate }}</th>
-                <th>{{ 'templates.fields.process' | translate }}</th>
+                <th class="ds-table__p2">{{ 'templates.fields.process' | translate }}</th>
                 <th>{{ 'templates.fields.priority' | translate }}</th>
-                <th>{{ 'templates.fields.stepsCount' | translate }}</th>
-                <th>{{ 'templates.fields.author' | translate }}</th>
-                <th>{{ 'templates.fields.created' | translate }}</th>
+                <th class="ds-table__num ds-table__p2">{{ 'templates.fields.stepsCount' | translate }}</th>
+                <th class="ds-table__p2">{{ 'templates.fields.author' | translate }}</th>
+                <th class="ds-table__p2">{{ 'templates.fields.created' | translate }}</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               @for (t of visible(); track t.id) {
                 <tr>
-                  <td class="tpl__name">{{ t.name }}</td>
-                  <td class="tpl__muted">{{ t.processName || '—' }}</td>
+                  <td class="tpl__name">
+                    {{ t.name }}
+                    <span class="ds-table__folded">
+                      @if (t.processName) { {{ t.processName }} · }
+                      {{ 'templates.fields.stepsCount' | translate }}: {{ t.steps.length }} · {{ t.createdBy }} · {{ t.createdAt | date:'d MMM, HH:mm' }}
+                    </span>
+                  </td>
+                  <td class="tpl__muted ds-table__p2">{{ t.processName || '—' }}</td>
                   <td>
                     <ds-chip variant="priority" [token]="t.priority" size="sm">
                       {{ ('task.priority.' + t.priority) | translate }}
                     </ds-chip>
                   </td>
-                  <td class="ds-tabular">{{ t.steps.length }}</td>
-                  <td class="tpl__muted">{{ t.createdBy }}</td>
-                  <td class="tpl__muted">{{ t.createdAt | date:'d MMM, HH:mm' }}</td>
+                  <td class="ds-table__num ds-table__p2">{{ t.steps.length }}</td>
+                  <td class="tpl__muted ds-table__p2">{{ t.createdBy }}</td>
+                  <td class="tpl__muted ds-table__p2">{{ t.createdAt | date:'d MMM, HH:mm' }}</td>
                   <td>
                     <div class="tpl__actions">
                       <ds-button variant="secondary" size="sm" (click)="useTemplate(t)">
@@ -101,13 +112,15 @@ import { ownedBy } from '../library/library.view';
                         {{ 'templates.use' | translate }}
                       </ds-button>
                       @if (canManage(t.createdBy)) {
-                        <ds-button variant="ghost" size="sm" (click)="openEdit(t)">
+                        <ds-button variant="ghost" size="sm" (click)="openEdit(t)"
+                                   [ariaLabel]="'common.edit' | translate" [title]="'common.edit' | translate">
                           <ds-icon ds-button-leading name="edit" [size]="16" />
-                          {{ 'common.edit' | translate }}
+                          <span class="ds-table__p3">{{ 'common.edit' | translate }}</span>
                         </ds-button>
-                        <ds-button variant="ghost" size="sm" (click)="remove(t)">
+                        <ds-button variant="ghost" size="sm" (click)="remove(t)"
+                                   [ariaLabel]="'common.delete' | translate" [title]="'common.delete' | translate">
                           <ds-icon ds-button-leading name="delete" [size]="16" />
-                          {{ 'common.delete' | translate }}
+                          <span class="ds-table__p3">{{ 'common.delete' | translate }}</span>
                         </ds-button>
                       }
                     </div>
@@ -118,7 +131,7 @@ import { ownedBy } from '../library/library.view';
           </table>
           </div>
         }
-      </ds-card>
+      </div>
 
       <div class="tpl__mobile">
         @if (visible().length === 0) {
@@ -169,6 +182,7 @@ import { ownedBy } from '../library/library.view';
         }
       </div>
       }
+      <p class="tpl__hint ds-hint ds-hide-phone">{{ 'templates.hint' | translate }}</p>
 
       <!-- Edit modal — opens when editing(); contents driven by form{} -->
       <ds-modal [open]="editing() !== null" size="md" (closed)="closeEdit()"
@@ -258,39 +272,17 @@ import { ownedBy } from '../library/library.view';
     </div>
   `,
   styles: [`
-    .tpl { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1200px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .tpl { padding: 2rem; } }
-    @media (min-width: 768px) { .tpl__search { flex: 0 1 22rem; order: 0; } }
+    .tpl { display: flex; flex-direction: column; gap: 1rem; }
+    .tpl__scope { --seg-accent: var(--text-primary); display: inline-flex; align-items: center; gap: 0.25rem; }
 
     .tpl__empty {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
       padding: 2rem 1rem; color: var(--text-muted); font-size: 0.875rem;
     }
-    .tpl__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .tpl__table thead th {
-      text-align: left;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600;
-      font-size: 0.6875rem;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      padding: 0.625rem 0.875rem;
-      background: var(--surface-sunken);
-      border-bottom: 1px solid var(--border-subtle);
-    }
-    .tpl__table tbody td {
-      padding: 0.625rem 0.875rem;
-      border-bottom: 1px solid var(--border-subtle);
-    }
-    .tpl__table tbody tr:last-child td { border-bottom: none; }
-    .tpl__name  { color: var(--text-primary); font-weight: 500; }
-    .tpl__muted { color: var(--text-secondary); font-size: 0.8125rem; }
+    .tpl__name  { min-width: 10rem; color: var(--text-primary); font-weight: 500; }
+    .tpl__muted { overflow-wrap: anywhere; color: var(--text-secondary); font-size: 0.8125rem; }
     .tpl__actions { display: flex; gap: 0.375rem; justify-content: flex-end; }
-    .tpl__scroll { overflow-x: auto; }
-    .tpl__hint { color: var(--text-muted); max-width: 60ch; margin: 0; }
-    .tpl__bar { display: flex; align-items: center; gap: 0.5rem; }
-    .tpl__search { flex: 1 1 auto; min-width: 0; max-width: 28rem; }
+    .tpl__hint { max-width: 70ch; margin: 0; }
     .tpl__loading { color: var(--text-muted); }
 
     .tpl__desktop { display: none; }

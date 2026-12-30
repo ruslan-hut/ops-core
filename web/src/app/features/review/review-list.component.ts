@@ -1,15 +1,17 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { CardComponent } from '../../../ui/primitives/card.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
-import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
+import { DsSelectOption } from '../../../ui/primitives/select.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
+import { DsFilter } from '../../../ui/toolbar-filters';
+import { TranslationService } from '../../core/i18n/translation.service';
 import { bindQueryParams } from '../../core/list-query';
 import { ProjectsStore } from '../../state/projects.store';
 import { ReviewSummary, ReviewsStore } from '../../state/reviews.store';
@@ -23,27 +25,17 @@ import { ReviewCountsComponent } from './review-counts.component';
 @Component({
   selector: 'op-review-list',
   imports: [
-    DatePipe, FormsModule, RouterLink, TranslateModule,
-    CardComponent, EyebrowComponent, IconComponent, ButtonComponent, SearchBoxComponent, SelectComponent,
+    DatePipe, RouterLink, TranslateModule,
+    CardComponent, IconComponent, ButtonComponent, PageComponent, SearchBoxComponent, ToolbarComponent,
     ReviewCountsComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="rv">
-      <header class="rv__head">
-        <ds-eyebrow class="ds-hide-phone" domain="work" />
-        <h1 class="ds-h1 rv__title">{{ 'review.title' | translate }}</h1>
-      </header>
-
-      <div class="rv__toolbar">
-        <ds-search-box class="rv__search" [value]="search()" (valueChange)="setSearch($event)"
+    <ds-page [heading]="'review.title' | translate">
+      <ds-toolbar [filters]="filters()" (filterChange)="project.set($event['project'])" (reset)="project.set('')">
+        <ds-search-box size="toolbar" [value]="search()" (valueChange)="setSearch($event)"
                        [placeholder]="'review.search' | translate" />
-        @if (projectOptions().length > 0) {
-          <ds-select class="rv__project" [options]="projectOptions()" [clearable]="true"
-                     [placeholder]="'review.allProjects' | translate"
-                     [ngModel]="project()" (ngModelChange)="project.set($event || '')" />
-        }
-      </div>
+      </ds-toolbar>
 
       @if (loading() && rows().length === 0) {
         <p class="rv__state">{{ 'common.loading' | translate }}</p>
@@ -63,14 +55,14 @@ import { ReviewCountsComponent } from './review-counts.component';
           </div>
         </ds-card>
       } @else {
-        <ds-card class="rv__desktop" padding="none">
-          <table class="rv__table">
+        <div class="ds-table-wrap ds-table-wrap--fit rv__desktop">
+          <table class="ds-table rv__table">
             <thead>
               <tr>
                 <th>{{ 'review.col.report' | translate }}</th>
-                <th>{{ 'review.col.projects' | translate }}</th>
+                <th class="ds-table__p2">{{ 'review.col.projects' | translate }}</th>
                 <th>{{ 'review.col.findings' | translate }}</th>
-                <th class="rv__date">{{ 'review.col.updated' | translate }}</th>
+                <th class="ds-table__num">{{ 'review.col.updated' | translate }}</th>
               </tr>
             </thead>
             <tbody>
@@ -80,14 +72,14 @@ import { ReviewCountsComponent } from './review-counts.component';
                     <a class="rv__link" [routerLink]="['/review', r.id]">{{ r.title }}</a>
                     @if (r.summary) { <div class="rv__sub">{{ r.summary }}</div> }
                   </td>
-                  <td class="rv__sub">{{ projectNames(r) || '—' }}</td>
+                  <td class="rv__sub ds-table__p2">{{ projectNames(r) || '—' }}</td>
                   <td><op-review-counts [counts]="r.counts" /></td>
-                  <td class="rv__date rv__sub ds-tabular">{{ r.updatedAt | date: 'd MMM y' }}</td>
+                  <td class="rv__sub ds-table__num">{{ r.updatedAt | date: 'd MMM y' }}</td>
                 </tr>
               }
             </tbody>
           </table>
-        </ds-card>
+        </div>
 
         <ul class="rv__mobile">
           @for (r of rows(); track r.id) {
@@ -103,33 +95,19 @@ import { ReviewCountsComponent } from './review-counts.component';
           }
         </ul>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .rv { padding: 1rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1100px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .rv { padding: 1.5rem 2rem; } }
-    .rv__head { display: flex; flex-direction: column; gap: 0.125rem; }
-    .rv__title { margin: 0; }
-    /* One row on every width: search takes what the project pick leaves. */
-    .rv__toolbar { display: flex; align-items: center; gap: 0.5rem; }
-    .rv__search { flex: 1 1 0; min-width: 0; }
-    .rv__project { flex: 0 1 45%; min-width: 0; max-width: 320px; }
     .rv__state {
       display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
       margin: 0; padding: 1.5rem 0; text-align: center; color: var(--text-secondary);
     }
-    .rv__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .rv__table thead th {
-      padding: 0.625rem 1rem; text-align: left; font-family: var(--font-compact-narrow);
-      font-weight: 500; font-size: 0.75rem; color: var(--text-secondary);
-      background: var(--surface-sunken);
-    }
-    .rv__table tbody td { padding: 0.875rem 1rem; vertical-align: top; }
-    .rv__table .rv__date { text-align: right; white-space: nowrap; }
-    .rv__link { color: var(--accent); font-weight: 500; text-decoration: none; }
+    .rv__table tbody td { vertical-align: top; }
+    .rv__link { color: var(--accent-soft-fg); font-weight: 600; text-decoration: none; }
     .rv__link:hover { text-decoration: underline; }
     .rv__link:focus-visible, .rv__card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .rv__sub { font-size: 0.8125rem; color: var(--text-secondary); }
+    div.rv__sub { max-width: 48rem; }
     .rv__desktop { display: none; }
     .rv__mobile { display: flex; flex-direction: column; gap: 0.625rem; list-style: none; margin: 0; padding: 0; }
     .rv__card {
@@ -149,6 +127,7 @@ import { ReviewCountsComponent } from './review-counts.component';
 export class ReviewListComponent {
   private readonly store = inject(ReviewsStore);
   private readonly projects = inject(ProjectsStore);
+  private readonly i18n = inject(TranslationService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly search = signal('');
@@ -169,6 +148,13 @@ export class ReviewListComponent {
       .filter((p) => seen.has(p.id) || p.id === picked)
       .map((p) => ({ value: p.id, label: p.name }))
       .sort((a, b) => a.label.localeCompare(b.label));
+  });
+
+  protected readonly filters = computed<DsFilter[]>(() => {
+    this.i18n.lang();
+    const options = this.projectOptions();
+    if (options.length === 0 && !this.project()) return [];
+    return [{ key: 'project', kind: 'one', group: 'what', label: this.i18n.t('review.col.projects'), options, value: this.project() }];
   });
 
   private searchTimer?: ReturnType<typeof setTimeout>;

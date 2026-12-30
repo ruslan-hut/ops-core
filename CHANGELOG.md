@@ -4,6 +4,22 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — the other lists on the one frame (docs/SCREEN_LAYOUT.md, step 2)
+
+- Review, Security, 1C audit, Business processes, Projects, Materials,
+  Playbooks, Library and Wiki use the whole width of the window, with the title,
+  the actions and the toolbar in the same place; from a tablet up the header row
+  stays while the page scrolls.
+- Each active filter on Projects, Materials, Review and Wiki is a chip that is
+  removed on its own. Addresses with filters keep working.
+- Tables drop their secondary columns and button labels on a narrow list instead
+  of scrolling sideways; a long project name on a material is cut.
+- Library: "New routine" stands in the page header.
+- Projects: a list emptied by a filter says "Nothing found" instead of "No
+  projects yet".
+- Switching the language also changes filter names and chips at once; they kept
+  the old language until the page was reopened.
+
 ### Fixed — My tasks: the table ran under the open task
 
 - A long parent task name no longer widens the table or the cards past the

@@ -1,4 +1,4 @@
-import { DsFilter, activeFilters, filterSections } from './toolbar-filters';
+import { DsFilter, activeFilters, filterSections, manyParam, manyValues } from './toolbar-filters';
 
 const one = (key: string, value = '', group: DsFilter['group'] = 'what'): DsFilter =>
   ({ key, kind: 'one', label: key.toUpperCase(), group, value, options: [{ value: 'a', label: 'Option A' }] });
@@ -21,6 +21,16 @@ describe('activeFilters', () => {
   it('calls a flag by its label', () => {
     const [f] = activeFilters([{ key: 'deleted', kind: 'flag', label: 'Deleted', group: 'state', value: true }], day);
     expect(f).toEqual({ key: 'deleted', label: 'Deleted', text: 'Deleted', clear: { deleted: '' } });
+  });
+
+  it('makes one chip of several values, and carries them in its change', () => {
+    const many = (value: string[]): DsFilter =>
+      ({ key: 'unit', kind: 'many', label: 'Unit', group: 'who', value, options: [{ value: 'a', label: 'Option A' }] });
+    expect(activeFilters([many([])], day)).toEqual([]);
+    expect(activeFilters([many(['a'])], day)[0].text).toBe('Option A');
+    expect(activeFilters([many(['a', 'b'])], day)[0]).toEqual({ key: 'unit', label: 'Unit', text: 'Option A +1', clear: { unit: '' } });
+    expect(manyValues(manyParam(['Sales, EU', 'b']))).toEqual(['Sales, EU', 'b']);
+    expect(manyValues('')).toEqual([]);
   });
 
   it('makes one chip of a period and clears both ends', () => {

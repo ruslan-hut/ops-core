@@ -9,12 +9,13 @@ import { map } from 'rxjs';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { InputComponent } from '../../../ui/primitives/input.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
 import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { matchesQuery } from '../../../ui/search';
 import { bindQueryParams } from '../../core/list-query';
@@ -30,26 +31,22 @@ import { statusToken, waitsForOwner } from './audit-view';
   selector: 'op-audit-list',
   imports: [
     DatePipe, FormsModule, NgTemplateOutlet, RouterLink, TranslateModule,
-    ButtonComponent, CardComponent, ChipComponent, EyebrowComponent, IconComponent, InputComponent,
-    ModalComponent, SearchBoxComponent, SelectComponent,
+    ButtonComponent, CardComponent, ChipComponent, IconComponent, InputComponent,
+    ModalComponent, PageComponent, SearchBoxComponent, SelectComponent, ToolbarComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="au">
-      <header class="au__head">
-        <div class="au__titles">
-          <ds-eyebrow class="ds-hide-phone" domain="process" />
-          <h1 class="ds-h1 au__title">{{ 'onecAudit.title' | translate }}</h1>
-        </div>
-        <ds-button variant="primary" size="sm" (click)="openAdd()" [ariaLabel]="'onecAudit.add.title' | translate">
-          <ds-icon name="add" [size]="16" /><span class="ds-label-wide">{{ 'onecAudit.add.button' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'onecAudit.title' | translate">
+      <ds-button ngProjectAs="[ds-page-actions]" variant="primary" size="toolbar" (click)="openAdd()"
+                 [ariaLabel]="'onecAudit.add.title' | translate">
+        <ds-icon ds-button-leading name="add" [size]="18" />
+        <span class="ds-label-wide">{{ 'onecAudit.add.button' | translate }}</span>
+      </ds-button>
 
-      <div class="au__toolbar">
-        <ds-search-box class="au__search" [value]="q()" (valueChange)="q.set($event)"
+      <ds-toolbar>
+        <ds-search-box size="toolbar" [value]="q()" (valueChange)="q.set($event)"
                        [placeholder]="'onecAudit.search' | translate" />
-      </div>
+      </ds-toolbar>
 
       @if (loading() && rows().length === 0) {
         <p class="au__state">{{ 'common.loading' | translate }}</p>
@@ -101,19 +98,19 @@ import { statusToken, waitsForOwner } from './audit-view';
           }
         }
       }
-    </div>
+    </ds-page>
 
     <ng-template #listTpl let-list>
-      <ds-card class="au__desktop" padding="none">
+      <div class="ds-table-wrap ds-table-wrap--fit au__desktop">
         <table class="ds-table au__table">
           <thead>
             <tr>
               <th>{{ 'onecAudit.col.object' | translate }}</th>
               <th>{{ 'onecAudit.col.status' | translate }}</th>
-              <th>{{ 'onecAudit.col.stages' | translate }}</th>
+              <th class="ds-table__p2">{{ 'onecAudit.col.stages' | translate }}</th>
               <th>{{ 'onecAudit.col.checks' | translate }}</th>
-              <th class="au__num">{{ 'onecAudit.col.priority' | translate }}</th>
-              <th class="au__num">{{ 'onecAudit.col.updated' | translate }}</th>
+              <th class="ds-table__num ds-table__p3">{{ 'onecAudit.col.priority' | translate }}</th>
+              <th class="ds-table__num ds-table__p2">{{ 'onecAudit.col.updated' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -125,7 +122,7 @@ import { statusToken, waitsForOwner } from './audit-view';
                   @if (r.drop) { <div class="au__sub au__reason">{{ r.drop.reason }}</div> }
                 </td>
                 <td><ds-chip variant="status" [token]="token(r)">{{ ('onecAudit.status.' + r.status) | translate }}</ds-chip></td>
-                <td>
+                <td class="ds-table__p2">
                   <span class="au__stages">
                     @for (s of stages; track s) {
                       <span class="au__stage ds-tabular" [class.au__stage--done]="r.stagesDone.includes(s)"
@@ -135,13 +132,13 @@ import { statusToken, waitsForOwner } from './audit-view';
                   </span>
                 </td>
                 <td class="au__sub ds-tabular">{{ lines()[r.id] || '—' }}</td>
-                <td class="au__num ds-tabular">{{ r.priority }}</td>
-                <td class="au__num au__sub ds-tabular">{{ r.updatedAt | date: 'd MMM, HH:mm' }}</td>
+                <td class="ds-table__num ds-table__p3">{{ r.priority }}</td>
+                <td class="ds-table__num ds-table__p2 au__sub">{{ r.updatedAt | date: 'd MMM, HH:mm' }}</td>
               </tr>
             }
           </tbody>
         </table>
-      </ds-card>
+      </div>
 
       <ul class="au__mobile">
         @for (r of list; track r.id) {
@@ -180,23 +177,15 @@ import { statusToken, waitsForOwner } from './audit-view';
     </ds-modal>
   `,
   styles: [`
-    .au { padding: 1rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1200px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .au { padding: 1.5rem 2rem; } }
-    .au__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.75rem; }
-    .au__titles { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
-    .au__title { margin: 0; }
-    .au__toolbar { display: flex; align-items: center; gap: 0.5rem; }
-    .au__search { flex: 1 1 0; min-width: 0; max-width: 32rem; }
     .au__state {
       display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
       margin: 0; padding: 1.5rem 0; text-align: center; color: var(--text-secondary);
     }
     .au__next { display: flex; align-items: center; flex-wrap: wrap; gap: 0.375rem; margin: 0; font-size: 0.875rem; color: var(--text-secondary); }
-    .au__link { color: var(--accent); font-weight: 500; text-decoration: none; }
+    .au__link { color: var(--accent-soft-fg); font-weight: 600; text-decoration: none; }
     .au__link:hover { text-decoration: underline; }
     .au__link:focus-visible, .au__card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .au__sub { font-size: 0.8125rem; color: var(--text-secondary); }
-    .au__num { text-align: right; white-space: nowrap; }
     .au__table td { vertical-align: top; }
     .au__row--wait td:first-child { box-shadow: inset 3px 0 0 var(--status-review-fg); }
     .au__stages { display: inline-flex; gap: 0.25rem; }

@@ -1,7 +1,5 @@
 import { bindQueryParams } from '../../core/list-query';
-import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
-import { MultiSelectComponent } from '../../../ui/primitives/multi-select.component';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { rememberedSignal } from '../../core/remembered';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -28,8 +26,9 @@ import { ColorPickerComponent } from '../../../ui/primitives/color-picker.compon
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { PrioDotComponent } from '../../../ui/primitives/prio-dot.component';
-import { ToggleChipComponent } from '../../../ui/primitives/toggle-chip.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
+import { DsFilter, DsFilterChange, manyValues } from '../../../ui/toolbar-filters';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
@@ -77,81 +76,44 @@ function readProjectsScope(): 'mine' | 'all' {
  */
 @Component({
   selector: 'op-projects',
-  standalone: true,
-  imports: [FilterSheetComponent, FilterToggleComponent, MultiSelectComponent, 
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    PageComponent, ToolbarComponent,
     AccessBlockComponent,
     WhoSeesComponent,
     ProjectAccessChipComponent,
     DatePipe, FormsModule, RouterLink, TranslateModule,
-    ButtonComponent, CardComponent, IconComponent, PrioDotComponent, ToggleChipComponent, ModalComponent, EyebrowComponent, SegComponent,
+    ButtonComponent, CardComponent, IconComponent, PrioDotComponent, ModalComponent, SegComponent,
     FieldHelpDirective, HelpTipComponent, PersonPickerComponent, SelectComponent, SearchBoxComponent,
     ColorPickerComponent,
   ],
   template: `
-    <div class="pj">
-      <header class="pj__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="work" scope="org" />
-          <h1 class="ds-h1 pj__title">{{ 'projects.title' | translate }}</h1>
-        </div>
-        <ds-seg [manual]="true" class="pj__views" [inline]="true" iconOnly="mobile"
-                [options]="viewOptions()" [value]="'projects'"
-                [ariaLabel]="'projects.views.label' | translate"
-                [style.--seg-accent]="'var(--accent-soft-fg)'"
-                [style.--seg-accent-soft]="'var(--domain-work-soft)'"
-                (change)="switchView($any($event))" />
-        <!-- An icon on a phone: the FAB there creates tasks, not projects. -->
-        <ds-button class="pj__create" variant="primary" size="sm" (click)="openCreate()">
-          <ds-icon ds-button-leading name="add" [size]="18" />
-          <span class="ds-label-wide">{{ 'projects.actions.create' | translate }}</span>
-        </ds-button>
-      </header>
-
-      <p class="pj__hint ds-hint ds-hide-phone">{{ 'projects.hint' | translate }}</p>
+    <ds-page [heading]="'projects.title' | translate">
+      <ds-seg ngProjectAs="[ds-page-views]" [manual]="true" [inline]="true" iconOnly="mobile"
+              [options]="viewOptions()" [value]="'projects'"
+              [ariaLabel]="'projects.views.label' | translate"
+              (change)="switchView($any($event))" />
+      <!-- An icon on a phone: the FAB there creates tasks, not projects. -->
+      <ds-button ngProjectAs="[ds-page-actions]" variant="primary" size="toolbar" (click)="openCreate()"
+                 [ariaLabel]="'projects.actions.create' | translate">
+        <ds-icon ds-button-leading name="add" [size]="18" />
+        <span class="ds-label-wide">{{ 'projects.actions.create' | translate }}</span>
+      </ds-button>
 
       <!-- Whose projects: mine (author / responsible / participant) or all.
            Remembered per device, like the Work scope lens. -->
-      <div class="pj__toolbar">
-        <ds-search-box class="pj__search" [(value)]="query"
+      <ds-toolbar [filters]="filters()" (filterChange)="applyFilter($event)" (reset)="resetFilters()">
+        <span ngProjectAs="[ds-toolbar-scope]" class="pj__scope">
+          <ds-seg [inline]="true" iconOnly="mobile"
+                  [options]="scopeOptions()"
+                  [value]="scope()"
+                  [ariaLabel]="'projects.scope.label' | translate"
+                  (change)="setScope($event)" />
+          <ds-help-tip class="ds-hide-phone" [text]="'fieldHelp.projects.scope' | translate" />
+        </span>
+        <ds-search-box size="toolbar" [(value)]="query"
                        [placeholder]="'projects.search.placeholder' | translate" />
-        <ds-seg [inline]="true" iconOnly="mobile"
-                [options]="scopeOptions()"
-                [value]="scope()"
-                [ariaLabel]="'projects.scope.label' | translate"
-                [style.--seg-accent]="'var(--accent-soft-fg)'"
-                [style.--seg-accent-soft]="'var(--domain-work-soft)'"
-                (change)="setScope($event)" />
-        <ds-help-tip class="ds-hide-phone" [text]="'fieldHelp.projects.scope' | translate" />
-        <ds-filter-toggle class="pj__filter-toggle" [sheet]="filters" />
-      </div>
-
-      <ds-filter-sheet #filters="dsFilterSheet"
-                       [heading]="'ds.filterSheet.heading' | translate"
-                       [count]="activeFilterCount()"
-                       (reset)="resetFilters()">
-        <div class="pj__sheet">
-          <div class="pj__sheet-field">
-            <span class="ds-caption">{{ 'projects.filters.kind' | translate }}</span>
-            <ds-seg [inline]="true" [options]="kindFilterOptions()" [value]="kindFilter()"
-                    [ariaLabel]="'projects.filters.kind' | translate"
-                    (change)="kindFilter.set($any($event))" />
-          </div>
-          <!-- Hidden until a project carries a department. A picker rather than a
-               chip per department: this list grows with the company. -->
-          @if (deptOptions().length > 0) {
-            <ds-multi-select [options]="deptOptions()" [value]="deptValues()"
-                             [label]="'kanban.deptFilter' | translate"
-                             [placeholder]="'common.all' | translate"
-                             (valueChange)="deptFilter.set(toSet($event))" />
-          }
-          <!-- Inactive (completed / archived) projects stay out of the way until
-               asked for; then they show greyed among the active ones. -->
-          <ds-toggle-chip [pressed]="showInactive()" [count]="inactiveCount()"
-                          (pressedChange)="setShowInactive($event)">
-            {{ 'projects.showInactive' | translate }}
-          </ds-toggle-chip>
-        </div>
-      </ds-filter-sheet>
+      </ds-toolbar>
 
       @if (loading()) {
         <p class="ds-body-sm pj__loading">{{ 'common.loading' | translate }}</p>
@@ -170,8 +132,8 @@ function readProjectsScope(): 'mine' | 'all' {
       } @else if (filtered().length === 0) {
         <ds-card padding="lg">
           <div class="pj__empty">
-            <ds-icon [name]="query().trim() ? 'search_off' : 'workspaces'" [size]="32" />
-            <span>{{ (query().trim() ? 'projects.search.noMatch' : 'projects.empty') | translate }}</span>
+            <ds-icon [name]="store.projects().length ? 'search_off' : 'workspaces'" [size]="32" />
+            <span>{{ (store.projects().length ? 'projects.search.noMatch' : 'projects.empty') | translate }}</span>
           </div>
         </ds-card>
       } @else {
@@ -236,6 +198,7 @@ function readProjectsScope(): 'mine' | 'all' {
           }
         </div>
       }
+      <p class="pj__hint ds-hint ds-hide-phone">{{ 'projects.hint' | translate }}</p>
 
       <ds-modal [open]="createOpen()" size="md" (closed)="createOpen.set(false)"
                 [ariaLabel]="'projects.create.title' | translate">
@@ -450,33 +413,14 @@ function readProjectsScope(): 'mine' | 'all' {
           </form>
         </div>
       </ds-modal>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .pj { padding: 1.25rem; display: flex; flex-direction: column; gap: 0.875rem; max-width: 1200px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .pj { padding: 2rem; gap: 1rem; } }
-
-    .pj__head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.875rem; }
-    @media (min-width: 768px) { .pj__head { column-gap: 1.5rem; } }
-    @media (max-width: 767.98px) { .pj__head { flex-wrap: nowrap; align-items: center; gap: 0.75rem; } }
-    .pj__views { min-width: 0; }
-    .pj__create { margin-left: auto; }
-    .pj__title { margin: 0.125rem 0 0; }
     .pj__hint { color: var(--text-muted); margin: 0; max-width: 70ch; }
-    .pj__toolbar { display: flex; align-items: center; gap: 0.5rem; }
-    .pj__search { flex: 1 1 auto; min-width: 0; max-width: 28rem; }
-    .pj__filter-toggle { margin-left: auto; }
-    .pj__sheet { display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
-    .pj__sheet-field { display: flex; flex-direction: column; gap: 0.25rem; }
-    .pj__sheet ds-multi-select { width: 100%; max-width: 28rem; }
+    .pj__scope { --seg-accent: var(--text-primary); display: inline-flex; align-items: center; gap: 0.25rem; }
 
-    .pj__search { flex: 1 1 100%; }
-    @media (min-width: 768px) { .pj__search { flex: 0 1 22rem; } }
-    @media (min-width: 768px) { .pj__scope-help { display: inline-flex; } }
-
-    .pj__list { display: grid; grid-template-columns: 1fr; gap: 0.625rem; }
-    @media (min-width: 768px) { .pj__list { grid-template-columns: repeat(2, 1fr); } }
-    @media (min-width: 1280px) { .pj__list { grid-template-columns: repeat(3, 1fr); } }
+    .pj__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
+    @media (min-width: 768px) { .pj__list { grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); } }
     .pj__card { transition: transform var(--motion-fast) var(--motion-ease); position: relative; }
     /* The project's colour, the same mark its tasks wear on the board: a
        stripe down the left edge and a dot before the name. */
@@ -643,14 +587,39 @@ export class ProjectsComponent implements OnInit {
       { key: 'kind', get: () => this.kindFilter(), set: (v) => {
         if ((this.kindFilters as readonly string[]).includes(v)) this.kindFilter.set(v as ReturnType<typeof this.kindFilter>);
       } },
-      { key: 'unit', get: () => [...this.deptFilter()].join(','), set: (v) => this.deptFilter.set(this.toSet(v.split(',').filter(Boolean))) },
+      { key: 'unit', get: () => [...this.deptFilter()].join(','), set: (v) => this.deptFilter.set(new Set(v.split(',').filter(Boolean))) },
       { key: 'inactive', get: () => (this.showInactive() ? '1' : ''), set: (v) => this.showInactive.set(v === '1') },
     ]);
   }
 
-  /** What the sheet advertises on its toggle; search and scope are on screen. */
-  protected readonly activeFilterCount = computed(() =>
-    (this.kindFilter() !== 'all' ? 1 : 0) + (this.deptFilter().size > 0 ? 1 : 0) + (this.showInactive() ? 1 : 0));
+  /** What the toolbar draws; search and scope stand in the row itself. */
+  protected readonly filters = computed<DsFilter[]>(() => {
+    this.i18n.lang();
+    const t = (key: string) => this.translate.instant(key) as string;
+    const kind = this.kindFilter();
+    const inactive = this.inactiveCount();
+    const out: DsFilter[] = [{
+      key: 'kind', kind: 'one', group: 'what', label: t('projects.filters.kind'), value: kind === 'all' ? '' : kind,
+      options: this.kindFilters.filter((k) => k !== 'all').map((k) => ({
+        value: k, label: t('projects.kindFilter.' + k), hint: String(this.kindCountOf(k)),
+      })),
+    }];
+    // Hidden until a project carries a department.
+    if (this.deptOptions().length > 0 || this.deptFilter().size > 0) {
+      out.push({ key: 'unit', kind: 'many', group: 'who', label: t('kanban.deptFilter'), options: this.deptOptions(), value: [...this.deptFilter()] });
+    }
+    out.push({
+      key: 'inactive', kind: 'flag', group: 'state', value: this.showInactive(),
+      label: inactive ? `${t('projects.showInactive')} · ${inactive}` : t('projects.showInactive'),
+    });
+    return out;
+  });
+
+  protected applyFilter(change: DsFilterChange): void {
+    if ('kind' in change) this.kindFilter.set((change['kind'] || 'all') as 'all' | ProjectKind);
+    if ('unit' in change) this.deptFilter.set(new Set(manyValues(change['unit'])));
+    if ('inactive' in change) this.setShowInactive(change['inactive'] === '1');
+  }
 
   protected resetFilters(): void {
     this.kindFilter.set('all');
@@ -658,16 +627,8 @@ export class ProjectsComponent implements OnInit {
     this.setShowInactive(false);
   }
 
-  protected toSet(values: string[]): Set<string> { return new Set(values); }
-  protected readonly deptValues = computed(() => [...this.deptFilter()]);
-  protected readonly deptOptions = computed<DsSelectOption[]>(() =>
+  private readonly deptOptions = computed<DsSelectOption[]>(() =>
     this.allDepartments().map((d) => ({ value: d, label: this.deptLabel(d) })));
-  protected readonly kindFilterOptions = computed<DsSegOption<string>[]>(() =>
-    this.kindFilters.map((k) => ({
-      value: k,
-      icon: k === 'all' ? undefined : this.kindIcon[k],
-      label: `${this.translate.instant('projects.kindFilter.' + k)} · ${this.kindCountOf(k)}`,
-    })));
   protected readonly createOpen = signal(false);
   protected readonly busy = signal(false);
   /** First-load state; the store keeps only the list. */

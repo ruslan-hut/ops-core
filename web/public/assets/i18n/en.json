@@ -2925,7 +2925,6 @@
     }
   },
   "wiki": {
-    "eyebrow": "Help & methodology",
     "title": "Wiki",
     "lede": "In-app handbook: how OpsCore’s rules connect to the methodology behind them. Each page links to the parts of the system it shapes.",
     "open": "Open",
@@ -3145,9 +3144,7 @@
       "sourceOpscore": "OpsCore",
       "filters": {
         "type": "Type",
-        "anyType": "Any type",
         "source": "Source",
-        "anySource": "Any source",
         "contentOnly": "Only with content in OpsCore"
       },
       "shelves": {
@@ -3257,7 +3254,6 @@
   "review": {
     "title": "Review",
     "search": "Search reports",
-    "allProjects": "All projects",
     "loadFailed": "Could not load the reviews",
     "empty": "No review reports yet. A report shows up here once it is uploaded as a document in the Review category.",
     "emptyFiltered": "No reports match this filter",
@@ -7139,8 +7135,6 @@
     "searchPlaceholder": "Search by title or summary",
     "filterProject": "Project",
     "filterCategory": "Category",
-    "allProjects": "All projects",
-    "allCategories": "All categories",
     "noMatch": "Nothing matches these filters.",
     "empty": "There are no project materials yet.",
     "colTitle": "Material",

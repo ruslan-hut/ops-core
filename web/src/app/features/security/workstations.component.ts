@@ -7,9 +7,10 @@ import { TranslateModule } from '@ngx-translate/core';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
 import { matchesQuery } from '../../../ui/search';
 import { bindQueryParams } from '../../core/list-query';
 import { TRIGGERS, WorkstationStatus, WorkstationsCheck, WorkstationsStore } from '../../state/workstations.store';
@@ -25,25 +26,21 @@ import { flagText, sortStatuses } from './workstation-view';
   selector: 'op-workstations',
   imports: [
     DatePipe, RouterLink, TranslateModule,
-    ButtonComponent, CardComponent, ChipComponent, EyebrowComponent, IconComponent, SearchBoxComponent,
+    ButtonComponent, CardComponent, ChipComponent, IconComponent, PageComponent, SearchBoxComponent, ToolbarComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="ws">
-      <header class="ws__head">
-        <div class="ws__titles">
-          <ds-eyebrow class="ds-hide-phone" domain="manage" />
-          <h1 class="ds-h1 ws__title">{{ 'security.title' | translate }}</h1>
-        </div>
-        <ds-button variant="secondary" size="sm" (click)="load()" [loading]="loading()" [ariaLabel]="'security.refresh' | translate">
-          <ds-icon name="refresh" [size]="16" /><span class="ds-label-wide">{{ 'security.refresh' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'security.title' | translate">
+      <ds-button ngProjectAs="[ds-page-actions]" variant="secondary" size="toolbar" (click)="load()" [loading]="loading()"
+                 [ariaLabel]="'security.refresh' | translate">
+        <ds-icon ds-button-leading name="refresh" [size]="18" />
+        <span class="ds-label-wide">{{ 'security.refresh' | translate }}</span>
+      </ds-button>
 
-      <div class="ws__toolbar">
-        <ds-search-box class="ws__search" [value]="q()" (valueChange)="q.set($event)"
+      <ds-toolbar>
+        <ds-search-box size="toolbar" [value]="q()" (valueChange)="q.set($event)"
                        [placeholder]="'security.search' | translate" />
-      </div>
+      </ds-toolbar>
 
       @if (check(); as c) {
         <p class="ws__check ds-hide-phone">
@@ -75,16 +72,16 @@ import { flagText, sortStatuses } from './workstation-view';
           </div>
         </ds-card>
       } @else {
-        <ds-card class="ws__desktop" padding="none">
+        <div class="ds-table-wrap ds-table-wrap--fit ws__desktop">
           <table class="ds-table ws__table">
             <thead>
               <tr>
                 <th>{{ 'security.col.computer' | translate }}</th>
-                <th>{{ 'security.col.mode' | translate }}</th>
+                <th class="ds-table__p2">{{ 'security.col.mode' | translate }}</th>
                 @for (t of triggers; track t) {
-                  <th>{{ ('security.trigger.' + t) | translate }}</th>
+                  <th [class.ds-table__p2]="t !== 'Scheduled'">{{ ('security.trigger.' + t) | translate }}</th>
                 }
-                <th class="ws__num">{{ 'security.col.errors30d' | translate }}</th>
+                <th class="ds-table__num">{{ 'security.col.errors30d' | translate }}</th>
                 <th>{{ 'security.col.flags' | translate }}</th>
               </tr>
             </thead>
@@ -96,21 +93,21 @@ import { flagText, sortStatuses } from './workstation-view';
                     @if (!w.active) { <ds-chip variant="neutral">{{ 'security.retired' | translate }}</ds-chip> }
                     @if (w.note) { <div class="ws__sub">{{ w.note }}</div> }
                   </td>
-                  <td class="ws__sub">
+                  <td class="ws__sub ds-table__p2">
                     @if (w.lastRun; as r) {
                       <span [class.ws__warn]="w.active && r.mode !== w.expectedMode">{{ r.mode }}</span>
                     } @else { — }
                     <div>{{ 'security.expected' | translate: { mode: w.expectedMode } }}</div>
                   </td>
                   @for (t of triggers; track t) {
-                    <td class="ws__sub ds-tabular">
+                    <td class="ws__sub ds-tabular" [class.ds-table__p2]="t !== 'Scheduled'">
                       @if (w.lastByTrigger[t]; as r) {
                         {{ r.startedAt | date: 'dd.MM HH:mm' }}
                         @if (r.errors > 0) { <span class="ws__warn">· {{ r.errors }}</span> }
                       } @else { — }
                     </td>
                   }
-                  <td class="ws__num ds-tabular" [class.ws__warn]="w.errors30d > 0">{{ w.errors30d }}</td>
+                  <td class="ds-table__num" [class.ws__warn]="w.errors30d > 0">{{ w.errors30d }}</td>
                   <td>
                     <span class="ws__flags">
                       @for (f of w.flags; track f.code) {
@@ -124,7 +121,7 @@ import { flagText, sortStatuses } from './workstation-view';
               }
             </tbody>
           </table>
-        </ds-card>
+        </div>
 
         <ul class="ws__mobile">
           @for (w of rows(); track w.computer) {
@@ -156,26 +153,18 @@ import { flagText, sortStatuses } from './workstation-view';
           }
         </ul>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .ws { padding: 1rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .ws { padding: 1.5rem 2rem; } }
-    .ws__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.75rem; }
-    .ws__titles { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
-    .ws__title { margin: 0; }
-    .ws__toolbar { display: flex; align-items: center; gap: 0.5rem; }
-    .ws__search { flex: 1 1 0; min-width: 0; max-width: 32rem; }
     .ws__check { display: flex; align-items: center; flex-wrap: wrap; gap: 0.375rem; margin: 0; font-size: 0.8125rem; color: var(--text-secondary); }
     .ws__state {
       display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
       margin: 0; padding: 1.5rem 0; text-align: center; color: var(--text-secondary);
     }
-    .ws__link { color: var(--accent); font-weight: 500; text-decoration: none; margin-right: 0.375rem; }
+    .ws__link { color: var(--accent-soft-fg); font-weight: 600; text-decoration: none; margin-right: 0.375rem; }
     .ws__link:hover { text-decoration: underline; }
     .ws__link:focus-visible, .ws__card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .ws__sub { font-size: 0.8125rem; color: var(--text-secondary); }
-    .ws__num { text-align: right; white-space: nowrap; }
     .ws__warn { color: var(--status-blocked-fg); font-weight: 600; }
     .ws__table td { vertical-align: top; }
     .ws__row--off td { opacity: 0.6; }

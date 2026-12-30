@@ -6,9 +6,10 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
-import { ActiveFilter, DsFilter, DsFilterChange, activeFilters, filterSections } from '../toolbar-filters';
+import { ActiveFilter, DsFilter, DsFilterChange, activeFilters, filterSections, manyParam } from '../toolbar-filters';
 import { FilterSheetComponent, FilterToggleComponent } from './filter-sheet.component';
 import { IconComponent } from './icon.component';
+import { MultiSelectComponent } from './multi-select.component';
 import { SelectComponent } from './select.component';
 import { ToggleChipComponent } from './toggle-chip.component';
 
@@ -28,7 +29,8 @@ import { ToggleChipComponent } from './toggle-chip.component';
 @Component({
   selector: 'ds-toolbar',
   imports: [
-    FormsModule, TranslateModule, FilterSheetComponent, FilterToggleComponent, IconComponent, SelectComponent, ToggleChipComponent,
+    FormsModule, TranslateModule, FilterSheetComponent, FilterToggleComponent, IconComponent,
+    MultiSelectComponent, SelectComponent, ToggleChipComponent,
   ],
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -54,7 +56,7 @@ import { ToggleChipComponent } from './toggle-chip.component';
         </div>
       }
       <span class="ds-tb__space"></span>
-      <ds-filter-toggle [sheet]="sheet" />
+      @if (filters().length > 0) { <ds-filter-toggle [sheet]="sheet" /> }
     </div>
     <ds-filter-sheet #sheet="dsFilterSheet" [heading]="'ds.filterSheet.heading' | translate"
                      [count]="active().length" (reset)="reset.emit()">
@@ -69,6 +71,10 @@ import { ToggleChipComponent } from './toggle-chip.component';
                   <ds-select [label]="f.label" [options]="$any(f.options)" [clearable]="true"
                              [placeholder]="'ds.toolbar.any' | translate"
                              [ngModel]="f.value" (ngModelChange)="set(f.key, $event)" />
+                }
+                @case ('many') {
+                  <ds-multi-select [label]="f.label" [options]="$any(f.options)" [placeholder]="'ds.toolbar.any' | translate"
+                                   [value]="$any(f.value)" (valueChange)="set(f.key, manyParam($event))" />
                 }
                 @case ('period') {
                   <div class="ds-tb__period" role="group" [attr.aria-label]="f.label">
@@ -154,7 +160,9 @@ import { ToggleChipComponent } from './toggle-chip.component';
   `],
 })
 export class ToolbarComponent {
-  readonly filters = input.required<readonly DsFilter[]>();
+  /** None: a row of scope and search, without the Filters button. */
+  readonly filters = input<readonly DsFilter[]>([]);
+  protected readonly manyParam = manyParam;
   /** Chips on show before the rest fold into "+N". */
   readonly maxChips = input(3);
   /** The changed values by key; '' clears one. */
