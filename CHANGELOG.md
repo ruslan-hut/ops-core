@@ -4,6 +4,15 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — the bot-guide finds a task by its words
+
+- A matrix task is found by separate words in any order, with one typo in a
+  word, and by a name written in either alphabet (Instagram / Інстаграм).
+- Exact matches come first. Other word forms are used only when no task name has
+  the phrase, so a common word does not return more tasks than before.
+- When one word of three or more is in no name, the closest tasks are shown and
+  the match is called partial. `graph_search_tasks` says how each row matched.
+
 ### Changed — AI models
 
 - The model list offers Claude Sonnet 5.6 and Claude Opus 5.6 in place of the

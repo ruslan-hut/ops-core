@@ -844,6 +844,7 @@ func (m *Methods) SearchTasks(ctx context.Context, query string, offset int) Env
 	q := idx.Resolve(strings.TrimSpace(query))
 	row, bare, isRow := sheetRow(query)
 	var keys []string
+	var hits []TaskHit // by text only
 	switch {
 	case isRow && idx.ByRow[row] != "":
 		keys = []string{idx.ByRow[row]}
@@ -864,8 +865,9 @@ func (m *Methods) SearchTasks(ctx context.Context, query string, offset int) Env
 		e.Fail(ErrNotFound, "no position or employee with this key; keys come from graph_whoami, graph_find or graph_list_keys")
 		return m.finish(idx, &e)
 	default:
-		for _, c := range idx.Search.Find(query, TypeTask) {
-			keys = append(keys, c.Key)
+		hits = idx.Search.FindTasks(query)
+		for _, h := range hits {
+			keys = append(keys, h.Key)
 		}
 		if len(keys) == 0 {
 			e.SetList(nil, 0)
@@ -874,12 +876,24 @@ func (m *Methods) SearchTasks(ctx context.Context, query string, offset int) Env
 		}
 	}
 	rows := make([]map[string]any, 0, len(keys))
-	for _, k := range keys {
-		if t := idx.Tasks[k]; t != nil {
-			rows = append(rows, m.taskRow(idx, t))
+	for i, k := range keys {
+		t := idx.Tasks[k]
+		if t == nil {
+			continue
 		}
+		r := m.taskRow(idx, t)
+		if hits != nil {
+			r["matchedBy"] = hits[i].Match
+			if hits[i].Missing != "" {
+				r["missingWord"] = hits[i].Missing
+			}
+		}
+		rows = append(rows, r)
 	}
 	e.Numbers["matches"] = len(rows)
+	if len(hits) > 0 && hits[0].Match == MatchPartial {
+		e.Meta["match"] = "partial: no task name has every word of the query; each row names the word it lacks — tell the person the match is partial"
+	}
 	pg, total := page(rows, offset)
 	e.SetPage(pg, offset, total)
 	return m.finish(idx, &e)

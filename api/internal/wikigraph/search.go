@@ -35,6 +35,7 @@ type searchEntry struct {
 type SearchIndex struct {
 	entries []searchEntry
 	byKind  map[string][]int
+	tasks   []taskText // FindTasks
 }
 
 // searchNorm is NormName plus emoji stripping, so «🖤 Dark Event — …»
@@ -122,6 +123,7 @@ func buildSearch(x *Index) *SearchIndex {
 	for i, e := range s.entries {
 		s.byKind[e.Kind] = append(s.byKind[e.Kind], i)
 	}
+	s.buildTaskTexts()
 	return s
 }
 
