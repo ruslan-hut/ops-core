@@ -15,7 +15,7 @@ import { scrollBehavior } from '../../../ui/scroll';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { InputComponent } from '../../../ui/primitives/input.component';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 import { SkeletonComponent } from '../../../ui/primitives/skeleton.component';
@@ -56,17 +56,12 @@ interface Bar {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DatePipe, TranslateModule,
-    CardComponent, ButtonComponent, IconComponent, ChipComponent, EyebrowComponent,
+    CardComponent, ButtonComponent, IconComponent, ChipComponent, PageComponent,
     InputComponent, SegComponent, SkeletonComponent
   ],
   template: `
-    <div class="logs">
-      <header class="logs__head">
-        <div>
-          <ds-eyebrow domain="admin" scope="org" />
-          <h1 class="ds-h1 logs__title">{{ 'logs.title' | translate }}</h1>
-        </div>
-        <div class="logs__actions">
+    <ds-page [heading]="'logs.title' | translate">
+        <div ds-page-actions class="logs__actions">
           <ds-button
             [variant]="live() ? 'primary' : 'secondary'"
             size="sm"
@@ -82,17 +77,16 @@ interface Bar {
           <ds-button variant="secondary" size="sm" (click)="reload()"
                      [loading]="store.loading()" [disabled]="store.loading()">
             <ds-icon ds-button-leading name="refresh" [size]="18" />
-            {{ 'logs.actions.refresh' | translate }}
+            <span class="ds-label-wide">{{ 'logs.actions.refresh' | translate }}</span>
           </ds-button>
           <ds-button variant="ghost" size="sm" (click)="exportJsonl()"
                      [disabled]="!store.entries().length">
             <ds-icon ds-button-leading name="download" [size]="18" />
-            {{ 'logs.actions.export' | translate }}
+            <span class="ds-label-wide">{{ 'logs.actions.export' | translate }}</span>
           </ds-button>
         </div>
-      </header>
 
-      <p class="logs__lede">{{ 'logs.lede' | translate }}</p>
+      <p class="logs__lede ds-hide-phone">{{ 'logs.lede' | translate }}</p>
 
       <!-- ── Overview: level tiles + last-hour activity ─────────── -->
       <div class="logs__overview">
@@ -252,15 +246,11 @@ interface Bar {
           }
         }
       </ds-card>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .logs { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.25rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .logs { padding: 2rem; } }
-    .logs__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-    .logs__title { margin: 0.125rem 0 0; }
-    .logs__actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-    .logs__lede { margin: -0.5rem 0 0; color: var(--text-secondary); font-size: 0.875rem; max-width: 70ch; }
+    .logs__actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .logs__lede { margin: 0; color: var(--text-secondary); font-size: 0.875rem; max-width: 70ch; }
 
     .logs__pulse {
       width: 0.5rem; height: 0.5rem; border-radius: 50%;

@@ -9,7 +9,7 @@ import { AiStore } from '../../state/ai.store';
 import { IntegrationsStore } from '../../state/integrations.store';
 import { UsersStore } from '../../state/users.store';
 import { TranslationService } from '../../core/i18n/translation.service';
-import { ButtonComponent, EyebrowComponent, IconComponent, SectionComponent, StatusDotComponent } from '../../../ui';
+import { ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent } from '../../../ui';
 import { AttentionItem, Fact, OverviewInput, buildOverview } from './overview';
 
 /** The log read's cap — what `buildOverview` needs to know a full read. */
@@ -23,16 +23,11 @@ const LOG_CAP = 200;
  */
 @Component({
   selector: 'op-admin-overview',
-  imports: [DatePipe, RouterLink, TranslateModule, ButtonComponent, EyebrowComponent, IconComponent, SectionComponent, StatusDotComponent],
+  imports: [DatePipe, RouterLink, TranslateModule, ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="ov">
-      <header class="ov__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 ov__title">{{ 'adminOverview.title' | translate }}</h1>
-        </div>
-        <div class="ov__refresh">
+    <ds-page [heading]="'adminOverview.title' | translate">
+        <div ds-page-actions class="ov__refresh">
           @if (loadedAt(); as at) {
             <span class="ov__at ds-tabular ds-hide-phone">{{ 'adminOverview.loadedAt' | translate: { at: (at | date: 'HH:mm:ss') } }}</span>
           }
@@ -41,7 +36,6 @@ const LOG_CAP = 200;
             <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
           </ds-button>
         </div>
-      </header>
 
       @if (overview(); as o) {
         <div class="ov__grid">
@@ -89,20 +83,15 @@ const LOG_CAP = 200;
       } @else if (loading()) {
         <div class="ov__empty">{{ 'common.loading' | translate }}</div>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .ov { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.5rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .ov { padding: 2rem; } }
-    .ov__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .ov__head { align-items: flex-end; } }
-    .ov__title { margin: 0.125rem 0 0; }
     .ov__refresh { display: flex; align-items: center; gap: 0.75rem; }
     .ov__at { color: var(--text-muted); font-size: 0.75rem; }
 
     .ov__grid { display: grid; grid-template-columns: 1fr; gap: 0.75rem; }
     @media (min-width: 768px) { .ov__grid { grid-template-columns: repeat(2, 1fr); } }
-    @media (min-width: 1024px) { .ov__grid { grid-template-columns: repeat(4, 1fr); } }
+    @media (min-width: 1024px) { .ov__grid { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); } }
 
     .ov__tile {
       display: flex; flex-direction: column; min-width: 0;

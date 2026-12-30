@@ -1,5 +1,7 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -10,7 +12,7 @@ import {
   ServiceAccessStore, ServiceClient, ServiceEvent, ServiceGrant, ServiceRole, ServiceSetup, parseRedirects, roleName,
 } from '../../state/service-access.store';
 import {
-  ButtonComponent, ConfirmService, DsPerson, DsPersonRef, DsSelectOption, EyebrowComponent, IconComponent,
+  ButtonComponent, ConfirmService, DsPerson, DsPersonRef, DsSelectOption, PageComponent, IconComponent,
   InputComponent, PersonPickerComponent, SectionComponent, SelectComponent, StatusDotComponent, ToastService,
 } from '../../../ui';
 import { ServiceLogComponent } from './service-log.component';
@@ -28,25 +30,16 @@ const NO_ONE: DsPersonRef[] = [];
   selector: 'op-admin-service-detail',
   imports: [
     DatePipe, FormsModule, RouterLink, TranslateModule,
-    ButtonComponent, EyebrowComponent, IconComponent, InputComponent, PersonPickerComponent, SectionComponent,
+    ButtonComponent, PageComponent, IconComponent, InputComponent, PersonPickerComponent, SectionComponent,
     SelectComponent, StatusDotComponent, ServiceLogComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="sd">
-      <header class="sd__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 sd__title">{{ isNew() ? ('adminServices.newTitle' | translate) : (service()?.name || id()) }}</h1>
-        </div>
-        <ds-button variant="ghost" size="sm" routerLink="/admin/services">
-          <ds-icon ds-button-leading name="arrow_back" [size]="18" />
-          <span class="ds-label-wide">{{ 'adminServices.back' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="isNew() ? ('adminServices.newTitle' | translate) : (service()?.name || id())"
+             [back]="{ label: 'adminServices.title' | translate, link: '/admin/services' }">
 
       @if (secret(); as s) {
-        <section class="sd__secret" role="status">
+        <section #secretBox class="sd__secret" role="status">
           <p class="sd__secret-title">
             <ds-icon name="key" [size]="18" />
             {{ 'adminServices.secretOnce' | translate }}
@@ -61,31 +54,15 @@ const NO_ONE: DsPersonRef[] = [];
         </section>
       }
 
-      @if (!isNew() && service(); as svc) {
-        <ds-section [heading]="'adminServices.connection' | translate">
-          @if (setup() && !setup()!.ready) {
-            <p class="sd__warn"><ds-status-dot state="warn" /> {{ 'adminServices.notReady' | translate }}</p>
-          }
-          <dl class="sd__dl">
-            <dt>client_id</dt><dd class="ds-mono">{{ svc.id }}</dd>
-            <dt>{{ 'adminServices.issuer' | translate }}</dt><dd class="ds-mono">{{ setup()?.issuer }}</dd>
-            <dt>{{ 'adminServices.discovery' | translate }}</dt>
-            <dd class="ds-mono">{{ setup()?.issuer }}/.well-known/openid-configuration</dd>
-            <dt>{{ 'adminServices.secretRotated' | translate }}</dt>
-            <dd class="ds-tabular">{{ svc.secretRotatedAt | date: 'dd.MM.yyyy HH:mm' }}</dd>
-          </dl>
-          <div class="sd__actions ds-hide-phone">
-            <ds-button variant="secondary" size="sm" [disabled]="busy()" (click)="rotate()">
-              <ds-icon ds-button-leading name="autorenew" [size]="16" />
-              {{ 'adminServices.rotate' | translate }}
-            </ds-button>
-          </div>
-        </ds-section>
+      @if (!isNew() && setup() && !setup()!.ready) {
+        <p class="sd__warn"><ds-status-dot state="warn" /> {{ 'adminServices.notReady' | translate }}</p>
       }
 
+      <div class="ds-record">
+      <div class="ds-record__main">
       @if (!isNew() && service(); as svc) {
         <ds-section class="sd__phone-only" [heading]="'adminServices.settings' | translate">
-          <dl class="sd__dl">
+          <dl class="ds-props">
             <dt>{{ 'adminServices.fields.redirects' | translate }}</dt>
             <dd class="ds-mono">@for (u of svc.redirectUris; track u) { <div>{{ u }}</div> }</dd>
             <dt>{{ 'adminServices.fields.roles' | translate }}</dt>
@@ -207,31 +184,46 @@ const NO_ONE: DsPersonRef[] = [];
           <op-service-log [events]="events()" [hideService]="true" />
         </ds-section>
       }
-    </div>
+      </div>
+
+      @if (!isNew() && service(); as svc) {
+        <div class="ds-record__side">
+          <ds-section [heading]="'adminServices.connection' | translate">
+            <dl class="ds-props">
+              <dt>client_id</dt><dd class="ds-mono">{{ svc.id }}</dd>
+              <dt>{{ 'adminServices.issuer' | translate }}</dt><dd class="ds-mono">{{ setup()?.issuer }}</dd>
+              <dt>{{ 'adminServices.discovery' | translate }}</dt>
+              <dd class="ds-mono">{{ setup()?.issuer }}/.well-known/openid-configuration</dd>
+              <dt>{{ 'adminServices.secretRotated' | translate }}</dt>
+              <dd class="ds-tabular">{{ svc.secretRotatedAt | date: 'dd.MM.yyyy HH:mm' }}</dd>
+            </dl>
+            <div class="sd__actions ds-hide-phone">
+              <ds-button variant="secondary" size="sm" [disabled]="busy()" (click)="rotate()">
+                <ds-icon ds-button-leading name="autorenew" [size]="16" />
+                {{ 'adminServices.rotate' | translate }}
+              </ds-button>
+            </div>
+          </ds-section>
+        </div>
+      }
+      </div>
+    </ds-page>
   `,
   styles: [`
-    .sd { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .sd { padding: 2rem; } }
-    .sd__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .sd__head { align-items: flex-end; } }
-    .sd__title { margin: 0.125rem 0 0; }
     .sd__muted { margin: 0; color: var(--text-muted); }
-    .sd__warn { margin: 0 0 0.75rem; display: flex; align-items: center; gap: 0.5rem; color: var(--text-secondary); }
+    .sd__warn { margin: 0; display: flex; align-items: center; gap: 0.5rem; color: var(--text-secondary); }
     .sd__secret { padding: 1rem; border-radius: var(--radius-md); background: var(--surface-sunken); display: flex; flex-direction: column; gap: 0.5rem; }
     .sd__secret-title { margin: 0; display: flex; align-items: center; gap: 0.5rem; font-weight: 600; }
     .sd__secret-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
     .sd__secret-value { overflow-wrap: anywhere; font-size: 0.875rem; }
-    .sd__dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.375rem 1rem; }
-    .sd__dl dt { color: var(--text-muted); }
-    .sd__dl dd { margin: 0; overflow-wrap: anywhere; }
     .sd__actions { margin-top: 0.75rem; display: flex; gap: 0.5rem; }
-    .sd__form { display: flex; flex-direction: column; gap: 0.75rem; max-width: 48rem; }
+    .sd__form { display: flex; flex-direction: column; gap: 0.75rem; max-width: 44rem; }
     .sd__check { display: inline-flex; align-items: center; gap: 0.5rem; }
     .sd__label { margin: 0 0 0.25rem; font-size: 0.875rem; }
     .sd__roles { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
     .sd__role { display: grid; grid-template-columns: 1fr; gap: 0.5rem; width: 100%; }
     @media (min-width: 768px) { .sd__role { grid-template-columns: 10rem 1fr 1fr auto; align-items: center; } }
-    .sd__grant { display: grid; grid-template-columns: 1fr 12rem auto; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; max-width: 48rem; }
+    .sd__grant { display: grid; grid-template-columns: 1fr 12rem auto; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; max-width: 44rem; }
     .sd__link { color: var(--accent); text-decoration: none; }
     .sd__link:hover { text-decoration: underline; }
     .sd__phone-only { display: block; }
@@ -246,6 +238,8 @@ export class ServiceDetailComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
   private readonly confirm = inject(ConfirmService);
+  private readonly injector = inject(Injector);
+  private readonly secretBox = viewChild<ElementRef<HTMLElement>>('secretBox');
   private readonly translate = inject(TranslateService);
 
   protected readonly id = signal('');
@@ -372,6 +366,8 @@ export class ServiceDetailComponent implements OnInit {
       next: (r) => {
         this.busy.set(false);
         this.secret.set(r.secret);
+        // Shown once, at the top; on a narrow page the button is at the foot.
+        afterNextRender(() => this.secretBox()?.nativeElement.scrollIntoView({ block: 'center' }), { injector: this.injector });
         this.service.update((s) => (s ? { ...s, secretRotatedAt: r.secretRotatedAt } : s));
       },
       error: (e) => this.failed(e),

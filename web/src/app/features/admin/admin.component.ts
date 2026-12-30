@@ -99,7 +99,7 @@ import { IconComponent } from '../../../ui';
         font-size: 0.6875rem; letter-spacing: 0.06em; text-transform: uppercase;
         color: var(--text-muted);
       }
-      .adm__link { display: flex; }
+      .adm__link { display: flex; white-space: normal; line-height: 1.25; }
     }
   `]
 })
@@ -109,7 +109,11 @@ export class AdminComponent {
   private readonly doc = inject(DOCUMENT);
 
   constructor() {
-    afterNextRender(() => this.revealActive());
+    afterNextRender(() => {
+      this.revealActive();
+      // An icon is as wide as its ligature's letters until the icon font is in.
+      this.doc.fonts?.ready.then(() => this.revealActive());
+    });
     inject(Router).events
       .pipe(filter((e) => e instanceof NavigationEnd), takeUntilDestroyed())
       .subscribe(() => setTimeout(() => this.revealActive()));

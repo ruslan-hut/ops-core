@@ -10,7 +10,7 @@ import { AccessCell, AccessMatrix, AdminStore } from '../../state/admin.store';
 import { SectionView, SectionsStore } from '../../state/sections.store';
 import { UsersStore } from '../../state/users.store';
 import {
-  ButtonComponent, EyebrowComponent, IconComponent, SearchBoxComponent, SegComponent, SelectComponent,
+  ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, SegComponent, SelectComponent,
 } from '../../../ui';
 import { DsSegOption } from '../../../ui/primitives/seg.component';
 import { DsSelectOption } from '../../../ui/primitives/select.component';
@@ -56,28 +56,22 @@ const VIA_ICON: Record<string, string> = {
   selector: 'op-admin-access',
   imports: [
     DatePipe, FormsModule, TranslateModule,
-    ButtonComponent, EyebrowComponent, IconComponent, SearchBoxComponent, SegComponent, SelectComponent,
+    ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, SegComponent, SelectComponent,
     AccessPersonPanelComponent, AccessRuleEditorComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="ax">
-      <header class="ax__head">
-        <div class="ax__heading">
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 ax__title">{{ 'adminAccess.title' | translate }}</h1>
-        </div>
-        <ds-seg [inline]="true" iconOnly="mobile"
-                [options]="viewOptions()" [value]="view()"
-                [ariaLabel]="'adminAccess.views.label' | translate"
-                [style.--seg-accent]="'var(--domain-admin)'"
-                [style.--seg-accent-soft]="'var(--domain-admin-soft)'"
-                (change)="view.set($any($event))" />
-        <ds-button variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
-          <ds-icon ds-button-leading name="refresh" [size]="18" />
-          <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'adminAccess.title' | translate">
+      <ds-seg ds-page-views [inline]="true" iconOnly="mobile"
+              [options]="viewOptions()" [value]="view()"
+              [ariaLabel]="'adminAccess.views.label' | translate"
+              [style.--seg-accent]="'var(--domain-admin)'"
+              [style.--seg-accent-soft]="'var(--domain-admin-soft)'"
+              (change)="view.set($any($event))" />
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+        <ds-icon ds-button-leading name="refresh" [size]="18" />
+        <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
+      </ds-button>
 
       @if (failed()) {
         <p class="ax__error"><ds-icon name="error" [size]="18" /> {{ 'accessSections.loadFailed' | translate }}</p>
@@ -199,19 +193,13 @@ const VIA_ICON: Record<string, string> = {
           </table>
         </div>
       }
-    </div>
+    </ds-page>
 
     <op-access-person-panel [person]="person()" [columns]="columns()" [sections]="sections()"
                             (changed)="reload()" (editRule)="editRuleOf($event)" (closed)="personId.set('')" />
     <op-access-rule-editor [section]="editing()" (saved)="onSaved($event)" (closed)="editing.set(null)" />
   `,
   styles: [`
-    .ax { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .ax { padding: 2rem; } }
-    .ax__head { display: flex; align-items: center; gap: 0.75rem; }
-    .ax__heading { flex: 1 1 auto; min-width: 0; }
-    @media (min-width: 768px) { .ax__head { align-items: flex-end; } }
-    .ax__title { margin: 0.125rem 0 0; }
     .ax__error { display: flex; align-items: center; gap: 0.5rem; margin: 0; color: var(--status-blocked-fg); font-size: 0.875rem; }
     .ax__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .ax__note { margin: 0; color: var(--text-muted); font-size: 0.75rem; max-width: 80ch; }

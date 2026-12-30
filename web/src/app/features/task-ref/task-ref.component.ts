@@ -7,6 +7,7 @@ import { ApiService } from '../../core/api.service';
 import { STATUSES, TaskStatus } from '../../shared/models';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SkeletonComponent } from '../../../ui/primitives/skeleton.component';
 
 interface ResolvedTask {
@@ -24,13 +25,9 @@ interface ResolvedTask {
 @Component({
   selector: 'op-task-ref',
   standalone: true,
-  imports: [RouterLink, TranslateModule, CardComponent, IconComponent, SkeletonComponent],
+  imports: [RouterLink, TranslateModule, CardComponent, IconComponent, PageComponent, SkeletonComponent],
   template: `
-<div class="tr">
-  <header class="tr__head">
-    <h1 class="ds-h1">{{ 'taskRef.title' | translate: { ref: ref() } }}</h1>
-  </header>
-
+<ds-page [heading]="'taskRef.title' | translate: { ref: ref() }">
   @switch (state()) {
     @case ('loading') {
       <ds-skeleton height="3rem" />
@@ -61,14 +58,9 @@ interface ResolvedTask {
       </ds-card>
     }
   }
-</div>
+</ds-page>
   `,
   styles: [`
-    .tr {
-      padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;
-      max-width: 48rem; width: 100%; margin-inline: auto;
-    }
-    @media (min-width: 768px) { .tr { padding: 2rem; } }
     .tr__lead { color: var(--text-secondary); margin: 0; }
     .tr__list { list-style: none; margin: 0; padding: 0; }
     .tr__list li + li { border-top: 1px solid var(--border-subtle); }

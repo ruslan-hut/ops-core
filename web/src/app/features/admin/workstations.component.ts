@@ -6,7 +6,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { IntegrationsStore } from '../../state/integrations.store';
 import { copyText } from '../../shared/clipboard';
 import {
-  ButtonComponent, EyebrowComponent, IconComponent, ModalComponent, SectionComponent, StatusDotComponent, ToastService,
+  ButtonComponent, PageComponent, IconComponent, ModalComponent, SectionComponent, StatusDotComponent, ToastService,
 } from '../../../ui';
 
 /**
@@ -19,15 +19,11 @@ import {
   selector: 'op-admin-workstations',
   imports: [
     DatePipe, RouterLink, TranslateModule,
-    ButtonComponent, EyebrowComponent, IconComponent, ModalComponent, SectionComponent, StatusDotComponent,
+    ButtonComponent, PageComponent, IconComponent, ModalComponent, SectionComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="aw">
-      <header class="aw__head">
-        <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-        <h1 class="ds-h1 aw__title">{{ 'adminWorkstations.title' | translate }}</h1>
-      </header>
+    <ds-page [heading]="'adminWorkstations.title' | translate">
 
       <ds-section [heading]="'adminWorkstations.reports' | translate">
         <div class="ds-table-wrap">
@@ -79,7 +75,7 @@ import {
           </table>
         </div>
       </ds-section>
-    </div>
+    </ds-page>
 
     <ds-modal [open]="confirmRotate()" size="sm" [ariaLabel]="'integrations.settings.apiKey.rotate' | translate"
               (closed)="confirmRotate.set(false)">
@@ -116,10 +112,6 @@ import {
     </ds-modal>
   `,
   styles: [`
-    .aw { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.5rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .aw { padding: 2rem; } }
-    .aw__head { display: flex; flex-direction: column; gap: 0.125rem; }
-    .aw__title { margin: 0; }
     .aw__state { display: inline-flex; align-items: center; gap: 0.375rem; white-space: nowrap; }
     .aw__setting { font-weight: 600; }
     .aw__setting .ds-table__sub { font-weight: 400; max-width: 70ch; }

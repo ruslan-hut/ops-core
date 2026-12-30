@@ -97,6 +97,14 @@ jobs:
                | grep -vE 'font-family:[[:space:]]*(var\(--font-|inherit)'; then
             echo "::error::Font family named outside ui/tokens.css — use var(--font-*), a ds-* type class or a font-* utility"; exit 1
           fi
+          # <ds-page> owns a screen's width and gutters (docs/SCREEN_LAYOUT.md):
+          # a capped, centred root is a screen that steps off the frame.
+          # Marketing keeps its own layout; sign-in pages have no such root.
+          if grep -RInE --include=*.ts --include=*.css --include=*.html \
+               '[^(]max-width:[^;]*(px|rem);.*margin(-inline)?:[[:space:]]*(0[[:space:]]+)?auto|margin(-inline)?:[[:space:]]*(0[[:space:]]+)?auto.*[^(]max-width:[^;]*(px|rem)' \
+               web/src/app/features | grep -v '^web/src/app/features/influence/'; then
+            echo "::error::Capped, centred page root — put the screen on <ds-page> (docs/SCREEN_LAYOUT.md)"; exit 1
+          fi
           # Ratchet for the retired role axis (Phase O4). Comment lines are
           # exempt — the history of *why* it was dropped is worth keeping. The
           # rolemigration exemption went with the package.

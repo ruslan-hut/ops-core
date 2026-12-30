@@ -17,6 +17,7 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SectionComponent } from '../../../ui/primitives/section.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
@@ -44,28 +45,11 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
   imports: [
     FormsModule, TranslateModule, DatePipe, RouterLink,
     CardComponent, ButtonComponent, ChipComponent, IconComponent,
-    ModalComponent, SectionComponent, FieldHelpDirective, HelpTipComponent, UserServicesComponent
+    ModalComponent, PageComponent, SectionComponent, FieldHelpDirective, HelpTipComponent, UserServicesComponent
   ],
   template: `
-    <div class="ud">
-      <header class="ud__head">
-        <ds-button variant="ghost" size="sm" (click)="back()">
-          <ds-icon ds-button-leading name="arrow_back" [size]="18" />
-          {{ 'users.detail.back' | translate }}
-        </ds-button>
-        <div class="ud__title-row">
-          <div>
-            <div class="ds-caption">
-              @if (isNew()) { {{ 'users.detail.eyebrowNew' | translate }} }
-              @else         { {{ 'users.detail.eyebrowEdit' | translate }} }
-            </div>
-            <h1 class="ds-h1 ud__title">
-              @if (isNew()) { {{ 'users.detail.titleNew' | translate }} }
-              @else         { {{ form.name || ('users.detail.fallback' | translate) }} }
-            </h1>
-          </div>
-        </div>
-      </header>
+    <ds-page [heading]="isNew() ? ('users.detail.titleNew' | translate) : (form.name || ('users.detail.fallback' | translate))"
+             [back]="{ label: 'users.title' | translate, link: '/admin/users' }">
 
       @if (loading()) {
         <p class="ud__muted">{{ 'common.loading' | translate }}</p>
@@ -81,6 +65,8 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
       }
 
       @if (!loading() && !notFound()) {
+        <div class="ds-form">
+        <div class="ds-form__main">
         <!-- Identity -->
         <ds-section [heading]="'users.detail.sections.identity' | translate">
           <ds-card padding="md">
@@ -346,103 +332,6 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
           <op-user-services [userId]="userId" />
         }
 
-        <!-- Security -->
-        <ds-section [heading]="'users.detail.sections.security' | translate">
-          <ds-card padding="md">
-            @if (isNew()) {
-              <div class="ud__field">
-                <label class="ud__label">{{ 'users.detail.initialPassword' | translate }}</label>
-                <input class="ud__input"
-                       type="text"
-                       autocomplete="new-password"
-                       [(ngModel)]="form.password"
-                       name="pw"
-                       [placeholder]="'users.passwordPlaceholder' | translate" />
-                <p class="ud__hint">{{ 'users.passwordHint' | translate }}</p>
-              </div>
-            } @else {
-              <p class="ud__copy">{{ 'users.detail.resetExplain' | translate }}</p>
-              <ds-button variant="secondary" size="sm" (click)="askResetPassword()">
-                <ds-icon ds-button-leading name="lock_reset" [size]="16" />
-                {{ 'users.resetPassword' | translate }}
-              </ds-button>
-              <p class="ud__copy">{{ 'users.detail.revokeExplain' | translate }}</p>
-              <ds-button variant="secondary" size="sm" (click)="revokeSessions()">
-                <ds-icon ds-button-leading name="logout" [size]="16" />
-                {{ 'users.revokeSessions' | translate }}
-              </ds-button>
-            }
-          </ds-card>
-        </ds-section>
-
-        <!-- Telegram -->
-        @if (!isNew()) {
-          <ds-section [heading]="'users.detail.sections.telegram' | translate">
-            <ds-card padding="md">
-              @if (!telegramChatId()) {
-                <p class="ud__copy ud__muted">
-                  <ds-icon name="link_off" [size]="18" />
-                  {{ 'users.detail.telegram.notLinked' | translate }}
-                </p>
-                @if (tg.data()?.enabled) {
-                  <p class="ud__hint">{{ 'users.detail.telegram.howToLinkBot' | translate }}</p>
-                  <div class="ud__tg-row">
-                    <code class="ud__tg-id ds-mono">{{ tg.data()?.link }}</code>
-                    <ds-button variant="secondary" size="sm" (click)="copyBotLink()">
-                      <ds-icon ds-button-leading name="content_copy" [size]="16" />
-                      {{ 'users.detail.telegram.copyLink' | translate }}
-                    </ds-button>
-                  </div>
-                } @else {
-                  <p class="ud__hint">{{ 'users.detail.telegram.botDisabled' | translate }}</p>
-                }
-              } @else {
-                <div class="ud__field" [dsFieldHelp]="'fieldHelp.users.telegramChatId' | translate">
-                  <label class="ud__label">{{ 'users.detail.telegram.chatId' | translate }}<ds-help-tip /></label>
-                  <div class="ud__tg-row">
-                    <code class="ud__tg-id ds-mono">{{ telegramChatId() }}</code>
-                    @if (telegramUsername()) {
-                      <code class="ud__tg-id ds-mono">&#64;{{ telegramUsername() }}</code>
-                    }
-                    <span class="ud__tg-state"
-                          [class.ud__tg-state--paused]="telegramPaused()">
-                      <ds-icon
-                        [name]="telegramPaused() ? 'pause_circle' : 'check_circle'"
-                        [size]="16" />
-                      {{ (telegramPaused() ? 'users.detail.telegram.paused' : 'users.detail.telegram.active') | translate }}
-                    </span>
-                  </div>
-                  <p class="ud__hint">
-                    {{ (telegramPaused()
-                          ? 'users.detail.telegram.pausedHint'
-                          : 'users.detail.telegram.activeHint') | translate }}
-                  </p>
-                </div>
-                <div class="ud__tg-actions">
-                  @if (telegramPaused()) {
-                    <ds-button variant="secondary" size="sm"
-                               (click)="setTelegramPaused(false)" [loading]="tgBusy()">
-                      <ds-icon ds-button-leading name="play_arrow" [size]="16" />
-                      {{ 'users.detail.telegram.resume' | translate }}
-                    </ds-button>
-                  } @else {
-                    <ds-button variant="secondary" size="sm"
-                               (click)="setTelegramPaused(true)" [loading]="tgBusy()">
-                      <ds-icon ds-button-leading name="pause" [size]="16" />
-                      {{ 'users.detail.telegram.pause' | translate }}
-                    </ds-button>
-                  }
-                  <ds-button variant="danger" size="sm"
-                             (click)="askUnlinkTelegram()" [disabled]="tgBusy()">
-                    <ds-icon ds-button-leading name="link_off" [size]="16" />
-                    {{ 'users.detail.telegram.unlink' | translate }}
-                  </ds-button>
-                </div>
-              }
-            </ds-card>
-          </ds-section>
-        }
-
         <!-- HR card (Phase H1 + H2). Hidden on /users/new — fill HR
              after the user exists. -->
         @if (!isNew()) {
@@ -579,17 +468,105 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
           </ds-section>
         }
 
-        <!-- Save -->
-        <div class="ud__footer">
-          <ds-button variant="ghost" (click)="back()" [disabled]="busy()">
-            {{ 'common.cancel' | translate }}
-          </ds-button>
-          <ds-button variant="primary" (click)="save()" [loading]="busy()" [disabled]="!canSave()" [disabledReason]="('disabledReason.nameEmailRequired' | translate)">
-            <ds-icon ds-button-leading name="save" [size]="18" />
-            @if (isNew()) { {{ 'users.detail.create' | translate }} }
-            @else         { {{ 'users.detail.save' | translate }} }
-          </ds-button>
         </div>
+
+        <div class="ds-form__side">
+        <!-- Security -->
+        <ds-section [heading]="'users.detail.sections.security' | translate">
+          <ds-card padding="md">
+            @if (isNew()) {
+              <div class="ud__field">
+                <label class="ud__label">{{ 'users.detail.initialPassword' | translate }}</label>
+                <input class="ud__input"
+                       type="text"
+                       autocomplete="new-password"
+                       [(ngModel)]="form.password"
+                       name="pw"
+                       [placeholder]="'users.passwordPlaceholder' | translate" />
+                <p class="ud__hint">{{ 'users.passwordHint' | translate }}</p>
+              </div>
+            } @else {
+              <p class="ud__copy">{{ 'users.detail.resetExplain' | translate }}</p>
+              <ds-button variant="secondary" size="sm" (click)="askResetPassword()">
+                <ds-icon ds-button-leading name="lock_reset" [size]="16" />
+                {{ 'users.resetPassword' | translate }}
+              </ds-button>
+              <p class="ud__copy">{{ 'users.detail.revokeExplain' | translate }}</p>
+              <ds-button variant="secondary" size="sm" (click)="revokeSessions()">
+                <ds-icon ds-button-leading name="logout" [size]="16" />
+                {{ 'users.revokeSessions' | translate }}
+              </ds-button>
+            }
+          </ds-card>
+        </ds-section>
+
+        <!-- Telegram -->
+        @if (!isNew()) {
+          <ds-section [heading]="'users.detail.sections.telegram' | translate">
+            <ds-card padding="md">
+              @if (!telegramChatId()) {
+                <p class="ud__copy ud__muted">
+                  <ds-icon name="link_off" [size]="18" />
+                  {{ 'users.detail.telegram.notLinked' | translate }}
+                </p>
+                @if (tg.data()?.enabled) {
+                  <p class="ud__hint">{{ 'users.detail.telegram.howToLinkBot' | translate }}</p>
+                  <div class="ud__tg-row">
+                    <code class="ud__tg-id ds-mono">{{ tg.data()?.link }}</code>
+                    <ds-button variant="secondary" size="sm" (click)="copyBotLink()">
+                      <ds-icon ds-button-leading name="content_copy" [size]="16" />
+                      {{ 'users.detail.telegram.copyLink' | translate }}
+                    </ds-button>
+                  </div>
+                } @else {
+                  <p class="ud__hint">{{ 'users.detail.telegram.botDisabled' | translate }}</p>
+                }
+              } @else {
+                <div class="ud__field" [dsFieldHelp]="'fieldHelp.users.telegramChatId' | translate">
+                  <label class="ud__label">{{ 'users.detail.telegram.chatId' | translate }}<ds-help-tip /></label>
+                  <div class="ud__tg-row">
+                    <code class="ud__tg-id ds-mono">{{ telegramChatId() }}</code>
+                    @if (telegramUsername()) {
+                      <code class="ud__tg-id ds-mono">&#64;{{ telegramUsername() }}</code>
+                    }
+                    <span class="ud__tg-state"
+                          [class.ud__tg-state--paused]="telegramPaused()">
+                      <ds-icon
+                        [name]="telegramPaused() ? 'pause_circle' : 'check_circle'"
+                        [size]="16" />
+                      {{ (telegramPaused() ? 'users.detail.telegram.paused' : 'users.detail.telegram.active') | translate }}
+                    </span>
+                  </div>
+                  <p class="ud__hint">
+                    {{ (telegramPaused()
+                          ? 'users.detail.telegram.pausedHint'
+                          : 'users.detail.telegram.activeHint') | translate }}
+                  </p>
+                </div>
+                <div class="ud__tg-actions">
+                  @if (telegramPaused()) {
+                    <ds-button variant="secondary" size="sm"
+                               (click)="setTelegramPaused(false)" [loading]="tgBusy()">
+                      <ds-icon ds-button-leading name="play_arrow" [size]="16" />
+                      {{ 'users.detail.telegram.resume' | translate }}
+                    </ds-button>
+                  } @else {
+                    <ds-button variant="secondary" size="sm"
+                               (click)="setTelegramPaused(true)" [loading]="tgBusy()">
+                      <ds-icon ds-button-leading name="pause" [size]="16" />
+                      {{ 'users.detail.telegram.pause' | translate }}
+                    </ds-button>
+                  }
+                  <ds-button variant="danger" size="sm"
+                             (click)="askUnlinkTelegram()" [disabled]="tgBusy()">
+                    <ds-icon ds-button-leading name="link_off" [size]="16" />
+                    {{ 'users.detail.telegram.unlink' | translate }}
+                  </ds-button>
+                </div>
+              }
+            </ds-card>
+          </ds-section>
+        }
 
         <!-- Danger zone -->
         @if (!isNew()) {
@@ -603,8 +580,21 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
             </ds-card>
           </ds-section>
         }
+
+        <div class="ds-form__bar">
+          <ds-button variant="ghost" (click)="back()" [disabled]="busy()">
+            {{ 'common.cancel' | translate }}
+          </ds-button>
+          <ds-button variant="primary" (click)="save()" [loading]="busy()" [disabled]="!canSave()" [disabledReason]="('disabledReason.nameEmailRequired' | translate)">
+            <ds-icon ds-button-leading name="save" [size]="18" />
+            @if (isNew()) { {{ 'users.detail.create' | translate }} }
+            @else         { {{ 'users.detail.save' | translate }} }
+          </ds-button>
+        </div>
+        </div>
+        </div>
       }
-    </div>
+    </ds-page>
 
     <!-- Reset-password reveal modal -->
     <ds-modal [open]="!!revealDialog()" size="sm" [closeOnScrim]="false" (closed)="dismissReveal()">
@@ -729,11 +719,6 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
     </ds-modal>
   `,
   styles: [`
-    .ud { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.25rem; max-width: 720px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .ud { padding: 2rem; } }
-    .ud__head { display: flex; flex-direction: column; gap: 0.5rem; }
-    .ud__title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.75rem; }
-    .ud__title { margin: 0.125rem 0 0; }
     .ud__muted { color: var(--text-muted); }
     /* Read-only fact pairs. These carry the answers a reader opens the HR card
        for, so the value is set heavier than the label rather than the usual
@@ -778,6 +763,8 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
       font-size: 0.75rem; color: var(--text-muted); margin: 0;
     }
     .ud__copy { font-size: 0.875rem; color: var(--text-secondary); margin: 0 0 0.625rem; }
+    ds-button + .ud__copy { margin-top: 1rem; }
+    .ud__divider { height: 1.25rem; }
 
     /* HR card layout — multi-column grid for paired fields, eyebrow
        caption to break up the section into Personal / Contact /
@@ -789,9 +776,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
     @media (min-width: 640px) {
       .ud__hr-row { grid-template-columns: repeat(2, 1fr); }
     }
-    @media (min-width: 1024px) {
-      .ud__hr-row:has(> .ud__field:nth-child(3)) { grid-template-columns: repeat(3, 1fr); }
-    }
+    .ud__hr-row:has(> .ud__field:nth-child(3)) { grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
     .ud__hr-row .ud__field { margin-top: 0; }
     .ud__hr-row + .ud__hr-row,
     .ud__hr-row + .ud__field,
@@ -852,10 +837,6 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
     .ud__chip-toggle:has(.ud__chip-input:disabled):hover { border-color: var(--border-strong); }
     .ud__chip-toggle--on:has(.ud__chip-input:disabled):hover { border-color: var(--accent); }
     .ud__chip-input { position: absolute; opacity: 0; pointer-events: none; }
-
-    .ud__footer {
-      display: flex; align-items: center; justify-content: flex-end; gap: 0.625rem;
-    }
 
     .ud__reveal-row {
       display: flex; align-items: center; gap: 0.5rem;

@@ -11,7 +11,7 @@ import { AuthUser } from '../../shared/models';
 import { AdminStore, TelegramPatch } from '../../state/admin.store';
 import { UsersStore } from '../../state/users.store';
 import {
-  ButtonComponent, ConfirmService, EyebrowComponent, IconComponent, SearchBoxComponent, SectionComponent,
+  ButtonComponent, ConfirmService, PageComponent, IconComponent, SearchBoxComponent, SectionComponent,
   SelectComponent, StatusDotComponent, ToastService, matchesQuery,
 } from '../../../ui';
 import { DsHealth } from '../../../ui/primitives/status-dot.component';
@@ -31,21 +31,15 @@ type TgFilter = 'linked' | 'paused' | 'unlinked' | 'all';
   selector: 'op-admin-telegram',
   imports: [
     DatePipe, FormsModule, RouterLink, TranslateModule,
-    ButtonComponent, EyebrowComponent, IconComponent, SearchBoxComponent, SectionComponent, SelectComponent, StatusDotComponent,
+    ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, SectionComponent, SelectComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="tgp">
-      <header class="tgp__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 tgp__title">{{ 'adminOverview.tiles.telegram' | translate }}</h1>
-        </div>
-        <ds-button variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
-          <ds-icon ds-button-leading name="refresh" [size]="18" />
-          <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'adminOverview.tiles.telegram' | translate">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+        <ds-icon ds-button-leading name="refresh" [size]="18" />
+        <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
+      </ds-button>
 
       <ds-section [heading]="'adminTelegram.bot.title' | translate">
         @if (bot(); as b) {
@@ -229,14 +223,9 @@ type TgFilter = 'linked' | 'paused' | 'unlinked' | 'all';
           </table>
         </div>
       </ds-section>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .tgp { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.5rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .tgp { padding: 2rem; } }
-    .tgp__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .tgp__head { align-items: flex-end; } }
-    .tgp__title { margin: 0.125rem 0 0; }
     .tgp__muted { display: inline-flex; align-items: center; gap: 0.375rem; margin: 0; color: var(--text-muted); }
     .tgp__dim { color: var(--text-muted); }
     .tgp__hours { display: inline-flex; align-items: center; gap: 0.5rem; }

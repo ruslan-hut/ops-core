@@ -6,6 +6,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { ProjectsStore } from '../../state/projects.store';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SkeletonComponent } from '../../../ui/primitives/skeleton.component';
 
 /**
@@ -16,13 +17,9 @@ import { SkeletonComponent } from '../../../ui/primitives/skeleton.component';
  */
 @Component({
   selector: 'op-project-ref',
-  imports: [RouterLink, TranslateModule, CardComponent, IconComponent, SkeletonComponent],
+  imports: [RouterLink, TranslateModule, CardComponent, IconComponent, PageComponent, SkeletonComponent],
   template: `
-<div class="pr">
-  <header class="pr__head">
-    <h1 class="ds-h1">{{ 'projectRef.title' | translate: { slug: slug() } }}</h1>
-  </header>
-
+<ds-page [heading]="'projectRef.title' | translate: { slug: slug() }">
   @if (state() === 'loading') {
     <ds-skeleton height="3rem" />
   } @else {
@@ -34,14 +31,9 @@ import { SkeletonComponent } from '../../../ui/primitives/skeleton.component';
       </div>
     </ds-card>
   }
-</div>
+</ds-page>
   `,
   styles: [`
-    .pr {
-      padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;
-      max-width: 48rem; width: 100%; margin-inline: auto;
-    }
-    @media (min-width: 768px) { .pr { padding: 2rem; } }
     .pr__empty {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
       color: var(--text-secondary); text-align: center;

@@ -8,7 +8,7 @@ import { bindQueryParams } from '../../core/list-query';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { AdminStore, AuditEntry } from '../../state/admin.store';
 import { UsersStore } from '../../state/users.store';
-import { ButtonComponent, EyebrowComponent, IconComponent, SearchBoxComponent, SelectComponent, ToastService } from '../../../ui';
+import { ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, SelectComponent, ToastService } from '../../../ui';
 import { DsSelectOption } from '../../../ui/primitives/select.component';
 import { AUDIT_AREAS, AuditLookups, AuditRow, describeEntry, filterRows } from './audit-view';
 
@@ -21,20 +21,14 @@ import { AUDIT_AREAS, AuditLookups, AuditRow, describeEntry, filterRows } from '
  */
 @Component({
   selector: 'op-admin-journal',
-  imports: [DatePipe, FormsModule, TranslateModule, ButtonComponent, EyebrowComponent, IconComponent, SearchBoxComponent, SelectComponent],
+  imports: [DatePipe, FormsModule, TranslateModule, ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, SelectComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="jr">
-      <header class="jr__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 jr__title">{{ 'adminJournal.title' | translate }}</h1>
-        </div>
-        <ds-button variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
-          <ds-icon ds-button-leading name="refresh" [size]="18" />
-          <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'adminJournal.title' | translate">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+        <ds-icon ds-button-leading name="refresh" [size]="18" />
+        <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
+      </ds-button>
 
       <div class="jr__toolbar">
         <ds-search-box class="jr__search" [value]="q()" (valueChange)="q.set($event)"
@@ -91,14 +85,9 @@ import { AUDIT_AREAS, AuditLookups, AuditRow, describeEntry, filterRows } from '
         </div>
       }
       <p class="jr__note ds-hide-phone">{{ 'adminJournal.note' | translate }}</p>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .jr { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1400px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .jr { padding: 2rem; } }
-    .jr__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .jr__head { align-items: flex-end; } }
-    .jr__title { margin: 0.125rem 0 0; }
     .jr__toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
     .jr__search { flex: 1 1 14rem; max-width: 22rem; }
     .jr__filter { flex: 0 1 14rem; min-width: 11rem; }

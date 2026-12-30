@@ -1,6 +1,6 @@
 # Screen layout
 
-Status: **accepted** (2026-12-29). Steps 1 to 4 are built: everything but Administration stands on the frame. A new screen starts on it; a screen that is not moved yet keeps its old layout until its step (§ 6). Tokens, fonts, colours and the other primitives stay as they are: this is about where things stand on a screen.
+Status: **accepted** (2026-12-29). All five steps (§ 6) are built: every screen stands on the frame but Marketing and the sign-in pages. A new screen starts on it. Tokens, fonts, colours and the other primitives stay as they are: this is about where things stand on a screen.
 
 Out of scope: the Marketing section (`features/influence`, a documented exception) and the sign-in / password pages.
 
@@ -43,11 +43,11 @@ A screen picks a kind; it does not change the kind's rules.
 
 | Kind | For | Width | Screens |
 |---|---|---|---|
-| **List** | find a record and act on it | full; the open record docks beside it | Today, My tasks, Work table, Projects, Materials, Review, Wiki, BP, Playbooks, Library, Payment requests, 1C audit, Security, Notifications; admin: users, access, services, journal, document reads, logs |
+| **List** | find a record and act on it | full; the open record docks beside it | Today, My tasks, Work table, Projects, Materials, Review, Wiki, BP, Playbooks, Library, Payment requests, 1C audit, Security, Notifications; admin: users, access, services, journal, document reads, logs, integrations, AI settings |
 | **Canvas** | see an arrangement | full width and window height, scrolls inside itself | Board, Calendar, Timeline, Knowledge graph, Responsibility |
-| **Record** | understand one object | content + 340px properties column | Project, payment request, person, user, service, run, review report, audit object, workstation, document, Bot-guide |
+| **Record** | understand one object | content + 340px properties column | Project, payment request, person, service, run, review report, audit object, workstation, document, Bot-guide |
 | **Summary** | judge the state of things | stats strip + `auto-fill` grid of blocks, 420px minimum | Dashboard, Me, Team, Analytics, admin status |
-| **Form** | enter data | section nav + fields up to 44rem + summary with the actions | New task, payment request, BP, playbook, material and document editors, imports, integrations, AI settings |
+| **Form** | enter data | section nav + fields up to 44rem + summary with the actions | New task, payment request, BP, playbook, material and document editors, imports, user |
 
 ### Summary and form
 
@@ -117,7 +117,7 @@ Each step ships on its own; screens not moved yet keep working.
 2. The other lists: Notifications, Review, Security, 1C audit, BP, Projects, Materials, Playbooks, Library, Wiki. **Done.** Their records open as pages of their own.
 3. Records and canvases, the Work table with them (it shares a host with the board, calendar and timeline). **Done**, except docking: Projects, Materials, Review, Wiki, Playbooks, Security and 1C audit still open a record as a page of its own.
 4. Summaries and forms. **Done.**
-5. Administration: caps go, Fira Sans and density stay.
+5. Administration: caps go, Fira Sans and density stay. **Done**; its section column stays, a person is a form and a company service a record. The task and project short links (`/task/:ref`, `/p/:slug`) moved with it.
 
 A screen is done when:
 
@@ -125,10 +125,10 @@ A screen is done when:
 - a list, canvas or summary fills the width between the gutters at 1440 and 1920px;
 - at most two rows of controls stand above the content (R6);
 - nothing scrolls sideways at 360px, in both themes;
-- its root has no `max-width` or `margin-inline: auto`. After step 5 a CI guard checks this, Marketing and the sign-in pages excepted.
+- its root has no `max-width` or `margin-inline: auto`. A CI guard (`ci.yml`, "Design-system lint guards") catches the two on one line, Marketing excepted.
 
 ## 7. Decisions (2026-12-29)
 
 1. **No domain eyebrow above page titles.** It repeated the active sidebar item and cost a row. It goes from each screen as the screen moves.
 2. **The matrix and graph imports are not in the sidebar.** They are actions of Responsibility and Knowledge graph, which have the button; their addresses stay.
-3. **The running timer stands in the header row.** On a screen that has not moved it still floats above the title; on a phone it stays under the top bar.
+3. **The running timer stands in the header row.** On a phone it stays under the top bar.

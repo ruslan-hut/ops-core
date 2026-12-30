@@ -4,7 +4,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { IntegrationsStore, OrgProblem, SyncRun } from '../../state/integrations.store';
 import {
-  ButtonComponent, ChipComponent, EyebrowComponent, IconComponent, ModalComponent, PreviewPipe,
+  ButtonComponent, ChipComponent, PageComponent, IconComponent, ModalComponent, PreviewPipe,
   SectionComponent, ShowMoreComponent, StatusDotComponent, ToastService,
 } from '../../../ui';
 import { DsHealth } from '../../../ui/primitives/status-dot.component';
@@ -26,22 +26,16 @@ import { copyText } from '../../shared/clipboard';
   selector: 'op-admin-onec',
   imports: [
     DatePipe, TranslateModule, PreviewPipe,
-    ButtonComponent, ChipComponent, EyebrowComponent, IconComponent, ModalComponent,
+    ButtonComponent, ChipComponent, PageComponent, IconComponent, ModalComponent,
     SectionComponent, ShowMoreComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="oc">
-      <header class="oc__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 oc__title">{{ 'integrations.onecTitle' | translate }}</h1>
-        </div>
-        <ds-button variant="secondary" size="sm" (click)="refresh()" [loading]="store.loading()" [disabled]="store.loading()">
-          <ds-icon ds-button-leading name="refresh" [size]="18" />
-          <span class="ds-label-wide">{{ 'integrations.actions.refresh' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'integrations.onecTitle' | translate">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="refresh()" [loading]="store.loading()" [disabled]="store.loading()">
+        <ds-icon ds-button-leading name="refresh" [size]="18" />
+        <span class="ds-label-wide">{{ 'integrations.actions.refresh' | translate }}</span>
+      </ds-button>
 
       <ds-section [heading]="'integrations.feed.title' | translate">
         @if (health(); as h) {
@@ -211,7 +205,7 @@ import { copyText } from '../../shared/clipboard';
           <ds-show-more [total]="store.runs().length" [(expanded)]="runsExpanded" />
         }
       </ds-section>
-    </div>
+    </ds-page>
 
     <!-- Rotation confirm: the old key dies immediately, so this needs a
          deliberate second step rather than a one-click surprise. -->
@@ -252,11 +246,6 @@ import { copyText } from '../../shared/clipboard';
     </ds-modal>
   `,
   styles: [`
-    .oc { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.5rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .oc { padding: 2rem; } }
-    .oc__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .oc__head { align-items: flex-end; } }
-    .oc__title { margin: 0.125rem 0 0; }
     .oc__note { margin: 0.5rem 0 0; color: var(--text-muted); font-size: 0.75rem; max-width: 90ch; }
     .oc__muted { margin: 0; color: var(--text-muted); }
     .oc__ok { display: flex; align-items: center; gap: 0.5rem; margin: 0; color: var(--status-done-fg); font-size: 0.875rem; }

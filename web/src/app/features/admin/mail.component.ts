@@ -8,7 +8,7 @@ import { Observable, catchError, forkJoin, of } from 'rxjs';
 import { AdminMail, AdminStore, AdminSystem, MailPatch } from '../../state/admin.store';
 import { IntegrationsStore } from '../../state/integrations.store';
 import {
-  ButtonComponent, EyebrowComponent, IconComponent, InputComponent, SectionComponent, StatusDotComponent, ToastService,
+  ButtonComponent, PageComponent, IconComponent, InputComponent, SectionComponent, StatusDotComponent, ToastService,
 } from '../../../ui';
 
 /** The sender fields as being typed; null = showing the ones in force. */
@@ -29,21 +29,15 @@ interface SenderDraft {
   selector: 'op-admin-mail',
   imports: [
     DatePipe, FormsModule, RouterLink, TranslateModule,
-    ButtonComponent, EyebrowComponent, IconComponent, InputComponent, SectionComponent, StatusDotComponent,
+    ButtonComponent, PageComponent, IconComponent, InputComponent, SectionComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="ml">
-      <header class="ml__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 ml__title">{{ 'adminOverview.tiles.mail' | translate }}</h1>
-        </div>
-        <ds-button variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
-          <ds-icon ds-button-leading name="refresh" [size]="18" />
-          <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'adminOverview.tiles.mail' | translate">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+        <ds-icon ds-button-leading name="refresh" [size]="18" />
+        <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
+      </ds-button>
 
       @if (mail(); as m) {
         <ds-section [heading]="'adminMail.stateTitle' | translate">
@@ -146,14 +140,9 @@ interface SenderDraft {
       } @else if (!loading()) {
         <p class="ml__muted">{{ 'adminTelegram.loadFailed' | translate }}</p>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .ml { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .ml { padding: 2rem; } }
-    .ml__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .ml__head { align-items: flex-end; } }
-    .ml__title { margin: 0.125rem 0 0; }
     .ml__state { display: inline-flex; align-items: center; gap: 0.375rem; }
     .ml__link { margin-left: 0.75rem; color: var(--accent); font-size: 0.75rem; }
     .ml__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }

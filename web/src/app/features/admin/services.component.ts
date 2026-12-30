@@ -6,7 +6,7 @@ import { catchError, forkJoin, of } from 'rxjs';
 
 import { ServiceAccessStore, ServiceEvent, ServiceRow, ServiceSetup } from '../../state/service-access.store';
 import {
-  ButtonComponent, EyebrowComponent, IconComponent, SectionComponent, StatusDotComponent, ToastService,
+  ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent, ToastService,
 } from '../../../ui';
 import { ServiceLogComponent } from './service-log.component';
 
@@ -19,21 +19,15 @@ import { ServiceLogComponent } from './service-log.component';
   selector: 'op-admin-services',
   imports: [
     DatePipe, RouterLink, TranslateModule,
-    ButtonComponent, EyebrowComponent, IconComponent, SectionComponent, StatusDotComponent, ServiceLogComponent,
+    ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent, ServiceLogComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="sv">
-      <header class="sv__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 sv__title">{{ 'adminServices.title' | translate }}</h1>
-        </div>
-        <ds-button class="ds-hide-phone" variant="primary" size="sm" routerLink="/admin/services/new">
-          <ds-icon ds-button-leading name="add" [size]="18" />
-          {{ 'adminServices.new' | translate }}
-        </ds-button>
-      </header>
+    <ds-page [heading]="'adminServices.title' | translate">
+      <ds-button ds-page-actions class="ds-hide-phone" variant="primary" size="sm" routerLink="/admin/services/new">
+        <ds-icon ds-button-leading name="add" [size]="18" />
+        {{ 'adminServices.new' | translate }}
+      </ds-button>
       <p class="sv__note ds-hide-phone">{{ 'adminServices.intro' | translate }}</p>
       @if (setup(); as s) {
         @if (!s.ready) {
@@ -90,14 +84,9 @@ import { ServiceLogComponent } from './service-log.component';
       <ds-section [heading]="'adminServices.logTitle' | translate">
         <op-service-log [events]="events()" [names]="names()" />
       </ds-section>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .sv { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .sv { padding: 2rem; } }
-    .sv__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .sv__head { align-items: flex-end; } }
-    .sv__title { margin: 0.125rem 0 0; }
     .sv__note { margin: 0; color: var(--text-muted); font-size: 0.75rem; max-width: 90ch; }
     .sv__warn { margin: 0; display: flex; align-items: center; gap: 0.5rem; color: var(--text-secondary); }
     .sv__muted { margin: 0; color: var(--text-muted); }

@@ -5,7 +5,7 @@ import { forkJoin } from 'rxjs';
 
 import { AdminMcp, AdminStore, McpGroups, McpPatch, OAuthClient } from '../../state/admin.store';
 import { copyText } from '../../shared/clipboard';
-import { ButtonComponent, EyebrowComponent, IconComponent, SectionComponent, StatusDotComponent, ToastService } from '../../../ui';
+import { ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent, ToastService } from '../../../ui';
 
 /** A switch of the MCP endpoint, in the order the server checks them. */
 interface McpSwitch {
@@ -31,20 +31,14 @@ const SWITCHES: readonly McpSwitch[] = [
  */
 @Component({
   selector: 'op-admin-mcp',
-  imports: [DatePipe, TranslateModule, ButtonComponent, EyebrowComponent, IconComponent, SectionComponent, StatusDotComponent],
+  imports: [DatePipe, TranslateModule, ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="mc">
-      <header class="mc__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 mc__title">{{ 'adminOverview.tiles.mcp' | translate }}</h1>
-        </div>
-        <ds-button variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
-          <ds-icon ds-button-leading name="refresh" [size]="18" />
-          <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'adminOverview.tiles.mcp' | translate">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+        <ds-icon ds-button-leading name="refresh" [size]="18" />
+        <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
+      </ds-button>
 
       @if (mcp(); as m) {
         <ds-section [heading]="'adminMcp.switches' | translate">
@@ -139,14 +133,9 @@ const SWITCHES: readonly McpSwitch[] = [
           <p class="mc__note">{{ 'adminMcp.clientsNote' | translate }}</p>
         }
       </ds-section>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .mc { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.5rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .mc { padding: 2rem; } }
-    .mc__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .mc__head { align-items: flex-end; } }
-    .mc__title { margin: 0.125rem 0 0; }
     .mc__state { display: inline-flex; align-items: center; gap: 0.375rem; }
     .mc__url { overflow-wrap: anywhere; }
     .mc__uris { display: flex; flex-direction: column; gap: 0.125rem; font-size: 0.75rem; overflow-wrap: anywhere; }

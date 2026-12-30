@@ -4,7 +4,7 @@ import { forkJoin } from 'rxjs';
 
 import { ApiService } from '../../core/api.service';
 import { UsersStore } from '../../state/users.store';
-import { ButtonComponent, EyebrowComponent, IconComponent, SearchBoxComponent, ToastService } from '../../../ui';
+import { ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, ToastService } from '../../../ui';
 import { DocRead, DocReadsTableComponent } from '../wiki/doc-reads-table.component';
 
 /**
@@ -14,20 +14,14 @@ import { DocRead, DocReadsTableComponent } from '../wiki/doc-reads-table.compone
  */
 @Component({
   selector: 'op-admin-document-reads',
-  imports: [TranslateModule, ButtonComponent, EyebrowComponent, IconComponent, SearchBoxComponent, DocReadsTableComponent],
+  imports: [TranslateModule, ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, DocReadsTableComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="adr">
-      <header class="adr__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 adr__title">{{ 'docReads.title' | translate }}</h1>
-        </div>
-        <ds-button variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
-          <ds-icon ds-button-leading name="refresh" [size]="18" />
-          <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'docReads.title' | translate">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+        <ds-icon ds-button-leading name="refresh" [size]="18" />
+        <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
+      </ds-button>
 
       <div class="adr__toolbar">
         <ds-search-box class="adr__search" [value]="q()" (valueChange)="q.set($event)"
@@ -36,13 +30,9 @@ import { DocRead, DocReadsTableComponent } from '../wiki/doc-reads-table.compone
       </div>
 
       <op-doc-reads-table [rows]="visible()" [names]="names()" [showDoc]="true" />
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .adr { display: flex; flex-direction: column; gap: 1rem; }
-    .adr__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .adr__head { align-items: flex-end; } }
-    .adr__title { margin: 0.125rem 0 0; }
     .adr__toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
     .adr__search { flex: 1 1 16rem; max-width: 28rem; }
     .adr__total { color: var(--text-muted); font-size: 0.8125rem; }

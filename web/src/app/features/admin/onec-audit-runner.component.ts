@@ -8,7 +8,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { IntegrationsStore } from '../../state/integrations.store';
 import { copyText } from '../../shared/clipboard';
 import {
-  ButtonComponent, EyebrowComponent, IconComponent, InputComponent, ModalComponent, SectionComponent,
+  ButtonComponent, PageComponent, IconComponent, InputComponent, ModalComponent, SectionComponent,
   StatusDotComponent, ToastService,
 } from '../../../ui';
 
@@ -21,16 +21,12 @@ import {
   selector: 'op-admin-onec-audit-runner',
   imports: [
     DatePipe, FormsModule, RouterLink, TranslateModule,
-    ButtonComponent, EyebrowComponent, IconComponent, InputComponent, ModalComponent, SectionComponent,
+    ButtonComponent, PageComponent, IconComponent, InputComponent, ModalComponent, SectionComponent,
     StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="ar">
-      <header class="ar__head">
-        <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-        <h1 class="ds-h1 ar__title">{{ 'adminOnecAuditRunner.title' | translate }}</h1>
-      </header>
+    <ds-page [heading]="'adminOnecAuditRunner.title' | translate">
 
       <ds-section [heading]="'adminOnecAuditRunner.runs' | translate">
         <div class="ds-table-wrap">
@@ -103,7 +99,7 @@ import {
           </table>
         </div>
       </ds-section>
-    </div>
+    </ds-page>
 
     <ds-modal [open]="confirmRotate()" size="sm" [ariaLabel]="'integrations.settings.apiKey.rotate' | translate"
               (closed)="confirmRotate.set(false)">
@@ -140,10 +136,6 @@ import {
     </ds-modal>
   `,
   styles: [`
-    .ar { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.5rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .ar { padding: 2rem; } }
-    .ar__head { display: flex; flex-direction: column; gap: 0.125rem; }
-    .ar__title { margin: 0; }
     .ar__state { display: inline-flex; align-items: center; gap: 0.375rem; white-space: nowrap; }
     .ar__setting { font-weight: 600; }
     .ar__setting .ds-table__sub { font-weight: 400; max-width: 70ch; }

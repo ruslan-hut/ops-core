@@ -9,7 +9,7 @@ import { GuideSettingsComponent } from './guide-settings.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SectionComponent } from '../../../ui/primitives/section.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { StatusDotComponent } from '../../../ui/primitives/status-dot.component';
@@ -34,21 +34,15 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
   imports: [
     DatePipe, DecimalPipe, FormsModule, TranslateModule,
     CardComponent, ButtonComponent, IconComponent, ChipComponent,
-    EyebrowComponent, SectionComponent, StatusDotComponent, GuideSettingsComponent,
+    PageComponent, SectionComponent, StatusDotComponent, GuideSettingsComponent,
   ],
   template: `
-    <div class="ais">
-      <header class="ais__head">
-        <div>
-          <ds-eyebrow domain="admin" scope="org" />
-          <h1 class="ds-h1 ais__title">{{ 'aiSettings.title' | translate }}</h1>
-        </div>
-        <ds-button variant="secondary" size="sm" (click)="refresh()" [loading]="loading()" [disabled]="loading()">
-          <ds-icon ds-button-leading name="refresh" [size]="18" />
-          {{ 'aiSettings.refresh' | translate }}
-        </ds-button>
-      </header>
-      <p class="ais__lede">{{ 'aiSettings.lede' | translate }}</p>
+    <ds-page [heading]="'aiSettings.title' | translate">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="refresh()" [loading]="loading()" [disabled]="loading()">
+        <ds-icon ds-button-leading name="refresh" [size]="18" />
+        <span class="ds-label-wide">{{ 'aiSettings.refresh' | translate }}</span>
+      </ds-button>
+      <p class="ais__lede ds-hide-phone">{{ 'aiSettings.lede' | translate }}</p>
 
       @if (view(); as v) {
         <!-- ── Settings ─────────────────────────────────────── -->
@@ -301,14 +295,10 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
           </div>
         </ds-card>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .ais { padding: 1.25rem; display: flex; flex-direction: column; gap: 1.5rem; max-width: 1100px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .ais { padding: 2rem; } }
-    .ais__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-    .ais__title { margin: 0.125rem 0 0; }
-    .ais__lede { margin: -0.75rem 0 0; color: var(--text-secondary); font-size: 0.875rem; max-width: 60ch; }
+    .ais__lede { margin: 0; color: var(--text-secondary); font-size: 0.875rem; max-width: 60ch; }
     .ais__note { margin: 0.5rem 0 0; color: var(--text-muted); font-size: 0.75rem; max-width: 70ch; }
 
     .ais__setting-label {

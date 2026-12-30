@@ -1960,9 +1960,6 @@
       "noMatch": "No one found"
     },
     "detail": {
-      "back": "Back to list",
-      "eyebrowNew": "New user",
-      "eyebrowEdit": "Editing",
       "titleNew": "Create user",
       "fallback": "Unnamed",
       "notFound": "User not found.",
@@ -9184,7 +9181,6 @@
     "notReady": "No signing key is configured on the server (oidc.key_files): services can be set up, but nobody can sign in to them yet.",
     "new": "New service",
     "newTitle": "New service",
-    "back": "Services",
     "listTitle": "Services",
     "empty": "No services yet.",
     "loadFailed": "Could not load services",

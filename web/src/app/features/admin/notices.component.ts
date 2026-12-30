@@ -6,7 +6,7 @@ import { catchError, forkJoin, of } from 'rxjs';
 import { NoticeType, NoticesStore } from '../../state/notices.store';
 import { PeopleStore } from '../../state/people.store';
 import {
-  ButtonComponent, DsPerson, DsPersonRef, EyebrowComponent, IconComponent, PersonPickerComponent,
+  ButtonComponent, DsPerson, DsPersonRef, PageComponent, IconComponent, PersonPickerComponent,
   SectionComponent, StatusDotComponent, ToastService,
 } from '../../../ui';
 
@@ -22,21 +22,15 @@ const NO_ONE: DsPersonRef[] = [];
   selector: 'op-admin-notices',
   imports: [
     DatePipe, TranslateModule,
-    ButtonComponent, EyebrowComponent, IconComponent, PersonPickerComponent, SectionComponent, StatusDotComponent,
+    ButtonComponent, PageComponent, IconComponent, PersonPickerComponent, SectionComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="nt">
-      <header class="nt__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 nt__title">{{ 'adminNotices.title' | translate }}</h1>
-        </div>
-        <ds-button variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
-          <ds-icon ds-button-leading name="refresh" [size]="18" />
-          <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
-        </ds-button>
-      </header>
+    <ds-page [heading]="'adminNotices.title' | translate">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+        <ds-icon ds-button-leading name="refresh" [size]="18" />
+        <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
+      </ds-button>
       <p class="nt__note ds-hide-phone">{{ 'adminNotices.intro' | translate: { hours: store.windowHours() } }}</p>
 
       @for (t of store.types(); track t.type) {
@@ -129,14 +123,9 @@ const NO_ONE: DsPersonRef[] = [];
           </div>
         }
       </ds-section>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .nt { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1280px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .nt { padding: 2rem; } }
-    .nt__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .nt__head { align-items: flex-end; } }
-    .nt__title { margin: 0.125rem 0 0; }
     .nt__note { margin: 0 0 0.75rem; color: var(--text-muted); font-size: 0.75rem; max-width: 90ch; }
     .nt__muted { margin: 0; color: var(--text-muted); }
     .nt__state { display: inline-flex; align-items: center; gap: 0.375rem; }

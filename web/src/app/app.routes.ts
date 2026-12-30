@@ -500,11 +500,13 @@ export const routes: Routes = [
           },
           {
             path: 'users/new',
+            data: { hideFab: true },
             loadComponent: () =>
               import('./features/users/user-detail.component').then((m) => m.UserDetailComponent)
           },
           {
             path: 'users/:id',
+            data: { hideFab: true },
             loadComponent: () =>
               import('./features/users/user-detail.component').then((m) => m.UserDetailComponent)
           },

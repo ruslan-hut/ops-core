@@ -4,6 +4,19 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — Administration on the one frame (docs/SCREEN_LAYOUT.md, step 5)
+
+- The console's pages use the whole width of the window, with the title and the
+  actions in the same place as on every other screen; the type and the density
+  stay as they were.
+- A person's card: the fields keep a readable width; Save, security, Telegram
+  and deletion stand beside them. On a narrow window and a phone Save is in a
+  bar at the foot of the screen.
+- A company service: its connection details are in a column on the right.
+- A person's card and a service have a link back to the list before the title.
+- On a phone the strip of console pages scrolls to the open one, and a long name
+  no longer runs into the page beside the column.
+
 ### Changed — summaries and forms on the one frame (docs/SCREEN_LAYOUT.md, step 4)
 
 - Dashboard, Cabinet, Team and Analytics use the whole width of the window:

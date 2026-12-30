@@ -11,7 +11,7 @@ import { AuthUser } from '../../shared/models';
 import { AccessCell, AdminStore } from '../../state/admin.store';
 import { UsersStore } from '../../state/users.store';
 import {
-  ButtonComponent, EyebrowComponent, IconComponent, SearchBoxComponent, SelectComponent, StatusDotComponent,
+  ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, SelectComponent, StatusDotComponent,
 } from '../../../ui';
 import { DsHealth } from '../../../ui/primitives/status-dot.component';
 import { DsSelectOption } from '../../../ui/primitives/select.component';
@@ -41,21 +41,15 @@ const SORTS: readonly UserSort[] = ['name', 'department', 'role', 'seen'];
   selector: 'op-users',
   imports: [
     DatePipe, FormsModule, RouterLink, TranslateModule,
-    ButtonComponent, EyebrowComponent, IconComponent, SearchBoxComponent, SelectComponent, StatusDotComponent,
+    ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, SelectComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="us">
-      <header class="us__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="admin" scope="org" />
-          <h1 class="ds-h1 us__title">{{ 'users.title' | translate }}</h1>
-        </div>
-        <ds-button class="ds-hide-phone" (click)="openNew()" variant="primary" size="sm">
-          <ds-icon ds-button-leading name="person_add" [size]="18" />
-          {{ 'users.actions.add' | translate }}
-        </ds-button>
-      </header>
+    <ds-page [heading]="'users.title' | translate">
+      <ds-button ds-page-actions class="ds-hide-phone" (click)="openNew()" variant="primary" size="sm">
+        <ds-icon ds-button-leading name="person_add" [size]="18" />
+        {{ 'users.actions.add' | translate }}
+      </ds-button>
 
       <div class="us__toolbar">
         <ds-search-box class="us__search" [value]="query()" (valueChange)="query.set($event)"
@@ -151,14 +145,9 @@ const SORTS: readonly UserSort[] = ['name', 'department', 'role', 'seen'];
           </tbody>
         </table>
       </div>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .us { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1400px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .us { padding: 2rem; } }
-    .us__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    @media (min-width: 768px) { .us__head { align-items: flex-end; } }
-    .us__title { margin: 0.125rem 0 0; }
     .us__toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
     .us__search { flex: 1 1 14rem; max-width: 24rem; }
     .us__filter { flex: 0 1 18rem; min-width: 13rem; }
