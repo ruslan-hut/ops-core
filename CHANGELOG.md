@@ -21,6 +21,8 @@ All notable changes to OpsCore will be documented here.
 - A training direction is counted by its materials, without its sections.
 - Catalogue materials not attached to any task are counted by the graph's links,
   not by the matrix cells.
+- A position's tasks without a document include those with only a wrong link, as
+  the process and whole-matrix numbers already do.
 - Resolved defects are counted apart from open ones and no longer read as open.
 - Whole-matrix numbers name the processes that have tasks, beside the whole
   process catalogue.

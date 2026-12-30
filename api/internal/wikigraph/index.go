@@ -52,11 +52,14 @@ type Input struct {
 // needs next to it (per-class breakdown, url and type for documents,
 // owner for processes).
 type Counted struct {
-	Key      string
-	GraphID  string
-	Name     string
-	Count    int
-	NoDoc    int
+	Key     string
+	GraphID string
+	Name    string
+	Count   int
+	NoDoc   int
+	// NoValid counts a task with nothing but wrong links as one without a
+	// document (G176); NoDoc does not.
+	NoValid  int
 	NoCover  int
 	ByClass  map[string]int
 	URL      string
@@ -121,6 +124,7 @@ type SubCov struct {
 	Name    string
 	Tasks   int
 	NoDoc   int
+	NoValid int // NoDoc, a task with only wrong links included
 	NoCover int
 }
 
@@ -176,6 +180,7 @@ type PosAgg struct {
 	Tasks    int
 	WithDoc  int
 	NoDoc    int
+	NoValid  int // NoDoc, a task with only wrong links included
 	NoCover  int
 	TaskKeys []string
 
@@ -796,6 +801,9 @@ func Build(in Input) *Index {
 				if !t.HasLink {
 					cov.NoDoc++
 				}
+				if !t.HasNonWrong {
+					cov.NoValid++
+				}
 				if !t.Covered {
 					cov.NoCover++
 				}
@@ -858,6 +866,9 @@ func Build(in Input) *Index {
 			} else {
 				pos.NoDoc++
 			}
+			if !t.HasNonWrong {
+				pos.NoValid++
+			}
 			if !t.Covered {
 				pos.NoCover++
 			}
@@ -871,6 +882,9 @@ func Build(in Input) *Index {
 				c.Count++
 				if !t.HasLink {
 					c.NoDoc++
+				}
+				if !t.HasNonWrong {
+					c.NoValid++
 				}
 			}
 			for _, sr := range t.Subs {

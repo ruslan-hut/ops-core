@@ -158,6 +158,9 @@ func countedRow(kind string, c Counted) map[string]any {
 	if c.NoDoc > 0 {
 		row["noDoc"] = c.NoDoc
 	}
+	if c.NoValid > 0 {
+		row["noDocExclWrong"] = c.NoValid
+	}
 	if c.URL != "" {
 		row["url"] = c.URL
 	}
@@ -274,6 +277,8 @@ func (m *Methods) GetPosition(ctx context.Context, id string) Envelope {
 	e.Numbers["tasks"] = pos.Tasks
 	e.Numbers["tasksWithDoc"] = pos.WithDoc
 	e.Numbers["tasksNoDoc"] = pos.NoDoc
+	e.Numbers["tasksNoDocExclWrong"] = pos.NoValid
+	e.Numbers["tasksWithDocExclWrong"] = pos.Tasks - pos.NoValid
 	e.Numbers["tasksNoCover"] = pos.NoCover
 	e.Numbers["tasksCovered"] = pos.Tasks - pos.NoCover
 	e.Numbers["processes"] = len(pos.ByProc)
@@ -441,7 +446,7 @@ func (m *Methods) GetCoverage(ctx context.Context, id string) Envelope {
 	e.Numbers["tasksNoCover"] = p.NoCover
 	rows := make([]map[string]any, 0, len(p.SubCoverage))
 	for _, c := range p.SubCoverage {
-		row := map[string]any{"key": c.Key, "name": c.Name, "tasks": c.Tasks, "noDoc": c.NoDoc, "noCover": c.NoCover, "zero": c.NoCover == c.Tasks}
+		row := map[string]any{"key": c.Key, "name": c.Name, "tasks": c.Tasks, "noDoc": c.NoDoc, "noDocExclWrong": c.NoValid, "noCover": c.NoCover, "zero": c.NoCover == c.Tasks}
 		if c.GraphID != "" {
 			row["graphId"] = c.GraphID
 		}

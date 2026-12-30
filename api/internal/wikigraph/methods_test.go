@@ -205,6 +205,42 @@ func TestPositionSlice(t *testing.T) {
 	}
 }
 
+// A task whose only link is a wrong one has no document in every slice, not in
+// the whole-matrix number alone (G176).
+func TestWrongOnlyTaskHasNoDocumentEverywhere(t *testing.T) {
+	m, idx := miniMethods(t)
+	ctx := context.Background()
+	if e := m.GetCoverage(ctx, "P001"); true {
+		noDoc, valid := 0, 0
+		for _, r := range e.List {
+			noDoc += r["noDoc"].(int)
+			valid += r["noDocExclWrong"].(int)
+		}
+		if noDoc != 1 || valid != 2 {
+			t.Errorf("P001 by subprocess: noDoc %d, without wrong links %d", noDoc, valid)
+		}
+	}
+	found := 0
+	for _, pos := range idx.Positions {
+		want := 0
+		for _, k := range pos.TaskKeys {
+			if !idx.Tasks[k].HasNonWrong {
+				want++
+			}
+			if idx.Tasks[k].HasLink && !idx.Tasks[k].HasNonWrong {
+				found++
+			}
+		}
+		e := m.GetPosition(ctx, pos.Key)
+		if e.Numbers["tasksNoDocExclWrong"] != want || e.Numbers["tasksWithDocExclWrong"] != e.Numbers["tasks"]-want {
+			t.Errorf("%s: %v, want %d without a document", pos.Name, e.Numbers, want)
+		}
+	}
+	if found == 0 {
+		t.Fatal("the fixture has no position with a wrong-only task")
+	}
+}
+
 func TestConceptSeparatesDefinesFromAssumes(t *testing.T) {
 	m, _ := miniMethods(t)
 	e := m.GetConcept(context.Background(), "C001")
