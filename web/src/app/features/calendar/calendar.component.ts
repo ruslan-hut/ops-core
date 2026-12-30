@@ -5,6 +5,7 @@ import { Subscription } from 'rxjs';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { ApiService } from '../../core/api.service';
+import { taskPanelUrlState } from '../../core/task-panel-url';
 import { SessionStore } from '../../state/session.store';
 import { CalendarEvent, CalendarResponse, CalendarScope } from '../../shared/models';
 import { WorkScope, WorkTeamStore, bindWorkScope, effectiveWorkScope, workScopeOptions } from '../work/work-scope';
@@ -16,6 +17,8 @@ import { IconComponent } from '../../../ui/primitives/icon.component';
 import { SegComponent } from '../../../ui/primitives/seg.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { HelpTipComponent } from '../../../ui/primitives/help-tip.component';
+import { ToggleChipComponent } from '../../../ui/primitives/toggle-chip.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
 
 interface DayCell {
   date: string;          // YYYY-MM-DD
@@ -41,27 +44,16 @@ interface DayCell {
   imports: [
     DatePipe, TranslateModule,
     CardComponent, ChipComponent, IconComponent, SegComponent, ButtonComponent,
-    HelpTipComponent,
+    HelpTipComponent, ToggleChipComponent, ToolbarComponent,
   ],
   template: `
 <div class="cal">
-  <!-- Toolbar only: the page header belongs to the Work screen. -->
-  <div class="cal__head">
-    <div class="cal__nav">
-      <button type="button" class="cal__nav-btn" (click)="prevMonth()" [attr.aria-label]="'calendar.prev' | translate">
-        <ds-icon name="chevron_left" [size]="20" />
-      </button>
-      <button type="button" class="cal__month" (click)="goToday()">
-        {{ monthCursor() | date:'MMMM yyyy' }}
-      </button>
-      <button type="button" class="cal__nav-btn" (click)="nextMonth()" [attr.aria-label]="'calendar.next' | translate">
-        <ds-icon name="chevron_right" [size]="20" />
-      </button>
-    </div>
-    <div class="cal__scope-row">
+  <!-- Toolbar only: the page header and the open task belong to the Work screen. -->
+  <ds-toolbar>
+    <div ngProjectAs="[ds-toolbar-scope]" ds-toolbar-scope class="cal__scope-row">
       <ds-seg class="cal__scope"
               [inline]="true"
-              iconOnly="mobile"
+              iconOnly="tablet"
               [options]="scopeOptions()"
               [value]="scope()"
               [ariaLabel]="'kanban.scope.label' | translate"
@@ -69,21 +61,21 @@ interface DayCell {
               [style.--seg-accent-soft]="'var(--domain-work-soft)'"
               (change)="setScope($event)" />
       <ds-help-tip class="cal__scope-help" [text]="'fieldHelp.calendar.scope' | translate" />
+      <ds-toggle-chip class="cal__types" [title]="'calendar.showAllTypes' | translate"
+                      [pressed]="showAllTypes()" (pressedChange)="toggleAllTypes()">{{ 'calendar.allTypes' | translate }}</ds-toggle-chip>
     </div>
-  </div>
-
-  <div class="cal__toolbar">
-    <p class="cal__hint ds-hint">
-      <span class="cal__hint-text">{{ 'calendar.hint' | translate }}</span>
-      @if (loading()) {
-        <span class="cal__loading" aria-live="polite">{{ 'common.loading' | translate }}</span>
-      }
-    </p>
-    <label class="cal__filter">
-      <input type="checkbox" [checked]="showAllTypes()" (change)="toggleAllTypes()" />
-      <span>{{ 'calendar.showAllTypes' | translate }}</span>
-    </label>
-  </div>
+    <div ngProjectAs="[ds-toolbar-nav]" ds-toolbar-nav class="cal__nav">
+      <ds-button variant="secondary" size="icon" (click)="prevMonth()" [ariaLabel]="'calendar.prev' | translate">
+        <ds-icon name="chevron_left" [size]="18" />
+      </ds-button>
+      <ds-button class="cal__month" variant="secondary" size="toolbar" [block]="true" (click)="goToday()">
+        {{ monthCursor() | date:'LLLL yyyy' }}
+      </ds-button>
+      <ds-button variant="secondary" size="icon" (click)="nextMonth()" [ariaLabel]="'calendar.next' | translate">
+        <ds-icon name="chevron_right" [size]="18" />
+      </ds-button>
+    </div>
+  </ds-toolbar>
 
   @if (loadFailed()) {
     <!-- A month with no dots and a month we never got are not the same
@@ -98,8 +90,10 @@ interface DayCell {
     </div>
   }
 
+  <span class="sr-only" aria-live="polite">{{ loading() ? ('common.loading' | translate) : '' }}</span>
   <div class="cal__layout" [attr.aria-busy]="loading()">
     <ds-card class="cal__grid-card" padding="sm">
+      <div class="cal__month-in">
       <div class="cal__weekdays">
         @for (w of weekdayLabels; track w) {
           <div class="cal__weekday ds-caption">{{ w | translate }}</div>
@@ -127,6 +121,7 @@ interface DayCell {
             }
           </button>
         }
+      </div>
       </div>
     </ds-card>
 
@@ -197,54 +192,22 @@ interface DayCell {
 </div>
   `,
   styles: [`
-    .cal { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; }
-    @media (min-width: 768px) { .cal { padding: 1rem 2rem 2rem; } }
+    :host { display: flex; flex-direction: column; min-width: 0; }
+    .cal { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    /* The month fills the window: its weeks share the height the toolbar
+       leaves, and a day's list scrolls in its own column. */
+    @media (min-width: 1024px) {
+      :host { flex: 1 1 0; min-height: 30rem; }
+      .cal { flex: 1 1 0; min-height: 0; }
+    }
 
-    .cal__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
-    .cal__nav {
-      display: inline-flex; align-items: center; gap: 0.5rem;
-      padding: 0.25rem; border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md); background: var(--surface-raised);
-    }
-    .cal__nav-btn {
-      width: 32px; height: 32px;
-      display: inline-flex; align-items: center; justify-content: center;
-      background: transparent; border: none; cursor: pointer;
-      color: var(--text-secondary); border-radius: var(--radius-sm);
-      transition: background var(--motion-fast) var(--motion-ease);
-    }
-    .cal__nav-btn:hover { background: var(--surface-sunken); color: var(--text-primary); }
-    .cal__month {
-      background: transparent; border: none; cursor: pointer;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600; font-size: 1rem;
-      color: var(--text-primary); padding: 0 0.5rem;
-      text-transform: capitalize;
-    }
+    .cal__nav { display: flex; align-items: center; gap: 0.375rem; }
+    /* As wide as the longest month, so the arrows stay under the pointer. */
+    .cal__month { display: block; flex: 1 1 auto; min-width: 9.5rem; }
+    .cal__types { margin-left: 0.25rem; }
     .cal__scope { display: inline-flex; }
     .cal__scope-row { display: inline-flex; align-items: center; gap: 0.25rem; }
-
-    .cal__hint { color: var(--text-muted); margin: 0; max-width: 60ch; }
-    .cal__toolbar {
-      display: flex; flex-wrap: wrap; align-items: center;
-      justify-content: space-between; gap: 0.75rem;
-    }
-    .cal__filter {
-      display: inline-flex; align-items: center; gap: 0.375rem;
-      font-size: 0.8125rem; color: var(--text-secondary);
-      cursor: pointer; user-select: none;
-    }
-    .cal__filter input { cursor: pointer; }
-    .cal__loading { margin-left: 0.5rem; color: var(--text-muted); }
-    /* Phone: month and lens on one row. The hint restates what the checkbox
-       label already says, so it gives its three lines back to the grid. */
-    @media (max-width: 767.98px) {
-      .cal { padding-top: 0.75rem; gap: 0.75rem; }
-      .cal__head { flex-wrap: nowrap; gap: 0.5rem; }
-      .cal__scope-help, .cal__hint-text,
-      .cal__hint:not(:has(.cal__loading)) { display: none; }
-      .cal__hint .cal__loading { margin-left: 0; }
-    }
+    @media (max-width: 1023.98px) { .cal__scope-help { display: none; } }
     .cal__failed {
       display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
       padding: 0.625rem 0.875rem;
@@ -260,7 +223,17 @@ interface DayCell {
       display: grid; grid-template-columns: 1fr;
       gap: 1rem; align-items: start;
     }
-    @media (min-width: 1024px) { .cal__layout { grid-template-columns: 1fr 320px; } }
+    @media (min-width: 1024px) {
+      .cal__layout {
+        grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: minmax(0, 1fr);
+        align-items: stretch; flex: 1 1 0; min-height: 0;
+      }
+      .cal__month-in { display: flex; flex-direction: column; height: 100%; }
+      .cal__month-in .cal__grid { flex: 1 1 0; grid-template-rows: repeat(6, minmax(0, 1fr)); }
+      .cal__month-in .cal__cell { aspect-ratio: auto; min-height: 0; overflow: hidden; }
+      .cal__panel { min-height: 0; overflow-y: auto; }
+    }
+    .cal__layout[aria-busy="true"] .cal__grid { opacity: 0.6; }
 
     .cal__weekdays {
       display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -369,6 +342,7 @@ export class CalendarComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly session = inject(SessionStore);
   private readonly router = inject(Router);
+  private readonly panel = taskPanelUrlState();
   private readonly translate = inject(TranslateService);
   private readonly i18n = inject(TranslationService);
   private readonly destroyRef = inject(DestroyRef);
@@ -437,6 +411,15 @@ export class CalendarComponent implements OnInit {
   private readonly loadOnScope = effect(() => {
     this.scope();
     untracked(() => this.load());
+  });
+
+  /** A task closed over the month may have moved its deadline: ask again. */
+  private lastOpen: string | null = null;
+  private readonly loadAfterTask = effect(() => {
+    const open = this.panel.openTaskId();
+    const left = this.lastOpen !== null && this.lastOpen !== open;
+    this.lastOpen = open;
+    if (left) untracked(() => this.load());
   });
 
   protected readonly cells = computed<DayCell[]>(() => {
@@ -563,7 +546,7 @@ export class CalendarComponent implements OnInit {
   protected openEvent(ev: CalendarEvent): void {
     if (!ev.refId) return;
     switch (ev.refType) {
-      case 'task': this.router.navigate(['/work', 'board'], { queryParams: { open: ev.refId } }); return;
+      case 'task': this.panel.open(ev.refId); return;
       case 'run':  this.router.navigate(['/runs', ev.refId]); return;
       // vacation / sick / user — no dedicated detail page yet, leave as-is
     }

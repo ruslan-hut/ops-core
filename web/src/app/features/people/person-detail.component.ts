@@ -13,6 +13,7 @@ import { SectionComponent } from '../../../ui/primitives/section.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { ToggleChipComponent } from '../../../ui/primitives/toggle-chip.component';
 import { forkJoin } from 'rxjs';
 import { overdueForDoer } from '../../shared/task-overdue';
@@ -33,39 +34,10 @@ import { PagedTasks } from '../../shared/paged-tasks';
   standalone: true,
   imports: [
     DatePipe, DecimalPipe, PercentPipe, RouterLink, TranslateModule,
-    CardComponent, SectionComponent, ChipComponent, IconComponent, ButtonComponent, ToggleChipComponent,
+    CardComponent, SectionComponent, ChipComponent, IconComponent, ButtonComponent, PageComponent, ToggleChipComponent,
   ],
   template: `
-<div class="ppl">
-  <header class="ppl__head">
-    <a [routerLink]="back.link" class="ppl__back">
-      <ds-icon name="arrow_back" [size]="18" />
-      <span>{{ back.labelKey | translate }}</span>
-    </a>
-
-    @if (profile(); as p) {
-      <div class="ppl__id">
-        <h1 class="ds-h1 ppl__name">{{ p.name || p.email }}</h1>
-        @if (p.position) {
-          <div class="ds-caption ppl__pos">{{ p.position }}</div>
-        }
-        <div class="ppl__id-meta">
-          @if (p.managerName || p.managerEmail) {
-            <span class="ds-caption ppl__manager">
-              <ds-icon name="supervisor_account" [size]="14" />
-              <span>{{ 'people.manager' | translate }}: {{ p.managerName || p.managerEmail }}</span>
-            </span>
-          }
-          @if (p.hireDate) {
-            <span class="ds-caption ppl__hire">
-              <ds-icon name="badge" [size]="14" />
-              <span>{{ 'people.hired' | translate }}: {{ p.hireDate | date:'mediumDate' }}</span>
-            </span>
-          }
-        </div>
-      </div>
-    }
-  </header>
+<ds-page [heading]="profile()?.name || profile()?.email || ''" [back]="{ label: back.labelKey | translate, link: back.link }">
 
   @if (loading()) {
     <p class="ppl__muted">{{ 'common.loading' | translate }}</p>
@@ -89,9 +61,10 @@ import { PagedTasks } from '../../shared/paged-tasks';
     </ds-card>
   } @else {
     @if (profile(); as p) {
-    <div class="ppl__layout">
+    <div class="ds-record">
+    <div class="ds-record__main ppl__layout">
       <!-- Workload tile -->
-      <ds-section [heading]="'people.workload' | translate">
+      <ds-section [heading]="'people.workload' | translate" class="ppl__span2">
         <ds-card padding="md">
           <div class="ppl__counts">
             <div class="ppl__count">
@@ -349,6 +322,28 @@ import { PagedTasks } from '../../shared/paged-tasks';
         </ds-card>
       </ds-section>
 
+    </div>
+
+    <aside class="ds-record__side">
+      <ds-card padding="md">
+        <dl class="ds-props">
+          @if (p.position) {
+            <dt>{{ 'people.position' | translate }}</dt>
+            <dd>{{ p.position }}</dd>
+          }
+          @if (p.managerName || p.managerEmail) {
+            <dt>{{ 'people.manager' | translate }}</dt>
+            <dd>{{ p.managerName || p.managerEmail }}</dd>
+          }
+          @if (p.hireDate) {
+            <dt>{{ 'people.hired' | translate }}</dt>
+            <dd class="ds-tabular">{{ p.hireDate | date:'mediumDate' }}</dd>
+          }
+          <dt>{{ 'people.email' | translate }}</dt>
+          <dd>{{ p.email }}</dd>
+        </dl>
+      </ds-card>
+
       <!-- Recent closures -->
       <ds-section [heading]="'people.recentClosures' | translate">
         <ds-card>
@@ -409,44 +404,17 @@ import { PagedTasks } from '../../shared/paged-tasks';
           }
         </ds-card>
       </ds-section>
+    </aside>
     </div>
     }
   }
-</div>
+</ds-page>
   `,
   styles: [`
-    .ppl { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1200px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .ppl { padding: 2rem; } }
-
-    .ppl__back {
-      display: inline-flex; align-items: center; gap: 0.375rem;
-      color: var(--text-secondary); text-decoration: none;
-      font-size: 0.8125rem;
-      transition: color var(--motion-fast) var(--motion-ease);
-    }
-    .ppl__back:hover { color: var(--accent); }
-    .ppl__head { display: flex; flex-direction: column; gap: 0.625rem; }
-    .ppl__id { display: flex; flex-direction: column; gap: 0.25rem; }
-    .ppl__name { margin: 0; }
-    .ppl__pos { color: var(--text-muted); }
-    .ppl__id-meta {
-      display: flex; flex-wrap: wrap; align-items: center;
-      gap: 0.5rem 1rem; margin-top: 0.375rem;
-    }
-    .ppl__manager, .ppl__hire {
-      display: inline-flex; align-items: center; gap: 0.25rem;
-      color: var(--text-muted);
-    }
-
     .ppl__muted { color: var(--text-muted); padding: 1rem 0; }
 
-    /* minmax(0, 1fr): nowrap row titles must ellipsize, not widen the track. */
-    .ppl__layout {
-      display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem;
-    }
-    @media (min-width: 1024px) {
-      .ppl__layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    }
+    /* The two score blocks stand side by side where both fit. */
+    .ppl__layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
     .ppl__span2 { grid-column: 1 / -1; }
 
     /* Counts strip */
@@ -485,7 +453,7 @@ import { PagedTasks } from '../../shared/paged-tasks';
       box-shadow: var(--shadow-1);
     }
     .ppl__perf-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 0.625rem;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(8.25rem, 1fr)); gap: 0.625rem;
     }
     .ppl__perf-cell {
       padding: 0.625rem; border-radius: var(--radius-sm);
@@ -570,8 +538,8 @@ export class PersonDetailComponent implements OnInit {
   /** Where "back" goes: the screen that linked here (`?from=team` from the
    *  Team page), Analytics otherwise — the original entry point. */
   protected readonly back = this.route.snapshot.queryParamMap.get('from') === 'team'
-    ? { link: '/team', labelKey: 'people.backToTeam' }
-    : { link: '/analytics', labelKey: 'people.backToAnalytics' };
+    ? { link: '/team', labelKey: 'team.title' }
+    : { link: '/analytics', labelKey: 'analytics.title' };
   private readonly store = inject(AnalyticsStore);
   private readonly vacations = inject(VacationsStore);
   private readonly destroyRef = inject(DestroyRef);

@@ -190,6 +190,12 @@ left gutter to the right one with no width cap, and from a 1400px work area the
 open record in a column of its own, 480 to 640px. Active filters are chips in
 the toolbar row.
 
+A canvas (board, calendar, timeline, graph) takes the window's height and
+scrolls inside itself. A record has the way back to its list before its title,
+its content in the main column and its properties in a 340px one, under the
+content on a narrow page; actions past the second are behind a More menu. Text
+is capped at 48rem.
+
 ## Elevation & Depth
 
 Tonal first, lifted second. Light uses soft shadows; in dark `--shadow-1` to

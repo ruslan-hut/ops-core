@@ -3,12 +3,23 @@ import {
   afterNextRender, computed, effect, inject, input, signal, untracked, viewChild,
 } from '@angular/core';
 
+import { Params, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
+import { IconComponent } from './icon.component';
 import { PageFrameService } from './page-frame.service';
 
 /** The work area from which an open record gets a column of its own. */
 const DOCK_MIN_WIDTH = 1400;
+/** The work area from which a record's page has a reference column. */
+const SIDE_MIN_WIDTH = 960;
+
+/** Where a record's page leads back to. */
+export interface DsPageBack {
+  readonly label: string;
+  readonly link: string | string[];
+  readonly query?: Params | null;
+}
 
 /** The docked record's width for a work area: 36%, between 480 and 640px. */
 export function paneWidth(area: number): number {
@@ -30,6 +41,10 @@ export function paneWidth(area: number): number {
  *     }
  *   </ds-page>
  *
+ * A record's page names its list in `[back]` and lays out as
+ * `.ds-record` > `.ds-record__main` + `.ds-record__side`, with `.ds-props`
+ * for the pairs in the side column.
+ *
  * From 768px the header row is pinned; what a screen pins under it stands at
  * `top: var(--page-head, 0px)`.
  *
@@ -39,13 +54,16 @@ export function paneWidth(area: number): number {
  */
 @Component({
   selector: 'ds-page',
-  imports: [TranslateModule],
+  imports: [IconComponent, RouterLink, TranslateModule],
   exportAs: 'dsPage',
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class: 'ds-page',
     '[class.ds-page--docked]': 'docked()',
+    '[class.ds-page--fill]': 'fill()',
+    '[class.ds-page--record]': '!!back()',
+    '[class.ds-page--wide]': 'wide()',
     '[class.ds-page--measuring]': '!measured()',
     '[style.--pane-width.px]': 'width()',
     '[style.--dock.px]': 'docked() ? width() : 0',
@@ -58,7 +76,13 @@ export function paneWidth(area: number): number {
     <div class="ds-page__col">
       <div #top class="ds-page__top" aria-hidden="true"></div>
       <header #head class="ds-page__head" [class.ds-page__head--stuck]="stuck()">
-        <h1 class="ds-h1 ds-page__title" tabindex="-1">{{ heading() }}</h1>
+        @if (back(); as b) {
+          <a class="ds-page__back" [routerLink]="b.link" [queryParams]="b.query ?? null">
+            <ds-icon name="arrow_back" [size]="18" /><span>{{ b.label }}</span>
+          </a>
+        }
+        <h1 class="ds-h1 ds-page__title" tabindex="-1" [class.ds-page__title--none]="!heading()"
+            [attr.title]="back() ? heading() || null : null">{{ heading() || back()?.label }}</h1>
         <ng-content select="ds-help" />
         <ng-content select="[ds-page-views]" />
         <ng-content select="[ds-page-meta]" />
@@ -76,6 +100,8 @@ export function paneWidth(area: number): number {
   styles: [`
     .ds-page { display: block; min-width: 0; }
     .ds-page__col { position: relative; display: flex; flex-direction: column; gap: 1rem; min-width: 0; padding: 0 1rem; }
+    /* A closed dialog is an empty box, and each would take a gap. */
+    .ds-page__col > ds-modal { display: contents; }
     .ds-page__top { position: absolute; top: 0; width: 1px; height: 1px; }
     .ds-page__head {
       display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem;
@@ -102,6 +128,65 @@ export function paneWidth(area: number): number {
       .ds-page__head--stuck { box-shadow: 0 1px 0 var(--border-subtle); }
       .ds-page__head:has(.ds-modal__scrim) { z-index: var(--z-modal); }
       .ds-page__slot:not(:empty) { display: flex; min-width: 0; }
+    }
+
+    /* A record: the way back to its list, then its name. Pinned, a long name
+       takes two lines at most — the whole of it is in the tooltip. */
+    .ds-page__back {
+      display: inline-flex; align-items: center; gap: 0.25rem; flex: none; min-height: 32px;
+      font-family: var(--font-compact); font-size: 0.875rem; color: var(--text-secondary); text-decoration: none;
+      border-radius: var(--radius-sm);
+    }
+    .ds-page__back:hover { color: var(--accent); }
+    .ds-page__back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    @media (max-width: 767.98px) {
+      .ds-page--record .ds-page__back { flex-basis: 100%; margin-bottom: -0.25rem; }
+    }
+    @media (min-width: 768px) {
+      .ds-page--record > .ds-page__col > .ds-page__head { flex-wrap: nowrap; }
+      .ds-page--record > .ds-page__col > .ds-page__head > :not(.ds-page__title, .ds-page__space) { flex-shrink: 0; }
+      .ds-page--record > .ds-page__col > .ds-page__head > .ds-page__title {
+        min-width: 8rem; font-size: 1.25rem; line-height: 1.25;
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+      }
+      /* Short of room the name keeps it: the way back is its arrow, read out in full. */
+      .ds-page--record:not(.ds-page--wide) > .ds-page__col > .ds-page__head > .ds-page__back { position: relative; min-width: 32px; }
+      .ds-page--record:not(.ds-page--wide) > .ds-page__col > .ds-page__head > .ds-page__back > span {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+      }
+      /* The buttons keep their icons, and what still does not fit (the timer,
+         a view switch) takes a second line rather than the page's edge. */
+      .ds-page--record:not(.ds-page--wide) > .ds-page__col > .ds-page__head { flex-wrap: wrap; }
+      .ds-page--record:not(.ds-page--wide) > .ds-page__col > .ds-page__head > .ds-page__title { flex: 100 1 14rem; }
+      .ds-page--record:not(.ds-page--wide) > .ds-page__col > .ds-page__head .ds-label-wide {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+      }
+      .ds-page--record:not(.ds-page--wide) > .ds-page__col > .ds-page__head .ds-btn:has(.ds-label-wide) {
+        width: 32px; height: 32px; padding: 0; gap: 0; justify-content: center;
+      }
+    }
+    /* Nothing to name yet, or nothing found: the list's name, for a screen reader. */
+    .ds-page__title--none { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+    /* A record's content and, where the page has the room, its reference
+       column; narrower, the column follows the content. */
+    .ds-record { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem 1.5rem; align-items: start; }
+    .ds-page--wide > .ds-page__col > .ds-record { grid-template-columns: minmax(0, 1fr) 340px; }
+    .ds-record__main, .ds-record__side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    /* Name and value pairs of the reference column. */
+    .ds-props {
+      display: grid; grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr); gap: 0.5rem 0.75rem;
+      align-items: baseline; margin: 0; font-size: 0.875rem;
+    }
+    .ds-props dt { color: var(--text-secondary); font-size: 0.8125rem; }
+    .ds-props dd { margin: 0; overflow-wrap: anywhere; }
+
+    /* A canvas: the page is as tall as the window and what it holds scrolls
+       inside itself. A window too low for that scrolls the page. */
+    @media (min-width: 768px) {
+      .ds-page--fill, .ds-page--fill > .ds-page__col { display: flex; flex-direction: column; }
+      .ds-page--fill { min-height: 100%; }
+      .ds-page--fill > .ds-page__col { flex: 1 1 auto; }
     }
 
     .ds-page__pane { display: contents; }
@@ -135,6 +220,11 @@ export class PageComponent {
   readonly heading = input.required<string>();
   /** Key of the record that is open beside the list; null when none is. */
   readonly pane = input<string | null>(null);
+  /** A canvas (board, calendar, graph): from 768px the page takes the window's
+   *  height, and the element that grows in it scrolls on its own. */
+  readonly fill = input(false);
+  /** A record's page: the list it belongs to, linked before its name. */
+  readonly back = input<DsPageBack | null>(null);
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   protected readonly frame = inject(PageFrameService);
@@ -151,6 +241,8 @@ export class PageComponent {
   /** Whether the work area has room for a record beside the list. */
   readonly canDock = computed(() => (this.area() ?? 0) >= DOCK_MIN_WIDTH);
   readonly docked = computed(() => this.canDock() && !!this.pane());
+  /** Room for a record's reference column beside its content. */
+  readonly wide = computed(() => (this.area() ?? 0) >= SIDE_MIN_WIDTH);
   protected readonly width = computed(() => paneWidth(this.area() ?? 0));
 
   private opener: HTMLElement | null = null;

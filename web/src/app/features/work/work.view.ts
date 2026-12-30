@@ -12,7 +12,17 @@
  * the views share (`scope`, `q`, `tag`, `responsible`, `open`) — which is what
  * a saved view is made of.
  */
+import type { Signal } from '@angular/core';
+
 import { lastSegmentView, segmentView, storeSegmentView } from '../../core/segment-view';
+
+/** What a view tells the Work screen, which owns the open task. */
+export interface WorkViewHost {
+  /** Its tasks in the order shown, for previous / next in a docked task. */
+  readonly rows?: Signal<readonly string[]>;
+  /** The task that should open on its send-back form. */
+  readonly returning?: Signal<string | null>;
+}
 
 export type WorkView = 'board' | 'list' | 'calendar' | 'timeline';
 

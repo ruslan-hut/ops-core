@@ -9,6 +9,8 @@ interface FilterBase {
   key: string;
   label: string;
   group: DsFilterGroup;
+  /** Field help, where the label does not say it all. */
+  help?: string;
 }
 
 /** One filter of a list, described once: `<ds-toolbar>` builds its field, its

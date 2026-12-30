@@ -24,6 +24,10 @@ import { ToggleChipComponent } from './toggle-chip.component';
  *     <ds-search-box size="toolbar" … />
  *   </ds-toolbar>
  *
+ * Two more slots: `ds-toolbar-nav` for a period's previous / next (a row of
+ * its own on a phone), and `ds-toolbar-view` for how the same rows are shown —
+ * sort, grouping, columns — at the top of the panel, neither counted nor reset.
+ *
  * On a phone the chips are off: the button's count stands for them.
  */
 @Component({
@@ -56,10 +60,12 @@ import { ToggleChipComponent } from './toggle-chip.component';
         </div>
       }
       <span class="ds-tb__space"></span>
-      @if (filters().length > 0) { <ds-filter-toggle [sheet]="sheet" /> }
+      <ng-content select="[ds-toolbar-nav]" />
+      @if (hasView() || filters().length > 0) { <ds-filter-toggle [sheet]="sheet" /> }
     </div>
     <ds-filter-sheet #sheet="dsFilterSheet" [heading]="'ds.filterSheet.heading' | translate"
                      [count]="active().length" (reset)="reset.emit()">
+      <ng-content select="[ds-toolbar-view]" />
       @for (s of sections(); track s.group) {
         <div class="ds-tb__section" [attr.role]="s.group ? 'group' : null"
              [attr.aria-label]="s.group ? ('ds.toolbar.group.' + s.group | translate) : null">
@@ -68,12 +74,12 @@ import { ToggleChipComponent } from './toggle-chip.component';
             @for (f of s.filters; track f.key) {
               @switch (f.kind) {
                 @case ('one') {
-                  <ds-select [label]="f.label" [options]="$any(f.options)" [clearable]="true"
+                  <ds-select [label]="f.label" [help]="f.help" [options]="$any(f.options)" [clearable]="true"
                              [placeholder]="'ds.toolbar.any' | translate"
                              [ngModel]="f.value" (ngModelChange)="set(f.key, $event)" />
                 }
                 @case ('many') {
-                  <ds-multi-select [label]="f.label" [options]="$any(f.options)" [placeholder]="'ds.toolbar.any' | translate"
+                  <ds-multi-select [label]="f.label" [help]="f.help" [options]="$any(f.options)" [placeholder]="'ds.toolbar.any' | translate"
                                    [value]="$any(f.value)" (valueChange)="set(f.key, manyParam($event))" />
                 }
                 @case ('period') {
@@ -103,7 +109,7 @@ import { ToggleChipComponent } from './toggle-chip.component';
             <div class="ds-tb__flags">
               @for (f of s.filters; track f.key) {
                 @if (f.kind === 'flag') {
-                  <ds-toggle-chip [pressed]="f.value" (pressedChange)="set(f.key, $event ? '1' : '')">{{ f.label }}</ds-toggle-chip>
+                  <ds-toggle-chip [title]="f.help ?? ''" [pressed]="f.value" (pressedChange)="set(f.key, $event ? '1' : '')">{{ f.label }}</ds-toggle-chip>
                 }
               }
             </div>
@@ -118,6 +124,10 @@ import { ToggleChipComponent } from './toggle-chip.component';
     .ds-tb__row > ds-search-box { flex: 1 1 auto; }
     .ds-tb__row > [ds-toolbar-scope] { flex: none; }
     .ds-tb__chips, .ds-tb__space { display: none; }
+    @media (max-width: 767.98px) {
+      .ds-tb__row:has(> [ds-toolbar-nav]) { flex-wrap: wrap; justify-content: space-between; }
+      .ds-tb__row > [ds-toolbar-nav] { order: 1; flex: 1 1 100%; }
+    }
     @media (min-width: 768px) {
       .ds-tb__row > ds-search-box { flex: 0 1 20rem; }
       .ds-tb__chips { display: flex; align-items: center; gap: 0.375rem; min-width: 0; }
@@ -162,6 +172,8 @@ import { ToggleChipComponent } from './toggle-chip.component';
 export class ToolbarComponent {
   /** None: a row of scope and search, without the Filters button. */
   readonly filters = input<readonly DsFilter[]>([]);
+  /** The `ds-toolbar-view` slot is filled: the button stays with no filters. */
+  readonly hasView = input(false);
   protected readonly manyParam = manyParam;
   /** Chips on show before the rest fold into "+N". */
   readonly maxChips = input(3);
@@ -173,7 +185,8 @@ export class ToolbarComponent {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly lang = toSignal(this.translate.onLangChange);
-  protected readonly sheet = viewChild.required(FilterSheetComponent);
+  /** The panel, for a host that closes it or asks whether it is open. */
+  readonly sheet = viewChild.required(FilterSheetComponent);
 
   protected readonly sections = computed(() => filterSections(this.filters()));
   protected readonly active = computed<ActiveFilter[]>(() => {

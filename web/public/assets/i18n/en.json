@@ -1128,7 +1128,6 @@
     "create": "Create",
     "add": "Add",
     "remove": "Remove",
-    "search": "Search",
     "yes": "Yes",
     "no": "No",
     "confirm": "Confirm",
@@ -1656,7 +1655,6 @@
     },
     "lanes": "Statuses",
     "laneEmpty": "No tasks in this status",
-    "closeSearch": "Close search",
     "moreLanes": "More columns to the right: {count}",
     "refused": "Can't go to \"{status}\": {why}",
     "archiveClosedFirst": "only a closed task can be archived",
@@ -2379,13 +2377,8 @@
     "prevWeek": "Previous week",
     "nextWeek": "Next week",
     "rangeToday": "{range}: back to today",
-    "project": "Project",
-    "allProjects": "Any project",
-    "responsible": "Assignee",
-    "allResponsibles": "Anyone",
     "projectsOnly": "Project tasks only",
-    "hideDone": "Hide done / archived",
-    "tasksLabel": "Visible",
+    "showDone": "Show done / archived",
     "empty": "Nothing scheduled in this window. Set a deadline (and optionally a start date) on a task to see it here."
   },
   "projects": {
@@ -2476,7 +2469,11 @@
       "blocked": "Blocked",
       "nearestDeadline": "Next deadline",
       "initiatives": "Initiatives",
-      "initiativesEmpty": "This product has no initiatives yet. Create an initiative and pick this product in its Product field."
+      "initiativesEmpty": "This product has no initiatives yet. Create an initiative and pick this product in its Product field.",
+      "dates": "Dates",
+      "author": "Author",
+      "showPeople": "Who exactly",
+      "hidePeople": "Hide the list"
     },
     "errors": {
       "loadFailed": "Couldn't load projects",
@@ -2771,13 +2768,11 @@
     }
   },
   "responsibility": {
-    "eyebrow": "Process map",
     "title": "Responsibility map",
-    "searchPlaceholder": "Search…",
+    "searchPlaceholder": "Task, process, position, person",
     "sections": {
       "macros": "Macro processes",
       "matrix": "Process × role matrix",
-      "taskMatrix": "Responsibility matrix",
       "greyZones": "Grey zones"
     },
     "view": {
@@ -2789,7 +2784,6 @@
       "tree": "Tree"
     },
     "table": {
-      "heading": "Process catalog",
       "colName": "Name",
       "colKind": "Type",
       "addNode": "Add entry",
@@ -2823,17 +2817,13 @@
       "delete": "Delete"
     },
     "filters": {
-      "name": "Filter by name",
       "kind": "Type",
       "process": "Process",
       "subprocess": "Subprocess",
       "procOwner": "Process owner",
       "subOwner": "Subprocess owner",
-      "task": "Filter by task",
       "position": "Position",
-      "employee": "Filter by employee",
       "mine": "Mine only",
-      "links": "Filter by links",
       "clear": "Clear filters"
     },
     "matrixView": {
@@ -2959,9 +2949,6 @@
         "copied": "Diagram source copied.",
         "copyFailed": "Could not copy the source."
       },
-      "langNotice": "Content in {lang}",
-      "importedFrom": "Imported from {provider}",
-      "linkedSource": "Linked source: {provider}",
       "makeLinkOnly": "Make link-only",
       "makeLinkOnlyConfirm": "Turn \"{title}\" into a link-only entry? The imported content stays stored and comes back if you switch the status again.",
       "madeLinkOnly": "The document is now link-only.",
@@ -3018,7 +3005,12 @@
           "project": "project people only",
           "section": "closed section only"
         }
-      }
+      },
+      "props": {
+        "type": "Kind",
+        "source": "Source"
+      },
+      "langNotice": "Content in {lang}"
     },
     "import": {
       "title": "Document import",
@@ -3270,7 +3262,6 @@
       "quality": "Quality and performance",
       "other": "Ungraded"
     },
-    "back": "All reviews",
     "openDocument": "Open as document",
     "contents": "Contents",
     "findingsCount": "findings: {count}",
@@ -3278,7 +3269,8 @@
     "createTask": "Create task",
     "notFound": "Report not found or not available to you",
     "showSummary": "Show more",
-    "docTasks": "Tasks on this report: {count}"
+    "docTasks": "Tasks on this report: {count}",
+    "access": "Access"
   },
   "playbooks": {
     "title": "Playbooks",
@@ -3382,7 +3374,8 @@
       "all": "All",
       "mine": "Mine",
       "overdue": "Overdue",
-      "blocked": "Blocked"
+      "blocked": "Blocked",
+      "label": "Show"
     },
     "steps": {
       "empty": "No steps to show.",
@@ -3645,7 +3638,7 @@
     }
   },
   "calendar": {
-    "hint": "Deadlines of tasks in the chosen scope. By default only tasks; flip the toggle to include leave / birthdays / runs.",
+    "allTypes": "All events",
     "showAllTypes": "Show all event types (leave, sick, birthdays, runs)",
     "empty": "No events for this day",
     "legend": "Legend",
@@ -3669,7 +3662,6 @@
     }
   },
   "people": {
-    "backToAnalytics": "Back to analytics",
     "manager": "Manager",
     "hired": "Hired",
     "notFound": "Person not found or you don't have access.",
@@ -3702,7 +3694,8 @@
       "30": "30 d",
       "90": "90 d"
     },
-    "backToTeam": "Back to team"
+    "position": "Post",
+    "email": "E-mail"
   },
   "ds": {
     "richTextarea": {
@@ -3793,7 +3786,8 @@
       "next": "Next",
       "download": "Download",
       "downloadFailed": "Could not download the file"
-    }
+    },
+    "more": "More actions"
   },
   "work": {
     "title": "Work",
@@ -3916,9 +3910,7 @@
       "scope": "\"Doing\" shows the deadlines of the tasks you do, and your events. \"Mine\" adds tasks you take part in, watch or review. \"My team\" adds events of people in your unit and in the units you lead. \"All\" shows the deadlines of every task you can see."
     },
     "gantt": {
-      "project": "A project is a group of related tasks. Pick one to see only that project's tasks on the timeline.",
-      "responsible": "Show only tasks where the chosen person is among the assignees.",
-      "hideDone": "Hide tasks in the Closed and Archived statuses, so only unfinished work stays on the timeline.",
+      "showDone": "Add tasks in the Closed and Archived statuses. By default the timeline shows only unfinished work.",
       "projectsOnly": "Show only tasks linked to any project; hide standalone tasks."
     },
     "taskNew": {
@@ -4111,9 +4103,8 @@
         "subprocess": "Show only the rows of this subprocess. With a process picked, the list holds only its subprocesses.",
         "subOwner": "Show rows whose subprocess is owned by the chosen 1C position.",
         "position": "Show rows where this exact 1C position is the one responsible for the duty.",
-        "employee": "Search by employee name — both picked by hand and auto-assigned from the 1C position.",
-        "mine": "Only rows where you are the one doing the duty: picked by hand, or auto-assigned as the current holder of the row's position.",
-        "links": "Search by the name or address of the row's tools, regulations and flowchart."
+        "employee": "Show the duties of this person: everyone who holds one of the row's positions in 1C now.",
+        "mine": "Only rows where you are the one doing the duty: picked by hand, or auto-assigned as the current holder of the row's position."
       },
       "row": {
         "process": "The catalog process this duty belongs to. Changing it clears the chosen subprocess, so pick that again.",
@@ -4237,8 +4228,6 @@
   },
   "graph": {
     "title": "Knowledge graph",
-    "lede": "The company's processes, tasks, positions, documents and concepts and how they connect. Zoom into the map, or find a node and open its neighborhood.",
-    "search": "Search the graph",
     "searchPlaceholder": "Process, task, position, document, concept — in either language",
     "searchAmbiguous": "Too many matches ({n}). The first five are shown — narrow by type or phrase.",
     "noResults": "Nothing matches by name. Try another wording or the other language.",
@@ -4469,7 +4458,7 @@
       "defectAdded": "Defect recorded",
       "exportFailed": "Export failed"
     },
-    "typeFilter": "Node type",
+    "typeFilter": "Search only among",
     "map": {
       "aria": "Map of the whole knowledge graph",
       "crumbs": "Where you are on the map",
@@ -4802,13 +4791,9 @@
   },
   "workFilters": {
     "people": "People",
-    "peoplePlaceholder": "Add a person…",
     "tags": "Tags",
-    "tagsPlaceholder": "Add a tag…",
     "units": "Units",
-    "unitsPlaceholder": "Add a unit…",
     "projects": "Projects",
-    "projectsPlaceholder": "Add a project…",
     "myZone": "My zone",
     "noProject": "No project"
   },
@@ -7149,7 +7134,6 @@
     "projectRequired": "Choose the project the material belongs to",
     "markdown": "Text (Markdown)",
     "markdownPlaceholder": "# Heading\n\nText, lists, tables — in Markdown.",
-    "ofProjects": "Material of:",
     "copyLink": "Copy link",
     "copyMarkdown": "Copy as Markdown",
     "linkCopied": "Link copied.",
@@ -7702,7 +7686,9 @@
       "stages": "Stages",
       "checks": "Checks",
       "priority": "Priority",
-      "updated": "Changed"
+      "updated": "Changed",
+      "type": "Type",
+      "origin": "Origin"
     },
     "origin": {
       "owner": "added by the owner",
@@ -7851,7 +7837,6 @@
     "notFound": "No such PC",
     "empty": "No PC has sent a cleanup report yet",
     "emptyFiltered": "Nothing found",
-    "back": "Back to the PCs",
     "check": {
       "rule": "Checked daily on working days; no reports — after {n} working days.",
       "last": "Last: {at}, misses on {n} PCs.",

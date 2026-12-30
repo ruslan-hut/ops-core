@@ -49,6 +49,9 @@ export { FilterSheetComponent, FilterToggleComponent } from './primitives/filter
 export { ToolbarComponent } from './primitives/toolbar.component';
 export type { DsFilter, DsFilterChange, DsFilterGroup } from './toolbar-filters';
 export { PageComponent } from './primitives/page.component';
+export type { DsPageBack } from './primitives/page.component';
+export { MoreMenuComponent } from './primitives/more-menu.component';
+export type { DsMenuAction } from './primitives/more-menu.component';
 export { PageFrameService } from './primitives/page-frame.service';
 export { PaneNavComponent } from './primitives/pane-nav.component';
 export { SelectComponent } from './primitives/select.component';

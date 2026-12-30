@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, Injector, afterNextRender, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -11,16 +11,17 @@ import { TranslationService } from '../../core/i18n/translation.service';
 import { PermissionService } from '../../core/permissions.service';
 import { ApiService } from '../../core/api.service';
 
+import { BadgeComponent } from '../../../ui/primitives/badge.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
-import { BadgeComponent } from '../../../ui/primitives/badge.component';
+import { DsMenuAction, MoreMenuComponent } from '../../../ui/primitives/more-menu.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
 import { WikiSectionsComponent } from './wiki-sections.component';
 import { DocAccessBadgeComponent } from './doc-access-badge.component';
 import { DocRead, DocReadsTableComponent } from './doc-reads-table.component';
-import { WikiTitleComponent } from './wiki-title.component';
 import { OrgStore } from '../../state/org.store';
 import { ProjectsStore } from '../../state/projects.store';
 import { markClass } from '../../../ui/colors';
@@ -42,146 +43,61 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
   standalone: true,
   imports: [
     DatePipe, RouterLink, TranslateModule,
-    CardComponent, IconComponent, ButtonComponent, BadgeComponent,
-    WikiSectionsComponent, WikiTitleComponent, DocAccessBadgeComponent, AccessBlockComponent, WhoSeesComponent,
+    BadgeComponent, CardComponent, IconComponent, ButtonComponent, MoreMenuComponent, PageComponent,
+    WikiSectionsComponent, DocAccessBadgeComponent, AccessBlockComponent, WhoSeesComponent,
     DocReadsTableComponent, SegComponent, DocVersionsEditorComponent
   ],
   template: `
-    <div class="wd">
-      <a class="wd__back" routerLink="/wiki">
-        <ds-icon name="arrow_back" [size]="16" />
-        <span>{{ 'wiki.backToIndex' | translate }}</span>
-      </a>
+    <ds-page [heading]="doc()?.title ?? ''" [back]="{ label: 'wiki.title' | translate, link: '/wiki' }">
+      @if (versions().length) {
+        <ds-seg ngProjectAs="[ds-page-views]" [inline]="true" [manual]="true"
+                [options]="versions()" [value]="id()"
+                [ariaLabel]="'wiki.versions.switch' | translate"
+                (change)="openVersion($event)" />
+      }
+      @if (doc(); as d) {
+        <div ngProjectAs="[ds-page-actions]" class="dv__actions">
+          @if (canManage() || canEditDoc(d)) {
+            <ds-button variant="secondary" size="toolbar" [ariaLabel]="'common.edit' | translate" (click)="edit(d)">
+              <ds-icon ds-button-leading name="edit" [size]="18" />
+              <span class="ds-label-wide">{{ 'common.edit' | translate }}</span>
+            </ds-button>
+          }
+          <ds-more-menu [actions]="moreActions()" [busy]="copyingMd() || reverting() || removing()"(pick)="runMore($event, d)" />
+        </div>
+      }
 
       @if (doc(); as d) {
-        <header class="wd__head">
-          <div class="dv__eyebrow">
-            <ds-icon [name]="icon(d)" [size]="18" />
-            <span class="ds-caption">{{ 'wiki.docs.eyebrow' | translate }}</span>
-            @if (d.category) {
-              <ds-badge variant="neutral">{{ ('wiki.docs.categories.' + d.category) | translate }}</ds-badge>
+        <div class="ds-record">
+        <div class="ds-record__main">
+        @if (readsOpen() && closed(d)) {
+          <ds-card padding="md">
+            <div class="dv__panel-head">
+              <h2 id="dv-reads" class="ds-h3 dv__panel-title" tabindex="-1">{{ 'docReads.heading' | translate }}</h2>
+              <ds-button variant="ghost" size="toolbar" [ariaLabel]="'common.close' | translate" [title]="'common.close' | translate"
+                         (click)="readsOpen.set(false)">
+                <ds-icon name="close" [size]="18" />
+              </ds-button>
+            </div>
+            @if (reads(); as rows) {
+              <op-doc-reads-table [rows]="rows" />
+            } @else {
+              <p class="wd__loading">{{ 'common.loading' | translate }}</p>
             }
+          </ds-card>
+        }
+        <div class="dv__text">
+        @if (closed(d) || (!versions().length && lang(d) !== uiLang())) {
+          <div class="dv__notice">
+            <op-doc-access-badge [doc]="d" [explain]="true" />
             @if (!versions().length && lang(d) !== uiLang()) {
               <ds-badge variant="neutral">{{ 'wiki.docs.langNotice' | translate: { lang: langMark(lang(d)) } }}</ds-badge>
             }
           </div>
-          <op-wiki-title [title]="d.title" [path]="'/wiki/doc/' + d.id" />
-          @if (versions().length) {
-            <ds-seg class="dv__versions" [inline]="true" [manual]="true"
-                    [options]="versions()" [value]="d.id"
-                    [ariaLabel]="'wiki.versions.switch' | translate"
-                    (change)="openVersion($event)" />
-          }
-          <op-doc-access-badge [doc]="d" [explain]="true" />
-          @if (d.projectIds?.length) {
-            <div class="dv__projects">
-              <ds-icon name="workspaces" [size]="16" />
-              <span class="dv__projects-label">{{ 'materials.ofProjects' | translate }}</span>
-              @for (p of d.projectIds; track p) {
-                <a class="dv__project" [class]="projectMark(p)" [routerLink]="['/projects', p]">{{ projectName(p) }}</a>
-              }
-            </div>
-          }
-          @if (d.summary) {
-            <p class="wd__summary">{{ d.summary }}</p>
-          }
-          @if (d.source && d.source.url) {
-            <p class="dv__source">
-              @if (d.source.fetchedAt) {
-                <span>{{ 'wiki.docs.importedFrom' | translate: { provider: providerName(d) } }}
-                  · {{ d.source.fetchedAt | date: 'medium' }}</span>
-              } @else {
-                <span>{{ 'wiki.docs.linkedSource' | translate: { provider: providerName(d) } }}</span>
-              }
-              <a [href]="d.source.url" target="_blank" rel="noopener">
-                <ds-icon name="open_in_new" [size]="14" />
-                <span>{{ 'wiki.docs.openSource' | translate }}</span>
-              </a>
-            </p>
-          }
-          <div class="dv__share">
-            <ds-button variant="ghost" size="sm" (click)="copyLink(d)">
-              <ds-icon ds-button-leading name="link" [size]="16" />
-              {{ 'materials.copyLink' | translate }}
-            </ds-button>
-            @if (d.status !== 'link_only' && !d.contentRestricted) {
-              <ds-button variant="ghost" size="sm" [loading]="copyingMd()" (click)="copyMarkdown(d)">
-                <ds-icon ds-button-leading name="content_copy" [size]="16" />
-                {{ 'materials.copyMarkdown' | translate }}
-              </ds-button>
-            }
-            @if (canManage() || canEditDoc(d)) {
-              <ds-button variant="ghost" size="sm" [attr.aria-expanded]="accessOpen()" (click)="accessOpen.set(!accessOpen())">
-                <ds-icon ds-button-leading name="visibility" [size]="16" />
-                {{ 'access.helper.heading' | translate }}
-              </ds-button>
-            }
-            @if (meta() && (canManage() || canEditDoc(d))) {
-              <ds-button variant="ghost" size="sm" [attr.aria-expanded]="versionsOpen()" (click)="versionsOpen.set(!versionsOpen())">
-                <ds-icon ds-button-leading name="translate" [size]="16" />
-                {{ 'wiki.versions.heading' | translate }}
-              </ds-button>
-            }
-            @if (closed(d) && (canManage() || canEditDoc(d))) {
-              <ds-button variant="ghost" size="sm" [attr.aria-expanded]="readsOpen()" (click)="toggleReads(d)">
-                <ds-icon ds-button-leading name="policy" [size]="16" />
-                {{ 'docReads.heading' | translate }}
-              </ds-button>
-            }
-            @if (!canManage() && canEditDoc(d)) {
-              <ds-button variant="secondary" size="sm" [routerLink]="writeLink(d)">
-                <ds-icon ds-button-leading name="edit" [size]="16" />
-                {{ 'common.edit' | translate }}
-              </ds-button>
-            }
-            @if (!canManage() && canDeleteDoc(d)) {
-              <ds-button variant="danger" size="sm" [loading]="removing()" [disabled]="removing()" (click)="remove(d)">
-                <ds-icon ds-button-leading name="delete" [size]="16" />
-                {{ 'common.delete' | translate }}
-              </ds-button>
-            }
-          </div>
-          @if (accessOpen() && (canManage() || canEditDoc(d))) {
-            <div class="dv__access">
-              <ds-access-block [options]="accessOptions" [value]="d.access ?? ''" [readonly]="true" />
-              <op-who-sees [source]="audience(d)" />
-            </div>
-          }
-          @if (versionsOpen() && (canManage() || canEditDoc(d))) {
-            @if (meta(); as m) {
-              <div class="dv__access">
-                <op-doc-versions-editor [doc]="m" (closed)="versionsOpen.set(false)" />
-              </div>
-            }
-          }
-          @if (readsOpen() && closed(d)) {
-            <div class="dv__access">
-              @if (reads(); as rows) {
-                <op-doc-reads-table [rows]="rows" />
-              } @else {
-                <p class="wd__loading">{{ 'common.loading' | translate }}</p>
-              }
-            </div>
-          }
-          @if (canManage()) {
-            <div class="dv__actions">
-              <ds-button variant="secondary" size="sm" (click)="edit(d)">
-                <ds-icon ds-button-leading name="edit" [size]="16" />
-                {{ 'common.edit' | translate }}
-              </ds-button>
-              @if (d.status !== 'link_only' && d.source) {
-                <ds-button variant="secondary" size="sm" [loading]="reverting()" (click)="makeLinkOnly(d)">
-                  <ds-icon ds-button-leading name="link" [size]="16" />
-                  {{ 'wiki.docs.makeLinkOnly' | translate }}
-                </ds-button>
-              }
-              <ds-button variant="danger" size="sm" [loading]="removing()" [disabled]="removing()" (click)="remove(d)">
-                <ds-icon ds-button-leading name="delete" [size]="16" />
-                {{ 'common.delete' | translate }}
-              </ds-button>
-            </div>
-          }
-        </header>
+        }
+        @if (d.summary) {
+          <p class="wd__summary">{{ d.summary }}</p>
+        }
 
         @if (d.contentRestricted) {
           <ds-card padding="md">
@@ -206,6 +122,65 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
         } @else {
           <op-wiki-sections [sections]="d.sections ?? []" [collapsible]="true" />
         }
+        </div>
+        </div>
+
+        <aside class="ds-record__side">
+          <ds-card padding="md">
+            <dl class="ds-props">
+              <dt>{{ 'wiki.docs.props.type' | translate }}</dt>
+              <dd class="dv__type">
+                <ds-icon [name]="icon(d)" [size]="16" />
+                {{ (d.category ? 'wiki.docs.categories.' + d.category : 'wiki.docs.eyebrow') | translate }}
+              </dd>
+              @if (d.projectIds?.length) {
+                <dt>{{ 'projects.title' | translate }}</dt>
+                <dd class="dv__projects">
+                  @for (p of d.projectIds; track p) {
+                    <a class="dv__project" [class]="projectMark(p)" [routerLink]="['/projects', p]">{{ projectName(p) }}</a>
+                  }
+                </dd>
+              }
+              @if (d.source && d.source.url) {
+                <dt>{{ 'wiki.docs.props.source' | translate }}</dt>
+                <dd class="dv__source">
+                  <a [href]="d.source.url" target="_blank" rel="noopener" [title]="'wiki.docs.openSource' | translate">
+                    <span>{{ providerName(d) }}</span><ds-icon name="open_in_new" [size]="14" />
+                  </a>
+                  @if (d.source.fetchedAt) {
+                    <span class="ds-tabular">{{ d.source.fetchedAt | date: 'medium' }}</span>
+                  }
+                </dd>
+              }
+            </dl>
+          </ds-card>
+          @if (canManage() || canEditDoc(d)) {
+            <ds-card padding="md">
+              <button type="button" class="dv__fold" [attr.aria-expanded]="accessOpen()" (click)="accessOpen.set(!accessOpen())">
+                <ds-icon name="visibility" [size]="18" /><span>{{ 'access.helper.heading' | translate }}</span>
+                <ds-icon [name]="accessOpen() ? 'expand_less' : 'expand_more'" [size]="18" />
+              </button>
+              @if (accessOpen()) {
+                <div class="dv__access">
+                  <ds-access-block [options]="accessOptions" [value]="d.access ?? ''" [readonly]="true" />
+                  <op-who-sees [source]="audience(d)" />
+                </div>
+              }
+              @if (meta(); as m) {
+                <button type="button" class="dv__fold" [attr.aria-expanded]="versionsOpen()" (click)="versionsOpen.set(!versionsOpen())">
+                  <ds-icon name="translate" [size]="18" /><span>{{ 'wiki.versions.heading' | translate }}</span>
+                  <ds-icon [name]="versionsOpen() ? 'expand_less' : 'expand_more'" [size]="18" />
+                </button>
+                @if (versionsOpen()) {
+                  <div class="dv__access">
+                    <op-doc-versions-editor [doc]="m" (closed)="versionsOpen.set(false)" />
+                  </div>
+                }
+              }
+            </ds-card>
+          }
+        </aside>
+        </div>
       } @else if (loadState() === 'notFound') {
         <ds-card padding="md">
           <p class="wd__missing">
@@ -228,30 +203,11 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
              document — "not found" there would be a lie. -->
         <p class="wd__loading">{{ 'common.loading' | translate }}</p>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .wd {
-      max-width: 760px;
-      margin: 0 auto;
-      padding: 1.75rem 1.25rem 4rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-    }
-    .wd__back {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.375rem;
-      align-self: flex-start;
-      padding: 0.25rem 0.5rem 0.25rem 0;
-      color: var(--text-secondary);
-      text-decoration: none;
-      font-size: 0.8125rem;
-      font-weight: 500;
-      transition: color var(--motion-fast) var(--motion-ease);
-    }
-    .wd__back:hover { color: var(--accent); }
+    /* A readable line; the page itself keeps the full width. */
+    .dv__text { display: flex; flex-direction: column; gap: 1.25rem; max-width: 48rem; min-width: 0; }
     .wd__loading { color: var(--text-muted); margin: 0; }
     .wd__missing {
       display: inline-flex;
@@ -261,33 +217,21 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
       color: var(--text-muted);
       margin: 0;
     }
-    .wd__head {
-      display: flex;
-      flex-direction: column;
-      gap: 0.375rem;
-      padding-bottom: 1rem;
-      border-bottom: 1px solid var(--border-subtle);
-    }
     .wd__summary {
-      margin: 0.5rem 0 0;
+      margin: 0;
       color: var(--text-secondary);
       font-size: 0.9375rem;
       line-height: 1.6;
     }
-    .dv__eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      color: var(--accent);
-    }
+    .dv__panel-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+    .dv__panel-title { flex: 1; margin: 0; }
+    .dv__panel-title:focus { outline: none; }
+    .dv__notice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; }
+    .dv__type { display: flex; align-items: center; gap: 0.375rem; }
     .dv__source {
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 0.375rem 0.75rem;
-      margin: 0.5rem 0 0;
-      color: var(--text-muted);
-      font-size: 0.8125rem;
+      flex-direction: column;
+      gap: 0.125rem;
     }
     .dv__source a {
       display: inline-flex;
@@ -303,16 +247,14 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
       flex-wrap: wrap;
       align-items: center;
       gap: 0.375rem;
-      margin-top: 0.25rem;
-      color: var(--text-muted);
-      font-size: 0.8125rem;
     }
     .dv__project {
       display: inline-flex;
       align-items: center;
       min-height: 24px;
-      padding: 0 0.5rem;
-      border-radius: var(--radius-pill);
+      padding: 0.25rem 0.5rem;
+      border-radius: var(--radius-sm);
+      line-height: 1.3;
       background: var(--mark-soft, var(--surface-sunken));
       color: var(--text-primary);
       font-family: var(--font-compact);
@@ -320,20 +262,27 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
       text-decoration: none;
     }
     .dv__project:hover { color: var(--accent); }
-    .dv__versions { align-self: flex-start; margin-top: 0.25rem; }
-    .dv__access { display: flex; flex-direction: column; gap: 0.75rem; max-width: 40rem; }
-    .dv__share {
+    .dv__access { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.5rem 0 0.75rem; }
+    .dv__fold {
       display: flex;
-      flex-wrap: wrap;
-      gap: 0.25rem 0.5rem;
-      margin-top: 0.5rem;
-    }
-    .dv__actions {
-      display: flex;
-      flex-wrap: wrap;
+      align-items: center;
       gap: 0.5rem;
-      margin-top: 0.75rem;
+      width: 100%;
+      min-height: 40px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--text-primary);
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
     }
+    .dv__fold > span { flex: 1; }
+    .dv__fold:hover { color: var(--accent); }
+    .dv__fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+    .dv__actions { display: flex; gap: 0.375rem; }
     .dv__linkonly {
       display: flex;
       flex-direction: column;
@@ -367,6 +316,7 @@ export class DocumentViewComponent {
   private readonly dialogs = inject(ConfirmService);
   private readonly i18n = inject(TranslationService);
   private readonly projects = inject(ProjectsStore);
+  private readonly injector = inject(Injector);
   /** Bumps once a language's dictionary is in. */
   private readonly langTick = toSignal(this.translate.onLangChange.pipe(map((e) => e.lang)),
     { initialValue: this.translate.currentLang });
@@ -433,10 +383,11 @@ export class DocumentViewComponent {
     if (d.section) return 'section';
     return d.access || 'section';
   }
-  protected toggleReads(d: PortalDocument): void {
-    const open = !this.readsOpen();
-    this.readsOpen.set(open);
-    if (!open) return;
+  /** Opens the journal above the text and goes to it: the menu is in reach
+   *  from anywhere down the document. */
+  protected showReads(d: PortalDocument): void {
+    this.readsOpen.set(true);
+    afterNextRender(() => document.getElementById('dv-reads')?.focus(), { injector: this.injector });
     this.reads.set(undefined);
     this.api.get<DocRead[]>(`/documents/${d.id}/reads`).subscribe({
       next: (rows) => this.reads.set(rows),
@@ -543,8 +494,40 @@ export class DocumentViewComponent {
     return this.translate.instant(`wiki.docs.providers.${p}`);
   }
 
+  /** An admin edits the sections, an author writes the text. */
   protected edit(d: PortalDocument): void {
-    this.router.navigate(['/wiki/doc', d.id, 'edit']);
+    this.router.navigate(this.canManage() ? ['/wiki/doc', d.id, 'edit'] : this.writeLink(d));
+  }
+
+  protected readonly moreActions = computed<DsMenuAction[]>(() => {
+    this.langTick();
+    const d = this.doc();
+    if (!d) return [];
+    const t = (k: string) => this.translate.instant(k);
+    const out: DsMenuAction[] = [{ key: 'link', icon: 'link', label: t('materials.copyLink') }];
+    if (d.status !== 'link_only' && !d.contentRestricted) {
+      out.push({ key: 'markdown', icon: 'content_copy', label: t('materials.copyMarkdown'), disabled: this.copyingMd() });
+    }
+    if (this.closed(d) && (this.canManage() || this.canEditDoc(d))) {
+      out.push({ key: 'reads', icon: 'policy', label: t('docReads.heading') });
+    }
+    if (this.canManage() && d.status !== 'link_only' && d.source) {
+      out.push({ key: 'linkOnly', icon: 'link_off', label: t('wiki.docs.makeLinkOnly'), disabled: this.reverting() });
+    }
+    if (this.canManage() || this.canDeleteDoc(d)) {
+      out.push({ key: 'delete', icon: 'delete', label: t('common.delete'), danger: true, disabled: this.removing() });
+    }
+    return out;
+  });
+
+  protected runMore(key: string, d: PortalDocument): void {
+    switch (key) {
+      case 'link': this.copyLink(d); break;
+      case 'markdown': this.copyMarkdown(d); break;
+      case 'reads': this.showReads(d); break;
+      case 'linkOnly': void this.makeLinkOnly(d); break;
+      case 'delete': void this.remove(d); break;
+    }
   }
 
   /** Reverts an imported/manual document to a pure external-link entry.

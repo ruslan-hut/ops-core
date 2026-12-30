@@ -1,4 +1,4 @@
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy, Component, DestroyRef, booleanAttribute, computed, effect, inject, input, output, signal, untracked,
@@ -11,6 +11,7 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { PaneNavComponent } from '../../../ui/primitives/pane-nav.component';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { PaymentRequestCard, PaymentRequestDetails, PaymentRequestHistory } from '../../shared/models';
@@ -39,7 +40,7 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
   standalone: true,
   imports: [
     LiveDatePipe, RouterLink, TranslateModule, ButtonComponent, CardComponent,
-    IconComponent, ModalComponent, PaneNavComponent, PaymentRequestCheckComponent, PaymentRequestDocComponent, PaymentRequestHistoryComponent,
+    IconComponent, ModalComponent, NgTemplateOutlet, PageComponent, PaneNavComponent, PaymentRequestCheckComponent, PaymentRequestDocComponent, PaymentRequestHistoryComponent,
     PaymentRequestArchiveComponent,
     PaymentBankBadgeComponent, PaymentStatusChipComponent,
   ],
@@ -60,15 +61,20 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
           <ds-icon name="close" [size]="20" />
         </button>
       </header>
+      <div class="prd"><ng-container [ngTemplateOutlet]="body" /></div>
+    } @else {
+      <ds-page [heading]="shown() ? ('paymentRequests.cardTitle' | translate: { number: shown()!.number }) : ''"
+               [back]="{ label: 'paymentRequests.title' | translate, link: '/payment-requests', query: listQuery() }">
+        @if (shown(); as q) {
+          <span ngProjectAs="[ds-page-meta]" class="prd__date ds-tabular">{{ q.date | date: 'd MMM y' }}</span>
+        }
+        @if (shown(); as q) {
+          <span ngProjectAs="[ds-page-actions]" class="prd__amount ds-tabular" [class.prd__amount--deleted]="deleted(q)">{{ amount(q) }} {{ q.currency }}</span>
+        }
+        <ng-container [ngTemplateOutlet]="body" />
+      </ds-page>
     }
-    <div class="prd" [class.prd--docked]="docked()">
-      @if (!docked()) {
-        <ds-button class="prd__back" variant="ghost" size="sm" routerLink="/payment-requests" [queryParams]="listQuery()">
-          <ds-icon ds-button-leading name="arrow_back" [size]="18" />
-          {{ 'paymentRequests.back' | translate }}
-        </ds-button>
-      }
-
+    <ng-template #body>
       @if (loading()) {
         <p class="prd__state">{{ 'common.loading' | translate }}</p>
       } @else if (missing()) {
@@ -91,15 +97,12 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
       }
 
       @if (shown(); as q) {
-        <header class="prd__head">
-          <div>
-            @if (!docked()) {
-              <h1 class="ds-h1 prd__title">{{ 'paymentRequests.cardTitle' | translate: { number: q.number } }}</h1>
-            }
+        @if (docked()) {
+          <div class="prd__head">
             <div class="prd__date ds-tabular">{{ q.date | date: 'd MMM y' }}</div>
+            <div class="prd__amount ds-tabular" [class.prd__amount--deleted]="deleted(q)">{{ amount(q) }} {{ q.currency }}</div>
           </div>
-          <div class="prd__amount ds-tabular" [class.prd__amount--deleted]="deleted(q)">{{ amount(q) }} {{ q.currency }}</div>
-        </header>
+        }
 
         <div class="prd__layout">
           <div class="prd__main">
@@ -215,7 +218,7 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
           </ds-modal>
         }
       }
-    </div>
+    </ng-template>
   `,
   styles: [`
     :host { display: block; min-width: 0; }
@@ -230,15 +233,13 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
     }
     .prd__bar-btn:hover { background: var(--surface-sunken); color: var(--text-primary); }
     .prd__bar-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .prd { padding: 1rem; display: flex; flex-direction: column; gap: 1rem; }
-    @media (min-width: 768px) { .prd { padding: 1rem 2rem 2rem; } }
-    .prd.prd--docked { flex: 1; min-height: 0; overflow-y: auto; padding: 0 1.25rem 1.5rem; }
+    .prd { display: flex; flex-direction: column; gap: 1rem; flex: 1; min-height: 0; overflow-y: auto; padding: 0 1.25rem 1.5rem; }
     .prd__layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
     .prd__main { min-width: 0; display: flex; flex-direction: column; gap: 1rem; }
     .prd__doc { display: none; }
     @media (min-width: 1024px) {
       .prd__layout { grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); }
-      .prd__doc { display: block; position: sticky; top: 1rem; }
+      .prd__doc { display: block; position: sticky; top: calc(var(--page-head, 0px) + 0.5rem); }
       /* Sticky makes the column a stacking context, which holds the viewer
          opened in it: the column takes the dialogs' layer while it is open. */
       .prd__doc:has(.ds-modal__scrim) { z-index: var(--z-modal); }
@@ -249,17 +250,15 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
     @media (min-width: 1440px) {
       .prd__layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
     }
-    .prd--docked .prd__layout { grid-template-columns: minmax(0, 1fr); }
-    .prd__docbox { height: calc(100dvh - 6rem); }
+    .prd .prd__layout { grid-template-columns: minmax(0, 1fr); }
+    .prd__docbox { height: calc(100dvh - var(--page-head, 0px) - 4rem); }
     .prd__docmodal { height: calc(100dvh - 2rem - 2px); padding: 0.75rem; box-sizing: border-box; }
-    .prd__back { align-self: flex-start; }
     .prd__state {
       display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
       margin: 0; padding: 1.5rem 0; text-align: center; color: var(--text-secondary);
     }
     .prd__hint { font-size: 0.8125rem; color: var(--text-muted); max-width: 32rem; }
     .prd__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.5rem 1.5rem; }
-    .prd__title { margin: 0.125rem 0 0; overflow-wrap: anywhere; }
     .prd__date { font-size: 0.8125rem; color: var(--text-secondary); }
     .prd__amount { font-size: 1.25rem; font-weight: 600; }
     .prd__amount--deleted { color: var(--status-blocked-fg); }

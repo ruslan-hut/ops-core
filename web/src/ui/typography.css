@@ -145,5 +145,15 @@ h1, h2, h3, h4, h5, h6 {
     clip-path: inset(50%); white-space: nowrap;
   }
   /* Such a button is an icon button then: square, centred, a full touch target. */
-  .ds-btn:has(.ds-label-wide) { width: 40px; height: 40px; padding: 0; gap: 0; justify-content: center; }
+  .ds-btn:has(.ds-label-wide, .ds-label-desk) { width: 40px; height: 40px; padding: 0; gap: 0; justify-content: center; }
+}
+/* The same up to 1280px, for a header row that is full before that. */
+@media (max-width: 1279.98px) {
+  .ds-label-desk {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+}
+@media (min-width: 768px) and (max-width: 1279.98px) {
+  .ds-btn:has(.ds-label-desk) { width: 32px; height: 32px; padding: 0; gap: 0; justify-content: center; }
 }

@@ -1,5 +1,4 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
@@ -10,19 +9,17 @@ import { SessionStore } from '../../state/session.store';
 import { UsersStore } from '../../state/users.store';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { TaskSummary } from '../../shared/models';
-import { TaskPanelComponent } from '../kanban/task-panel.component';
 import { WorkTeamStore, bindWorkScope, effectiveWorkScope, taskInWorkScope, workScopeOptions } from '../work/work-scope';
 import { WorkFilters, rememberWorkFilters, reachFilteredTasks, shownOfTotal, timelineParams } from '../work/work-filters';
-import { WorkFilterFieldsComponent } from '../work/work-filter-fields.component';
+import { applyWorkFilterChange, workFilterList } from '../work/work-filter-list';
 
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { SegComponent } from '../../../ui/primitives/seg.component';
-import { FieldHelpDirective } from '../../../ui/primitives/field-help.directive';
-import { HelpTipComponent } from '../../../ui/primitives/help-tip.component';
-import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
+import type { DsFilter, DsFilterChange } from '../../../ui/toolbar-filters';
 import { overdueForDoer } from '../../shared/task-overdue';
 
 /** A row built once per render for the visible task list. Carries the
@@ -75,25 +72,23 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
   selector: 'op-gantt',
   standalone: true,
   imports: [
-    FormsModule, TranslateModule,
-    TaskPanelComponent,
-    CardComponent, ChipComponent, IconComponent, ButtonComponent, SegComponent,
-    FieldHelpDirective, HelpTipComponent, FilterSheetComponent, FilterToggleComponent, WorkFilterFieldsComponent,
+    TranslateModule,
+    CardComponent, ChipComponent, IconComponent, ButtonComponent, SegComponent, ToolbarComponent,
   ],
   template: `
     <div class="gt">
-      <!-- Toolbar only: the page header belongs to the Work screen. -->
-      <div class="gt__head">
-        <ds-seg class="gt__scope"
+      <!-- Toolbar only: the page header and the open task belong to the Work screen. -->
+      <ds-toolbar [filters]="filterList()" (filterChange)="applyFilter($event)" (reset)="resetFilters()">
+        <ds-seg ngProjectAs="[ds-toolbar-scope]" ds-toolbar-scope
                 [inline]="true"
-                iconOnly="mobile"
+                iconOnly="tablet"
                 [options]="scopeOptions()"
                 [value]="scope()"
                 [ariaLabel]="'kanban.scope.label' | translate"
                 [style.--seg-accent]="'var(--accent-soft-fg)'"
                 [style.--seg-accent-soft]="'var(--domain-work-soft)'"
                 (change)="setScope($event)" />
-        <div class="gt__head-actions">
+        <div ngProjectAs="[ds-toolbar-nav]" ds-toolbar-nav class="gt__nav">
           <ds-button variant="secondary" size="icon" (click)="shiftWindow(-7)"
                      [ariaLabel]="'gantt.prevWeek' | translate">
             <ds-icon name="chevron_left" [size]="18" />
@@ -110,30 +105,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
             <ds-icon name="chevron_right" [size]="18" />
           </ds-button>
         </div>
-        <ds-filter-toggle [sheet]="filters" />
-      </div>
-
-      <ds-filter-sheet #filters="dsFilterSheet"
-                       [heading]="'ds.filterSheet.heading' | translate"
-                       [count]="activeFilterCount()"
-                       (reset)="resetFilters()">
-      <div class="gt__filters">
-        <!-- The same people / tags / departments / projects as the board and
-             the list, remembered across visits and views (work-filters.ts). -->
-        <op-work-filter-fields class="gt__wf" [filters]="wf" [tasks]="tasks.tasks()" [showZone]="session.scope().length > 0" />
-        <label class="gt__filter gt__filter--toggle" [dsFieldHelp]="'fieldHelp.gantt.hideDone' | translate">
-          <input type="checkbox" [ngModel]="hideDone()" (ngModelChange)="hideDone.set($event)" />
-          <span class="ds-caption">{{ 'gantt.hideDone' | translate }}<ds-help-tip /></span>
-        </label>
-        <label class="gt__filter gt__filter--toggle" [dsFieldHelp]="'fieldHelp.gantt.projectsOnly' | translate">
-          <input type="checkbox" [ngModel]="projectsOnly()" (ngModelChange)="projectsOnly.set($event)" />
-          <span class="ds-caption">{{ 'gantt.projectsOnly' | translate }}<ds-help-tip /></span>
-        </label>
-        <span class="ds-caption gt__filter-count">
-          {{ 'gantt.tasksLabel' | translate }}: <span class="ds-tabular">{{ visibleRows().length }}</span>
-        </span>
-      </div>
-      </ds-filter-sheet>
+      </ds-toolbar>
 
       @if (shown(); as s) {
         <p class="ds-hint gt__shown">{{ 'work.shown' | translate: s }}</p>
@@ -156,12 +128,14 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
         </ds-card>
       } @else {
       <!-- Desktop timeline -->
-      <ds-card padding="none" class="gt__desktop">
+      <div class="gt__desktop">
         @if (visibleRows().length === 0) {
-          <div class="gt__empty">
-            <ds-icon name="timeline" [size]="32" />
-            <span>{{ 'gantt.empty' | translate }}</span>
-          </div>
+          <ds-card padding="none">
+            <div class="gt__empty">
+              <ds-icon name="timeline" [size]="32" />
+              <span>{{ 'gantt.empty' | translate }}</span>
+            </div>
+          </ds-card>
         } @else {
           <div class="gt__scroll">
             <div class="gt__grid"
@@ -264,7 +238,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
             </div>
           </div>
         }
-      </ds-card>
+      </div>
 
       <!-- Mobile fallback — a vertical "this fortnight" list -->
       <div class="gt__mobile">
@@ -297,57 +271,25 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
         }
       </div>
       }
-
-      @if (openTaskId(); as tid) {
-        <op-task-panel [taskId]="tid"
-                       [embedded]="true"
-                       (close)="panel.close()"
-                       (switchTo)="panel.open($event)" />
-      }
     </div>
   `,
   styles: [`
-    .gt { padding: 1.25rem; display: flex; flex-direction: column; gap: 0.875rem; min-height: 100%; }
-    @media (min-width: 768px) { .gt { padding: 1rem 2rem 2rem; gap: 0.75rem; } }
+    :host { display: flex; flex-direction: column; min-width: 0; }
+    .gt { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    /* The chart fills the window and scrolls both ways inside itself. */
+    @media (min-width: 768px) {
+      :host { flex: 1 1 0; min-height: 24rem; }
+      .gt { flex: 1 1 0; min-height: 0; }
+    }
 
-    .gt__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.875rem; }
-    .gt__head-actions { display: inline-flex; align-items: center; gap: 0.375rem; }
+    .gt__nav { display: flex; align-items: center; gap: 0.375rem; }
     .gt__range { display: none; }
-    .gt__scope { flex: 0 0 auto; margin-right: auto; }
-    .gt__filters {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 0.875rem;
-    }
-    /* The shared fields take the whole first row; the timeline's own toggles
-       and the count follow on one line under them. */
-    .gt__wf { flex: 1 1 100%; }
-    .gt__filter { display: inline-flex; align-items: center; gap: 0.375rem; }
-    .gt__filter--toggle { gap: 0.25rem; }
-    .gt__select {
-      padding: 0.25rem 0.5rem;
-      background: var(--surface-raised);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      color: var(--text-primary); font: inherit; font-size: 0.8125rem;
-    }
-    .gt__filter-count { margin-left: auto; color: var(--text-muted); }
-    /* Phone: week navigation and the filters toggle are the one toolbar row;
-       the filter bar lives in the sheet, stacked one control per line. */
+    /* Phone: the window's dates stand between the arrows: they say which weeks
+       the list covers, and a tap returns to today, like the calendar's month. */
     @media (max-width: 767.98px) {
-      .gt { padding-top: 0.75rem; gap: 0.75rem; }
-      /* Scope, window and filters don't fit 360px side by side. The window
-         steps down to a row of its own above the list, its dates in the
-         middle: they say which weeks the list covers, and a tap returns
-         to today, like the calendar's month. */
-      .gt__head { justify-content: space-between; gap: 0.75rem 0.5rem; }
-      .gt__head-actions { order: 1; flex: 1 1 100%; }
       .gt__today { flex: 1 1 auto; display: block; }
       .gt__today-word { display: none; }
       .gt__range { display: inline; }
-      .gt__filters { flex-direction: column; align-items: stretch; gap: 1rem; }
-      .gt__filter { justify-content: space-between; }
-      .gt__filter--toggle { justify-content: flex-start; gap: 0.5rem; min-height: 32px; }
-      .gt__select { height: 40px; }
-      .gt__filter-count { display: none; }
     }
 
     /* ── Desktop chart ─────────────────────────────────────────── */
@@ -361,8 +303,11 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
     .gt__scroll {
       overflow: auto;
       position: relative;
-      flex: 1;
+      flex: 0 1 auto;
       min-height: 0;
+      background: var(--surface-raised);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
     }
     .gt__grid {
       position: relative;
@@ -561,12 +506,23 @@ export class GanttComponent implements OnInit {
    *  COO's "Gantt by projects and project tasks only" view. */
   protected readonly projectsOnly = signal(false);
 
-  /** Every control in the filter sheet that is off its default. */
-  protected readonly activeFilterCount = computed(() =>
-    this.wf.count()
-    + (this.hideDone() ? 0 : 1)
-    + (this.projectsOnly() ? 1 : 0)
-  );
+  private readonly sharedFilters = workFilterList(this.wf);
+  protected readonly filterList = computed<DsFilter[]>(() => {
+    this.i18n.lang();
+    return [...this.sharedFilters(), {
+      kind: 'flag', key: 'projectsOnly', group: 'what', value: this.projectsOnly(),
+      label: this.translate.instant('gantt.projectsOnly'), help: this.translate.instant('fieldHelp.gantt.projectsOnly'),
+    }, {
+      kind: 'flag', key: 'showDone', group: 'what', value: !this.hideDone(),
+      label: this.translate.instant('gantt.showDone'), help: this.translate.instant('fieldHelp.gantt.showDone'),
+    }];
+  });
+
+  protected applyFilter(change: DsFilterChange): void {
+    applyWorkFilterChange(this.wf, change);
+    if ('projectsOnly' in change) this.projectsOnly.set(!!change['projectsOnly']);
+    if ('showDone' in change) this.hideDone.set(!change['showDone']);
+  }
 
   protected resetFilters(): void {
     this.wf.reset();
@@ -574,9 +530,7 @@ export class GanttComponent implements OnInit {
     this.projectsOnly.set(false);
   }
 
-
-  protected readonly panel = taskPanelUrlState();
-  protected readonly openTaskId = this.panel.openTaskId;
+  private readonly panel = taskPanelUrlState();
 
   /** Window [start, end] derived from `anchor`. End is inclusive. */
   private readonly window = computed<{ start: Date; end: Date }>(() => {

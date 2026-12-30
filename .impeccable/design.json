@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-27T20:05:30.831Z",
+  "generatedAt": "2026-12-30T10:01:39.000Z",
   "title": "Design System: OpsCore",
   "extensions": {
     "colorMeta": {
@@ -596,6 +596,10 @@
       {
         "name": "two-pane",
         "value": "1024px"
+      },
+      {
+        "name": "docked-record",
+        "value": "1400px"
       }
     ]
   },
@@ -660,7 +664,7 @@
       "kind": "nav",
       "description": "A sidebar destination; the active one takes its domain hue and wash.",
       "html": "<nav class=\"ds-sample-nav\"><a href=\"#\" aria-current=\"page\">My tasks</a><a href=\"#\">Projects</a></nav>",
-      "css": ".ds-sample-nav { display: flex; flex-direction: column; width: 220px; padding: 0.5rem; background: var(--surface-chrome); } .ds-sample-nav a { padding: 0.5rem 0.625rem; font: 500 0.875rem var(--font-compact); color: var(--text-secondary); text-decoration: none; border-radius: var(--radius-md); } .ds-sample-nav a:hover { color: var(--text-primary); background: var(--surface-chrome-hover); } .ds-sample-nav a[aria-current] { color: var(--domain-work); background: var(--domain-work-soft); } .ds-sample-nav a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }"
+      "css": ".ds-sample-nav { display: flex; flex-direction: column; width: 220px; padding: 0.5rem; background: var(--surface-chrome); } .ds-sample-nav a { padding: 0.5rem 0.625rem; font: 500 0.875rem var(--font-compact); color: var(--text-secondary); text-decoration: none; border-radius: var(--radius-md); } .ds-sample-nav a:hover { color: var(--text-primary); background: var(--surface-chrome-hover); } .ds-sample-nav a[aria-current] { color: var(--domain-work-fg); background: var(--domain-work-soft); } .ds-sample-nav a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }"
     }
   ],
   "narrative": {
@@ -685,6 +689,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "d818c6aefb8200c466fa20d0337768531af1f5b87facfd89493b2e931631a63f"
+    "digest": "c5cba4b1e7d59b09c9d9ea323fcb405f19db145f58a859bfa2f0c46d6aeb526e"
   }
 }

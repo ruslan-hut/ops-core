@@ -14,8 +14,8 @@ import { renderMarkdown } from '../../../ui/file-view';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { DsSegOption, SegComponent } from '../../../ui/primitives/seg.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 
@@ -33,20 +33,16 @@ type GuideView = 'dialog' | 'suite';
   standalone: true,
   imports: [
     DatePipe, DecimalPipe, NgTemplateOutlet, FormsModule, TranslateModule,
-    ButtonComponent, CardComponent, ChipComponent, EyebrowComponent, IconComponent, SegComponent,
+    ButtonComponent, CardComponent, ChipComponent, IconComponent, PageComponent, SegComponent,
   ],
   template: `
-    <div class="gd">
-      <header class="gd__head">
-        <div class="gd__title-wrap">
-          <ds-eyebrow domain="admin" class="ds-hide-phone" />
-          <h1 class="ds-h1 gd__title">{{ 'guideBot.title' | translate }}</h1>
-        </div>
-        <ds-seg [inline]="true" [options]="viewOptions()" [value]="view()" iconOnly="mobile"
-                [ariaLabel]="'guideBot.viewLabel' | translate"
-                (change)="view.set($any($event))" />
+    <ds-page [heading]="'guideBot.title' | translate" [fill]="view() === 'dialog'">
+      <ds-seg ds-page-views [inline]="true" [options]="viewOptions()" [value]="view()" iconOnly="mobile"
+              [ariaLabel]="'guideBot.viewLabel' | translate"
+              (change)="view.set($any($event))" />
+      <div ds-page-actions class="gd__head-actions">
         @if (view() === 'dialog') {
-          <ds-button variant="secondary" size="sm" class="gd__head-action"
+          <ds-button variant="secondary" size="toolbar"
                      [disabled]="store.busy() || !store.messages().length"
                      [ariaLabel]="'guideBot.dialog.new' | translate"
                      (click)="newConversation()">
@@ -57,7 +53,7 @@ type GuideView = 'dialog' | 'suite';
           @if (canImport()) {
             <input #suiteFile type="file" hidden accept=".xlsx,.csv,.tsv,.json"
                    (change)="importFile(suiteFile)" />
-            <ds-button variant="secondary" size="sm" class="gd__head-action"
+            <ds-button variant="secondary" size="toolbar"
                        [loading]="importing()" [disabled]="importing()"
                        [ariaLabel]="'guideBot.suite.import' | translate"
                        [title]="'guideBot.suite.importHint' | translate"
@@ -66,7 +62,7 @@ type GuideView = 'dialog' | 'suite';
               <span class="ds-label-wide">{{ 'guideBot.suite.import' | translate }}</span>
             </ds-button>
           }
-          <ds-button variant="secondary" size="sm"
+          <ds-button variant="secondary" size="toolbar"
                      [disabled]="!store.suite()?.tests?.length"
                      [ariaLabel]="'guideBot.suite.export' | translate"
                      (click)="exportCsv()">
@@ -74,7 +70,7 @@ type GuideView = 'dialog' | 'suite';
             <span class="ds-label-wide">{{ 'guideBot.suite.export' | translate }}</span>
           </ds-button>
         }
-      </header>
+      </div>
 
       @if (view() === 'dialog') {
         <section class="gd__dialog">
@@ -194,7 +190,7 @@ type GuideView = 'dialog' | 'suite';
           }
         </section>
       }
-    </div>
+    </ds-page>
 
     <ng-template #pager>
       <nav class="gd__pager" [attr.aria-label]="'guideBot.suite.page' | translate:{ page: page() + 1, pages: pages() }">
@@ -224,14 +220,12 @@ type GuideView = 'dialog' | 'suite';
     </ng-template>
   `,
   styles: [`
-    .gd { display: flex; flex-direction: column; gap: 1rem; padding: 1rem; max-width: 56rem; margin: 0 auto; min-height: 100%; }
-    .gd__head { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
-    .gd__title-wrap { flex: 1 1 auto; min-width: 0; }
-    .gd__title { margin: 0; }
+    .gd__head-actions { display: flex; gap: 0.375rem; margin-left: auto; }
     .gd__muted { color: var(--text-secondary); font-size: 0.8125rem; }
 
-    .gd__dialog { display: flex; flex-direction: column; gap: 0.75rem; flex: 1 1 auto; }
-    .gd__log { display: flex; flex-direction: column; gap: 0.75rem; flex: 1 1 auto; }
+    /* A readable line; the page itself keeps the full width. */
+    .gd__dialog { display: flex; flex-direction: column; gap: 0.75rem; flex: 1 1 auto; width: 100%; max-width: 48rem; }
+    .gd__log { display: flex; flex-direction: column; gap: 0.75rem; flex: 1 1 auto; min-height: 50dvh; }
     .gd__msg { max-width: 100%; border-radius: var(--radius-md); padding: 0.75rem 0.875rem; overflow-wrap: anywhere; }
     .gd__msg--user { align-self: flex-end; max-width: 85%; background: var(--surface-sunken); white-space: pre-wrap; }
     .gd__msg--bot { align-self: stretch; background: var(--surface-raised); box-shadow: var(--shadow-card); }
@@ -263,8 +257,8 @@ type GuideView = 'dialog' | 'suite';
     .gd__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.625rem; color: var(--text-secondary); font-size: 0.75rem; }
 
     .gd__suite { display: flex; flex-direction: column; gap: 0.75rem; }
-    .gd__summary { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: baseline; font-weight: 600; }
-    .gd__note { margin: 0; color: var(--text-secondary); font-size: 0.8125rem; }
+    .gd__summary { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: baseline; font-weight: 600; scroll-margin-top: calc(var(--page-head, 0px) + 0.5rem); }
+    .gd__question, .gd__criteria, .gd__answer .gd__md { max-width: 48rem; }
     .gd__test--retired { opacity: 0.65; }
     .gd__pager { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
     .gd__pager .gd__muted { margin-left: 0.5rem; }
@@ -285,7 +279,6 @@ type GuideView = 'dialog' | 'suite';
     }
 
     @media (min-width: 768px) {
-      .gd { padding: 1.5rem; }
       .gd__criteria dl { grid-template-columns: 10rem 1fr; column-gap: 0.75rem; }
       .gd__comment { height: 32px; }
     }

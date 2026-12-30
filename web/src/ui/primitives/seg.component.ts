@@ -27,6 +27,7 @@ export interface DsSegOption<T = string> {
   template: `
     <div class="ds-seg" [class.ds-seg--inline]="inline()"
          [class.ds-seg--icon-mobile]="iconOnly() === 'mobile'"
+         [class.ds-seg--icon-tablet]="iconOnly() === 'tablet'"
          [class.ds-seg--icon-rest]="iconOnly() === 'mobile-rest'"
          role="radiogroup" [attr.aria-label]="ariaLabel() || null" (keydown)="onKeydown($event)">
       @for (o of options(); track o.value) {
@@ -100,6 +101,10 @@ export interface DsSegOption<T = string> {
       .ds-seg--icon-mobile .ds-seg__btn:has(> ds-icon) .ds-seg__label { display: none; }
       .ds-seg--icon-mobile .ds-seg__btn:has(> ds-icon) { padding: 0.375rem 0.75rem; }
     }
+    @media (max-width: 1023.98px) {
+      .ds-seg--icon-tablet .ds-seg__btn:has(> ds-icon) .ds-seg__label { display: none; }
+      .ds-seg--icon-tablet .ds-seg__btn:has(> ds-icon) { padding: 0.375rem 0.75rem; }
+    }
     @media (max-width: 767.98px) {
       .ds-seg--icon-rest .ds-seg__btn:not(.ds-seg__btn--active):has(> ds-icon) .ds-seg__label { display: none; }
       .ds-seg--icon-rest .ds-seg__btn { padding: 0.375rem 0.5rem; }
@@ -134,9 +139,10 @@ export class SegComponent<T = string> {
   readonly inline = input(false);
   /** Render options that carry an icon as icon-only, with the label moved to
    *  aria-label + title — for tracks too narrow for words. `'mobile'` does
-   *  that only below 768px and keeps the words on wider screens;
-   *  `'mobile-rest'` also keeps the chosen option's words there. */
-  readonly iconOnly = input<boolean | 'mobile' | 'mobile-rest'>(false);
+   *  that only below 768px and keeps the words on wider screens, `'tablet'`
+   *  below 1024px, where the open sidebar leaves a full toolbar no room;
+   *  `'mobile-rest'` also keeps the chosen option's words on a phone. */
+  readonly iconOnly = input<boolean | 'mobile' | 'mobile-rest' | 'tablet'>(false);
   /** Arrows only move the focus; Enter or Space chooses. For a choice that
    *  saves, discards what was entered or leaves the screen. */
   readonly manual = input(false);

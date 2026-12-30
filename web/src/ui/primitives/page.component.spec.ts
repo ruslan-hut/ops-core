@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { PageComponent, paneWidth } from './page.component';
@@ -21,6 +22,17 @@ describe('PageComponent', () => {
       input.dispatchEvent(e);
       expect(e.defaultPrevented).withContext(type).toBeFalse();
     }
+  });
+
+  it('leads a record back to its list', () => {
+    TestBed.configureTestingModule({ imports: [PageComponent, TranslateModule.forRoot()], providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(PageComponent);
+    fixture.componentRef.setInput('heading', 'Record');
+    fixture.componentRef.setInput('back', { label: 'List', link: '/list', query: { q: 'a' } });
+    fixture.detectChanges();
+    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('.ds-page__back')!;
+    expect(link.getAttribute('href')).toBe('/list?q=a');
+    expect(link.textContent).toContain('List');
   });
 
   it('keeps the docked record between 480 and 640px', () => {

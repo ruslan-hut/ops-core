@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { CanDeactivateFn, Route, Router } from '@angular/router';
+import { ActivatedRouteSnapshot, CanDeactivateFn, Route, Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
 
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
@@ -17,8 +17,11 @@ export interface TaskPaneHost {
  * renders the panel anew per task (`@for (id of …; track id)`), so nothing
  * typed for one can land in the next.
  */
-const leaveTask: CanDeactivateFn<TaskPaneHost> = (host, route, current, next) => {
+const leaveTask: CanDeactivateFn<TaskPaneHost> = (host, route, _current, next) => {
   const path = (url: string) => url.split(/[?#]/)[0];
+  // Work keeps the open task while its view changes under it.
+  const sameHost = (at: ActivatedRouteSnapshot | null): boolean =>
+    !!at && (at.routeConfig === route.routeConfig || sameHost(at.firstChild));
   const was = route.queryParamMap.get('open');
   const will = next.root.queryParamMap.get('open');
   // The panel's own close replaces the address (`taskPanelUrlState`); Back and
@@ -26,7 +29,7 @@ const leaveTask: CanDeactivateFn<TaskPaneHost> = (host, route, current, next) =>
   // The router sets `replaceUrl` on a Back as well, hence the trigger.
   const move = inject(Router).getCurrentNavigation();
   const closed = !will && move?.trigger === 'imperative' && !!move.extras.replaceUrl;
-  const stays = path(current.url) === path(next.url) && (closed || will === was);
+  const stays = sameHost(next.root) && (closed || will === was);
   // An ended session has nowhere to save to.
   if (!was || stays || path(next.url) === '/login' || !host.hasUnsaved()) return true;
   const translate = inject(TranslateService);

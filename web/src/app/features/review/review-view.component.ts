@@ -1,4 +1,4 @@
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Injector, afterNextRender, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -10,6 +10,7 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { QuickCreateService } from '../../core/quick-create.service';
 import { STATUSES, TaskSummary, TaskStatus } from '../../shared/models';
 import { REVIEW_MARK_ICON, docRef, parseDocRef, tasksByAnchor } from '../../shared/review';
@@ -30,32 +31,17 @@ import { ReviewCountsComponent } from './review-counts.component';
 @Component({
   selector: 'op-review-view',
   imports: [
-    DatePipe, NgTemplateOutlet, RouterLink, TranslateModule,
-    BadgeComponent, ButtonComponent, CardComponent, ChipComponent, IconComponent,
+    DatePipe, RouterLink, TranslateModule,
+    BadgeComponent, ButtonComponent, CardComponent, ChipComponent, IconComponent, PageComponent,
     WikiSectionsComponent, ReviewCountsComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="rr">
-      <ng-template #back>
-        <a class="rr__back" routerLink="/review">
-          <ds-icon name="arrow_back" [size]="16" />
-          <span>{{ 'review.back' | translate }}</span>
-        </a>
-      </ng-template>
-
+    <ds-page [heading]="view()?.document?.title ?? ''" [back]="{ label: 'review.title' | translate, link: '/review' }">
       @if (view(); as v) {
-        <header class="rr__head">
-          <div class="rr__eyebrow">
-            <ng-container [ngTemplateOutlet]="back" />
-            @if (v.document.section) {
-              <ds-badge variant="accent" [attr.title]="'wiki.docs.sectionClosed' | translate">
-                <ds-icon name="lock" [size]="12" /> {{ ('accessSections.names.' + v.document.section) | translate }}
-              </ds-badge>
-            }
-            <op-review-counts [counts]="v.outline.counts" />
-          </div>
-          <h1 class="ds-h1 rr__title">{{ v.document.title }}</h1>
+        <div class="ds-record">
+        <div class="ds-record__main">
+          <div class="rr__text">
           @if (v.document.summary; as summary) {
             <p id="rr-summary" class="rr__summary" [class.rr__summary--clamped]="!summaryOpen()">{{ summary }}</p>
             @if (summary.length > summaryClampAt) {
@@ -65,11 +51,32 @@ import { ReviewCountsComponent } from './review-counts.component';
               </ds-button>
             }
           }
-          <p class="rr__meta">
-            <span class="ds-tabular">{{ v.document.updatedAt | date: 'd MMM y, HH:mm' }}</span>
-            @if (projectNames(); as names) { <span>· {{ names }}</span> }
+          <op-wiki-sections [sections]="sections()" [anchors]="anchors()" [after]="findingActions" />
+          </div>
+        </div>
+
+        <aside class="ds-record__side rr__side">
+          <ds-card padding="md">
+            <dl class="ds-props">
+              <dt>{{ 'review.col.findings' | translate }}</dt>
+              <dd><op-review-counts [counts]="v.outline.counts" /></dd>
+              <dt>{{ 'review.col.updated' | translate }}</dt>
+              <dd class="ds-tabular">{{ v.document.updatedAt | date: 'd MMM y, HH:mm' }}</dd>
+              @if (projectNames(); as names) {
+                <dt>{{ 'review.col.projects' | translate }}</dt>
+                <dd>{{ names }}</dd>
+              }
+              @if (v.document.section) {
+                <dt>{{ 'review.access' | translate }}</dt>
+                <dd>
+                  <ds-badge variant="accent" [attr.title]="'wiki.docs.sectionClosed' | translate">
+                    <ds-icon name="lock" [size]="12" /> {{ ('accessSections.names.' + v.document.section) | translate }}
+                  </ds-badge>
+                </dd>
+              }
+            </dl>
             <a class="rr__doclink" [routerLink]="['/wiki/doc', v.document.id]">
-              <ds-icon name="description" [size]="14" />
+              <ds-icon name="description" [size]="16" />
               <span>{{ 'review.openDocument' | translate }}</span>
             </a>
             @if (docTasks().length > 0) {
@@ -80,25 +87,23 @@ import { ReviewCountsComponent } from './review-counts.component';
                 <ds-icon [name]="docTasksOpen() ? 'expand_less' : 'expand_more'" [size]="14" />
               </button>
             }
-          </p>
-          @if (docTasksOpen() && docTasks().length > 0) {
-            <ul id="rr-doctasks" class="rr__tasks">
-              @for (t of docTasks(); track t.id) {
-                <li>
-                  <a class="rr__task" [routerLink]="['/task', t.id]">
-                    <ds-chip variant="status" [token]="t.status">{{ statusKey(t.status) | translate }}</ds-chip>
-                    <span class="rr__task-title">{{ t.title }}</span>
-                  </a>
-                </li>
-              }
-            </ul>
-          }
-        </header>
+            @if (docTasksOpen() && docTasks().length > 0) {
+              <ul id="rr-doctasks" class="rr__tasks">
+                @for (t of docTasks(); track t.id) {
+                  <li>
+                    <a class="rr__task" [routerLink]="['/task', t.id]">
+                      <ds-chip variant="status" [token]="t.status">{{ statusKey(t.status) | translate }}</ds-chip>
+                      <span class="rr__task-title">{{ t.title }}</span>
+                    </a>
+                  </li>
+                }
+              </ul>
+            }
+          </ds-card>
 
-        <div class="rr__layout">
           <nav class="rr__toc" [attr.aria-label]="'review.contents' | translate">
-            <!-- A phone folds the contents behind a toggle; from 1024px they
-                 always stand beside the report and the toggle is not drawn. -->
+            <!-- Over the report the contents fold behind a toggle; beside it
+                 they always stand open and the toggle is not drawn. -->
             <button type="button" class="rr__toc-toggle" (click)="tocOpen.set(!tocOpen())"
                     [attr.aria-expanded]="tocOpen()" aria-controls="rr-toc-list">
               <ds-icon [name]="tocOpen() ? 'expand_more' : 'chevron_right'" [size]="18" />
@@ -132,10 +137,7 @@ import { ReviewCountsComponent } from './review-counts.component';
               }
             </ol>
           </nav>
-
-          <div class="rr__body">
-            <op-wiki-sections [sections]="sections()" [anchors]="anchors()" [after]="findingActions" />
-          </div>
+        </aside>
         </div>
 
         <ng-template #findingActions let-i>
@@ -155,12 +157,10 @@ import { ReviewCountsComponent } from './review-counts.component';
           }
         </ng-template>
       } @else if (state() === 'notFound') {
-        <ng-container [ngTemplateOutlet]="back" />
         <ds-card padding="md">
           <p class="rr__state"><ds-icon name="search_off" [size]="20" /> {{ 'review.notFound' | translate }}</p>
         </ds-card>
       } @else if (state() === 'error') {
-        <ng-container [ngTemplateOutlet]="back" />
         <ds-card padding="md">
           <p class="rr__state" role="alert">
             <ds-icon name="error" [size]="20" /> {{ 'review.loadFailed' | translate }}
@@ -168,25 +168,18 @@ import { ReviewCountsComponent } from './review-counts.component';
           </p>
         </ds-card>
       } @else {
-        <ng-container [ngTemplateOutlet]="back" />
         <p class="rr__state">{{ 'common.loading' | translate }}</p>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .rr { padding: 1rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1200px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .rr { padding: 1.5rem 2rem; } }
-    .rr__back {
-      display: inline-flex; align-items: center; gap: 0.375rem; align-self: flex-start; min-height: 32px;
-      font-size: 0.875rem; color: var(--text-secondary); text-decoration: none;
-    }
-    .rr__back:hover { color: var(--accent); }
-    .rr__back:focus-visible, .rr__task:focus-visible, .rr__doctasks:focus-visible {
+    .rr__task:focus-visible, .rr__doctasks:focus-visible, .rr__doclink:focus-visible {
       outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm);
     }
-    .rr__head { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
-    .rr__eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-    .rr__title { margin: 0; overflow-wrap: anywhere; }
+    /* A readable line; the page itself keeps the full width. */
+    .rr__text { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; max-width: 48rem; }
+    /* The contents come before the report they are of. */
+    .rr__side { order: -1; }
     .rr__summary { margin: 0; color: var(--text-secondary); }
     .rr__summary--clamped {
       display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -196,16 +189,13 @@ import { ReviewCountsComponent } from './review-counts.component';
       display: inline-flex; align-items: center; gap: 0.25rem; min-height: 32px; padding: 0;
       background: none; border: 0; cursor: pointer; font: inherit; color: var(--accent);
     }
-    .rr__meta {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.5rem;
-      margin: 0; font-size: 0.8125rem; color: var(--text-secondary);
+    .rr__doclink {
+      display: flex; align-items: center; gap: 0.25rem; width: fit-content; min-height: 32px; margin-top: 0.5rem;
+      font-size: 0.875rem; color: var(--accent); text-decoration: none;
     }
-    .rr__doclink { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--accent); text-decoration: none; }
     .rr__doclink:hover { text-decoration: underline; }
     .rr__tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
 
-    .rr__layout { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
-    .rr__body { min-width: 0; }
     .rr__toc { background: var(--surface-sunken); border-radius: var(--radius-md); padding: 0.25rem; min-width: 0; }
     .rr__toc-toggle {
       display: flex; align-items: center; gap: 0.375rem; width: 100%; min-height: 40px;
@@ -251,14 +241,15 @@ import { ReviewCountsComponent } from './review-counts.component';
     .rr__task-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .rr__state { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; color: var(--text-secondary); }
 
-    /* From 1024px the contents stand beside the report and stay in view. */
-    @media (min-width: 1024px) {
-      .rr__layout { display: grid; grid-template-columns: 17rem minmax(0, 1fr); align-items: start; gap: 2rem; }
-      .rr__toc { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
-      .rr__toc-toggle { display: none; }
-      .rr__toc-heading { display: flex; }
-      .rr__toc-list { display: block; }
+    /* Beside the report the contents stay in view. */
+    .ds-page--wide .rr__side { order: 0; align-self: stretch; }
+    .ds-page--wide .rr__toc {
+      position: sticky; top: calc(var(--page-head, 0px) + 1rem);
+      max-height: calc(100vh - var(--page-head, 0px) - 2rem); overflow-y: auto;
     }
+    .ds-page--wide .rr__toc-toggle { display: none; }
+    .ds-page--wide .rr__toc-heading { display: flex; }
+    .ds-page--wide .rr__toc-list { display: block; }
   `],
 })
 export class ReviewViewComponent {
@@ -278,7 +269,7 @@ export class ReviewViewComponent {
   protected readonly view = signal<ReviewView | null>(null);
   protected readonly state = signal<'loading' | 'notFound' | 'error'>('loading');
   private readonly tasks = signal<readonly TaskSummary[]>([]);
-  /** Folded on a phone so the report comes first; always shown from 1024px. */
+  /** Folded on a phone so the report comes first; always shown beside it. */
   protected readonly tocOpen = signal(false);
   protected readonly summaryOpen = signal(false);
   protected readonly docTasksOpen = signal(false);
@@ -396,9 +387,13 @@ export class ReviewViewComponent {
   /** A section wrapper is `display: contents` and has no box to scroll to,
    *  so the scroll goes to what it holds. */
   private scrollTo(anchor: string): void {
-    const el = document.getElementById(anchor);
+    const box = document.getElementById(anchor);
+    const el = (box?.firstElementChild ?? box) as HTMLElement | null;
+    if (!el) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    (el?.firstElementChild ?? el)?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    // Clear of the pinned header.
+    el.style.scrollMarginTop = 'calc(var(--page-head, 0px) + 1rem)';
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
   }
 
   protected createTask(f: ReviewOutlineItem): void {

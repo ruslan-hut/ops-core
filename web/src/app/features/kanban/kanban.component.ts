@@ -19,7 +19,6 @@ import { OrgStore } from '../../state/org.store';
 import { PRIORITIES, Priority, STATUSES, TaskSummary, TaskStatus, isOpsTags, singleTaskMove } from '../../shared/models';
 import { awaitsSignOffBy, taskDoneBy, taskIsMine } from '../../shared/task-mine';
 import { TaskCardComponent } from './task-card.component';
-import { TaskPanelComponent } from './task-panel.component';
 import { liveNow } from '../today/today.clock';
 import { TaskMovesService } from '../work/task-moves.service';
 import { TaskMoveDialogComponent } from '../work/task-move-dialog.component';
@@ -29,7 +28,10 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { TooltipDirective } from '../../../ui/primitives/tooltip.directive';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { SegComponent } from '../../../ui/primitives/seg.component';
-import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
+import { PageFrameService } from '../../../ui/primitives/page-frame.service';
+import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
+import type { DsFilterChange } from '../../../ui/toolbar-filters';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
 import { HelpTipComponent } from '../../../ui/primitives/help-tip.component';
@@ -42,7 +44,8 @@ import {
 import {
   WORK_FILTER_KEYS, WorkFilters, rememberWorkFilters, reachFilteredTasks, sameWorkFilters, shownOfTotal, taskMatchesSearch,
 } from '../work/work-filters';
-import { WorkFilterFieldsComponent } from '../work/work-filter-fields.component';
+import { applyWorkFilterChange, workFilterList } from '../work/work-filter-list';
+import type { WorkViewHost } from '../work/work.view';
 
 /** Lanes that hold no live work: folded to a strip until the reader opens
  *  them, so the lanes that do fit on one screen. */
@@ -76,27 +79,23 @@ function filterParamsKey(qp: ParamMap): string {
   standalone: true,
   imports: [
     FormsModule, DragDropModule, CdkScrollable, TranslateModule,
-    TaskCardComponent, TaskPanelComponent, TaskMoveDialogComponent,
+    TaskCardComponent, TaskMoveDialogComponent,
     ButtonComponent, TooltipDirective, IconComponent, SegComponent,
-    FilterSheetComponent, FilterToggleComponent,
-    HelpTipComponent, SelectComponent, WorkFilterFieldsComponent
+    HelpTipComponent, SearchBoxComponent, SelectComponent, ToolbarComponent,
   ],
   host: { '(document:keydown.escape)': 'onEscape($event)' },
   template: `
     <div class="kb">
-      <!-- Toolbar only: the page header (eyebrow, title, help, "new task")
-           belongs to the Work screen that hosts this view. One row on every
-           width — scope lens, search, the filters toggle; everything else
-           waits in the filter sheet (an inline panel from 768px). -->
-      <div class="kb__head" [class.kb__head--search]="searchShown()">
+      <!-- Toolbar only: the page header and the open task belong to the Work screen. -->
+      <ds-toolbar #bar [hasView]="true" [filters]="filterList()" (filterChange)="applyFilter($event)" (reset)="wf.reset()">
         <!-- Scope lens: Mine (personal) → My team → All (company), shared
              with the other Work views. "My team" only renders when the user
              has at least one direct report. Active pill adopts the Work
              domain hue. -->
-        <div class="kb__scope-row">
+        <div ngProjectAs="[ds-toolbar-scope]" ds-toolbar-scope class="kb__scope-row">
           <ds-seg class="kb__scope"
                   [inline]="true"
-                  iconOnly="mobile-rest"
+                  iconOnly="tablet"
                   [options]="scopeOptions()"
                   [value]="scope()"
                   [ariaLabel]="'kanban.scope.label' | translate"
@@ -105,50 +104,26 @@ function filterParamsKey(qp: ParamMap): string {
                   (change)="setScope($event)" />
           <ds-help-tip class="kb__scope-help" [text]="'fieldHelp.kanban.scope' | translate" />
         </div>
-        <!-- Phone: an icon that opens the box over the whole row. -->
-        <button #searchBtn type="button" class="kb__search-open"
-                [attr.aria-label]="'common.search' | translate" (click)="openSearch()">
-          <ds-icon name="search" [size]="20" />
-        </button>
-        <div class="kb__search">
-          <ds-icon name="search" [size]="16" />
-          <input #searchInput type="search" [ngModel]="wf.query()" (ngModelChange)="wf.query.set($event)"
-                 [placeholder]="'kanban.search' | translate"
-                 [attr.aria-label]="'kanban.search' | translate"
-                 (focus)="searchOpen.set(true)"
-                 class="kb__search-input" />
-          <button type="button" class="kb__search-close"
-                  [attr.aria-label]="'kanban.closeSearch' | translate" (click)="closeSearch()">
-            <ds-icon name="close" [size]="20" />
-          </button>
-        </div>
-        <ds-filter-toggle [sheet]="filters" />
-      </div>
-
-      <ds-filter-sheet #filters="dsFilterSheet"
-                       [heading]="'ds.filterSheet.heading' | translate"
-                       [count]="activeFilterCount()"
-                       (reset)="resetFilters()">
-        <div class="kb__tools">
+        <ds-search-box size="toolbar" [value]="wf.query()" (valueChange)="wf.query.set($event)"
+                       [placeholder]="'kanban.search' | translate" />
+        <div ngProjectAs="[ds-toolbar-view]" class="kb__tools">
           <ds-select class="kb__sort"
                      [options]="sortOptions()"
                      [label]="'kanban.sort.label' | translate"
                      [help]="'fieldHelp.kanban.sort' | translate"
                      [ngModel]="sortMode()"
                      (ngModelChange)="chooseSort($event || 'default')" />
-          <ds-button variant="secondary" size="sm" (click)="filters.hide(); saveCurrentView()"
+          <ds-button variant="secondary" size="sm" (click)="bar.sheet().hide(); saveCurrentView()"
                      [title]="'kanban.views.saveHint' | translate">
             <ds-icon ds-button-leading name="bookmark_add" [size]="16" />
             {{ 'kanban.views.save' | translate }}
           </ds-button>
-          <ds-button variant="secondary" size="sm" (click)="filters.hide(); toggleBulk()">
+          <ds-button variant="secondary" size="sm" (click)="bar.sheet().hide(); toggleBulk()">
             <ds-icon ds-button-leading [name]="bulkMode() ? 'close' : 'check_box_outline_blank'" [size]="16" />
             {{ (bulkMode() ? 'kanban.exitSelect' : 'kanban.select') | translate }}
           </ds-button>
         </div>
-
-        <op-work-filter-fields [filters]="wf" [tasks]="tasks.tasks()" [showZone]="canShowMyZone()" />
-      </ds-filter-sheet>
+      </ds-toolbar>
 
       @if (shown(); as s) {
         <p class="ds-hint kb__shown">{{ 'work.shown' | translate: s }}</p>
@@ -182,10 +157,10 @@ function filterParamsKey(qp: ParamMap): string {
           </p>
           <div class="kb__none-actions">
             @if (wf.query().trim()) {
-              <ds-button variant="secondary" size="sm" (click)="clearSearch()">{{ 'kanban.none.clearSearch' | translate }}</ds-button>
+              <ds-button variant="secondary" size="sm" (click)="wf.query.set('')">{{ 'kanban.none.clearSearch' | translate }}</ds-button>
             }
             @if (wf.count() > 0) {
-              <ds-button variant="secondary" size="sm" (click)="resetFilters()">{{ 'kanban.none.resetFilters' | translate }}</ds-button>
+              <ds-button variant="secondary" size="sm" (click)="wf.reset()">{{ 'kanban.none.resetFilters' | translate }}</ds-button>
             }
             @if (scope() !== 'all') {
               <ds-button variant="secondary" size="sm" (click)="setScope('all')">{{ 'kanban.none.showAll' | translate }}</ds-button>
@@ -347,14 +322,6 @@ function filterParamsKey(qp: ParamMap): string {
       @if (moving(); as t) {
         <op-task-move-dialog [task]="t" (picked)="moveTo(t, $event)" (closed)="moving.set(null)" />
       }
-
-      @if (openTaskId()) {
-        <op-task-panel [taskId]="openTaskId()!"
-                       [embedded]="true"
-                       [startReturn]="returning() === openTaskId()"
-                       (close)="panel.close()"
-                       (switchTo)="panel.open($event)" />
-      }
     </div>
   `,
   styles: [`
@@ -362,73 +329,20 @@ function filterParamsKey(qp: ParamMap): string {
     /* From 768px the board fills what the header leaves and its lanes scroll;
        on a window too low for that the page scrolls instead. */
     @media (min-width: 768px) { :host { flex: 1 1 0; min-height: 24rem; } }
-    .kb {
-      padding: 0.75rem 1.25rem 1.25rem;
-      display: flex; flex-direction: column;
-      gap: 0.75rem;
-      flex: 1; min-height: 0;
-    }
-    @media (min-width: 768px) { .kb { padding: 1rem 2rem 0; gap: 0.75rem; } }
-    .kb__head { display: flex; align-items: center; gap: 0.5rem; }
-    @media (min-width: 768px) {
-      .kb__head .kb__search { margin-left: auto; }
-    }
+    .kb { display: flex; flex-direction: column; gap: 0.75rem; flex: 1; min-width: 0; min-height: 0; }
     .kb__tools { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
 
     /* Scope lens — first filter the user sees. */
     .kb__scope { max-width: 100%; overflow-x: auto; }
-    .kb__scope-row { display: flex; align-items: center; gap: 0.25rem; flex: 0 1 auto; min-width: 0; }
+    .kb__scope-row { display: flex; align-items: center; gap: 0.25rem; min-width: 0; }
     .kb__scope-row .kb__scope { min-width: 0; }
-    /* Beside the open sidebar the row can't hold the lens in words. */
-    @media (min-width: 768px) and (max-width: 1023.98px) {
-      .kb__head { flex-wrap: wrap; }
-      .kb__scope-row { flex-shrink: 0; max-width: 100%; }
-    }
     /* The tip is a hover affordance; on a phone it is a 16px target that
        costs search box width. The lens labels sit in aria-label there. */
     .kb__scope-help { display: none; }
     @media (min-width: 768px) { .kb__scope-help { display: inline-flex; } }
 
-    /* Sort sits in the sheet's tool row next to the view buttons; the
-       filter fields below it are op-work-filter-fields. */
+    /* Sort sits in the sheet's tool row next to the view buttons. */
     .kb__sort { flex: 0 1 14rem; min-width: 10rem; }
-
-    .kb__search {
-      display: inline-flex; align-items: center; gap: 0.375rem;
-      padding: 0 0.625rem;
-      height: 32px;
-      background: var(--surface-raised);
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius-md);
-      color: var(--text-muted);
-      transition: border-color var(--motion-fast) var(--motion-ease);
-    }
-    .kb__search:focus-within { border-color: var(--accent); color: var(--text-primary); }
-    .kb__search-input {
-      background: transparent; border: none; outline: none;
-      color: var(--text-primary); font: inherit; font-size: 0.8125rem;
-      width: 100%;
-      min-width: 0;
-    }
-    .kb__search-input::placeholder { color: var(--text-muted); opacity: 1; }
-    .kb__search { flex: 1 1 auto; min-width: 0; height: 40px; }
-    .kb__search-open, .kb__search-close {
-      display: inline-flex; align-items: center; justify-content: center;
-      flex: 0 0 auto; width: 40px; height: 40px; padding: 0;
-      border: none; border-radius: var(--radius-md);
-      background: transparent; color: var(--text-secondary); cursor: pointer;
-    }
-    .kb__search-open { background: var(--surface-raised); border: 1px solid var(--border-strong); margin-left: auto; }
-    .kb__search-close { margin-right: -0.625rem; }
-    .kb__search-open:focus-visible, .kb__search-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    @media (min-width: 768px) { .kb__search-open, .kb__search-close { display: none; } }
-    @media (max-width: 767.98px) {
-      .kb__head:not(.kb__head--search) .kb__search,
-      .kb__head--search > :not(.kb__search) { display: none; }
-    }
-    @media (min-width: 768px) {
-      .kb__search { flex: 0 1 244px; min-width: 8rem; height: 32px; }
-    }
 
     /* Lane strip (phone only). */
     .kb__lanes {
@@ -436,7 +350,7 @@ function filterParamsKey(qp: ParamMap): string {
       flex-shrink: 0;
       overflow-x: auto;
       scrollbar-width: none;
-      margin: 0 -1.25rem; padding: 0 1.25rem;
+      margin: 0 -1rem; padding: 0 1rem;
     }
     .kb__lanes::-webkit-scrollbar { display: none; }
     .kb__lane {
@@ -545,7 +459,7 @@ function filterParamsKey(qp: ParamMap): string {
       to   { opacity: 1; transform: translateY(0); }
     }
     @media (min-width: 768px) {
-      .kb__col { flex: 1 1 264px; min-width: 216px; max-width: 320px; }
+      .kb__col { flex: 1 1 264px; min-width: 216px; max-width: 440px; }
     }
     /* From 768px a lane that is empty, or holds no live work, folds to a strip
        with its title on end, so the lanes with work sit side by side.
@@ -703,7 +617,7 @@ function filterParamsKey(qp: ParamMap): string {
     }
   `]
 })
-export class KanbanComponent implements OnInit {
+export class KanbanComponent implements OnInit, WorkViewHost {
   protected readonly tasks = inject(TasksStore);
   private readonly users = inject(UsersStore);
   private readonly projects = inject(ProjectsStore);
@@ -719,9 +633,10 @@ export class KanbanComponent implements OnInit {
   private readonly injector = inject(Injector);
   protected readonly now = liveNow();
 
-  private readonly sheet = viewChild(FilterSheetComponent);
+  private readonly bar = viewChild(ToolbarComponent);
+  private readonly frame = inject(PageFrameService);
   /** Below 768px: one lane at a time, no drag. */
-  readonly phone = computed(() => this.sheet()?.mobile() ?? false);
+  readonly phone = computed(() => !this.frame.desktop());
   private readonly views = inject(ViewsStore);
   private readonly route = inject(ActivatedRoute);
 
@@ -860,29 +775,6 @@ export class KanbanComponent implements OnInit {
     (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.kb__lane')[to].focus();
   }
 
-  // ── Search ──────────────────────────────────────────────────────────
-
-  private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
-  private readonly searchBtn = viewChild<ElementRef<HTMLButtonElement>>('searchBtn');
-  protected readonly searchOpen = signal(false);
-  /** Phone: the box is over the row while in use or holding a search. */
-  readonly searchShown = computed(() => this.searchOpen() || !!this.wf.query());
-
-  openSearch(): void {
-    this.searchOpen.set(true);
-    afterNextRender(() => this.searchInput()?.nativeElement.focus(), { injector: this.injector });
-  }
-
-  closeSearch(): void {
-    this.clearSearch();
-    afterNextRender(() => this.searchBtn()?.nativeElement.focus(), { injector: this.injector });
-  }
-
-  clearSearch(): void {
-    this.wf.query.set('');
-    this.searchOpen.set(false);
-  }
-
   /** Why the board has nothing to show; null while it has, or can't tell. */
   readonly nothingFound = computed<'search' | 'filters' | 'scope' | null>(() => {
     if (this.tasksLoading() || (this.tasks.capped() && this.tasks.querying() && this.tasks.filtered() === null) || (this.tasksFailed() && this.tasksEmpty())) return null;
@@ -910,6 +802,8 @@ export class KanbanComponent implements OnInit {
 
   /** People, tags, units and projects — the axes shared with the task list. */
   readonly wf = rememberWorkFilters(new WorkFilters());
+  readonly filterList = workFilterList(this.wf);
+  applyFilter(change: DsFilterChange): void { applyWorkFilterChange(this.wf, change); }
 
   /** Within-column ordering. 'priority' = critical-to-low, 'deadline'
    *  = soonest deadline first (no-deadline last). 'default' keeps the
@@ -933,15 +827,6 @@ export class KanbanComponent implements OnInit {
     return (['default', 'priority', 'deadline'] as const).map((v) => ({
       value: v, label: this.translate.instant(`kanban.sort.${v}`),
     }));
-  });
-
-  /** "My zone" — a convenience filter, not a boundary: the server scopes
-   *  GET /tasks, so nothing outside the caller's visibility ever arrives.
-   *  Only useful to someone who actually runs something: a chief with a
-   *  non-empty scope, or (TRANSITIONAL) a manager holding process codes. */
-  readonly canShowMyZone = computed(() => {
-    const u = this.session.user();
-    return !!u && this.session.scope().length > 0;
   });
 
   /** The caller's own unit and its people — the "My team" lens
@@ -985,17 +870,6 @@ export class KanbanComponent implements OnInit {
     if (this.filtered('in_progress').length > 0) return 'in_progress';
     return this.statuses.find((s) => this.filtered(s.key).length > 0)?.key ?? 'in_progress';
   });
-
-  /** What the filter toggle advertises: every narrowing that lives in the
-   *  sheet. Scope and search stay on screen, so they are not counted. */
-  readonly activeFilterCount = computed(() =>
-    (this.sortMode() !== 'default' ? 1 : 0) + this.wf.count()
-  );
-
-  resetFilters(): void {
-    this.chooseSort('default');
-    this.wf.reset();
-  }
 
   /** Live deep-link application — shareable presets and saved views:
    *    /kanban?role=<unit>,<unit>&zone=1   "show me marketing's board"
@@ -1284,7 +1158,7 @@ export class KanbanComponent implements OnInit {
   /** Esc leaves selection, unless something above the board owns the key. */
   onEscape(e: Event): void {
     if (!this.bulkMode() || this.openTaskId() || dialogOpen() || e.defaultPrevented) return;
-    if (this.phone() && this.sheet()?.open()) return;
+    if (this.phone() && this.bar()?.sheet().open()) return;
     if (e.target instanceof HTMLInputElement) return;
     this.toggleBulk();
   }

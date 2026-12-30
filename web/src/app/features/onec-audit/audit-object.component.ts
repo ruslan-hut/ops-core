@@ -13,6 +13,7 @@ import { IconComponent } from '../../../ui/primitives/icon.component';
 import { InputComponent } from '../../../ui/primitives/input.component';
 import { MarkdownComponent } from '../../../ui/primitives/markdown.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { DsSegOption, SegComponent } from '../../../ui/primitives/seg.component';
 import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
@@ -36,14 +37,21 @@ type Tab = 'reports' | 'checks' | 'runs';
   imports: [
     DatePipe, DecimalPipe, FormsModule, RouterLink, TranslateModule,
     ButtonComponent, CardComponent, ChipComponent, IconComponent, InputComponent, MarkdownComponent,
-    ModalComponent, SegComponent, SelectComponent,
+    ModalComponent, PageComponent, SegComponent, SelectComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="ao">
-      <a class="ao__back" routerLink="/onec-audit">
-        <ds-icon name="arrow_back" [size]="16" />{{ 'onecAudit.title' | translate }}
-      </a>
+    <ds-page [heading]="card()?.object?.metaName ?? ''" [back]="{ label: 'onecAudit.title' | translate, link: '/onec-audit' }">
+      @if (card(); as c) {
+        <ds-chip ngProjectAs="[ds-page-meta]" variant="status" [token]="statusToken(c.object.status)">{{ ('onecAudit.status.' + c.object.status) | translate }}</ds-chip>
+      }
+      @if (droppable()) {
+        <ds-button ngProjectAs="[ds-page-actions]" size="toolbar" variant="ghost" [disabled]="busyKey() !== null"
+                   [ariaLabel]="'onecAudit.drop.button' | translate" [title]="'onecAudit.drop.button' | translate" (click)="openDrop()">
+          <ds-icon ds-button-leading name="remove_circle_outline" [size]="18" />
+          <span class="ds-label-wide">{{ 'onecAudit.drop.button' | translate }}</span>
+        </ds-button>
+      }
 
       @if (failed()) {
         <ds-card padding="lg">
@@ -57,46 +65,8 @@ type Tab = 'reports' | 'checks' | 'runs';
         <p class="ao__state">{{ 'common.loading' | translate }}</p>
       }
       @if (card(); as c) {
-        <header class="ao__head">
-          <div class="ao__titles">
-            <h1 class="ds-h1 ao__title">{{ c.object.metaName }}</h1>
-            <span class="ao__sub">
-              {{ c.object.metaType }}, {{ ('onecAudit.origin.' + c.object.origin.kind) | translate }}@if (c.object.origin.reason) {: {{ named(c.object.origin.reason) }}}
-            </span>
-            <div class="ao__tasks">
-              <span class="ao__sub">{{ 'onecAudit.tasks' | translate }}</span>
-              @if (editingTasks()) {
-                <ds-input size="sm" [placeholder]="'onecAudit.tasksPlaceholder' | translate" [ariaLabel]="'onecAudit.tasks' | translate"
-                          [ngModel]="tasksDraft()" (ngModelChange)="tasksDraft.set($event)" />
-                <ds-button size="sm" variant="primary" (click)="saveTasks()">{{ 'common.save' | translate }}</ds-button>
-              } @else {
-                @for (t of c.object.taskIds; track t) {
-                  <a class="ao__link ds-mono" [routerLink]="['/task', t]">{{ t }}</a>
-                } @empty { <span class="ao__sub">{{ 'onecAudit.noTasks' | translate }}</span> }
-                @if (owner()) {
-                  <ds-button size="sm" variant="ghost" [ariaLabel]="'onecAudit.editTasks' | translate" (click)="startTasks()">
-                    <ds-icon name="edit" [size]="16" />
-                  </ds-button>
-                }
-              }
-            </div>
-          </div>
-          <div class="ao__side">
-            <ds-chip variant="status" [token]="statusToken(c.object.status)">{{ ('onecAudit.status.' + c.object.status) | translate }}</ds-chip>
-            <label class="ao__prio-row">
-              <span class="ao__sub">{{ 'onecAudit.queuePriority' | translate }}</span>
-              <ds-select class="ao__prio" [options]="objectPriorities" [disabled]="!owner() || busyKey() !== null" [help]="'fieldHelp.onecAudit.priority' | translate"
-                         [ariaLabel]="'onecAudit.queuePriority' | translate"
-                         [ngModel]="shown()['object'] ?? ('' + c.object.priority)" (ngModelChange)="setPriority(+$event)" />
-            </label>
-            @if (owner() && c.object.status !== 'dropped' && c.object.status !== 'accepted') {
-              <ds-button size="sm" variant="ghost" [disabled]="busyKey() !== null" (click)="openDrop()">
-                <ds-icon name="remove_circle_outline" [size]="16" />{{ 'onecAudit.drop.button' | translate }}
-              </ds-button>
-            }
-          </div>
-        </header>
-
+        <div class="ds-record">
+        <div class="ds-record__main">
         @if (c.object.drop; as d) {
           <ds-card padding="md" class="ao__decide">
             <div class="ao__decide-row">
@@ -106,7 +76,7 @@ type Tab = 'reports' | 'checks' | 'runs';
               </div>
               @if (owner()) {
                 <ds-button variant="secondary" size="sm" [loading]="busyKey() === 'object'" (click)="restore()">
-                  <ds-icon name="undo" [size]="16" />{{ 'onecAudit.drop.restore' | translate }}
+                  <ds-icon ds-button-leading name="undo" [size]="16" />{{ 'onecAudit.drop.restore' | translate }}
                 </ds-button>
               }
             </div>
@@ -122,10 +92,10 @@ type Tab = 'reports' | 'checks' | 'runs';
               <div class="ao__actions">
                 <ds-button variant="secondary" size="sm" [loading]="busyKey() === 'object'" [disabled]="!acceptComment().trim()"
                            [disabledReason]="'onecAudit.accept.needComment' | translate" (click)="accept(false)">
-                  <ds-icon name="undo" [size]="16" />{{ 'onecAudit.accept.return' | translate }}
+                  <ds-icon ds-button-leading name="undo" [size]="16" />{{ 'onecAudit.accept.return' | translate }}
                 </ds-button>
                 <ds-button variant="primary" size="sm" [loading]="busyKey() === 'object'" (click)="accept(true)">
-                  <ds-icon name="task_alt" [size]="16" />{{ 'onecAudit.accept.accept' | translate }}
+                  <ds-icon ds-button-leading name="task_alt" [size]="16" />{{ 'onecAudit.accept.accept' | translate }}
                 </ds-button>
               </div>
             </div>
@@ -135,7 +105,7 @@ type Tab = 'reports' | 'checks' | 'runs';
             <div class="ao__decide-row">
               <span>{{ 'onecAudit.plan.waiting' | translate: { count: proposed() } }}</span>
               <ds-button variant="secondary" size="sm" [loading]="busyKey() === 'object'" (click)="approveAll()">
-                <ds-icon name="done_all" [size]="16" />{{ 'onecAudit.plan.approveAll' | translate }}
+                <ds-icon ds-button-leading name="done_all" [size]="16" />{{ 'onecAudit.plan.approveAll' | translate }}
               </ds-button>
             </div>
           </ds-card>
@@ -194,12 +164,12 @@ type Tab = 'reports' | 'checks' | 'runs';
                                    [ngModel]="shown()[ch.id] ?? ('' + prio(ch))" (ngModelChange)="decide(ch, undefined, +$event)" />
                         @if (ch.status !== 'approved') {
                           <ds-button size="sm" variant="secondary" [loading]="busyKey() === ch.id" [disabled]="busyKey() !== null" (click)="decide(ch, 'approved')">
-                            <ds-icon name="check" [size]="16" />{{ 'onecAudit.check.approve' | translate }}
+                            <ds-icon ds-button-leading name="check" [size]="16" />{{ 'onecAudit.check.approve' | translate }}
                           </ds-button>
                         }
                         @if (ch.status !== 'rejected') {
                           <ds-button size="sm" variant="ghost" [loading]="busyKey() === ch.id" [disabled]="busyKey() !== null" (click)="decide(ch, 'rejected')">
-                            <ds-icon name="close" [size]="16" />{{ 'onecAudit.check.reject' | translate }}
+                            <ds-icon ds-button-leading name="close" [size]="16" />{{ 'onecAudit.check.reject' | translate }}
                           </ds-button>
                         }
                       </div>
@@ -225,7 +195,7 @@ type Tab = 'reports' | 'checks' | 'runs';
                     <div class="ao__check-comment">
                     @if (drafts()[ch.id] === undefined) {
                       <ds-button class="ao__add-comment" size="sm" variant="ghost" (click)="setDraft(ch.id, '')">
-                        <ds-icon name="add_comment" [size]="16" />{{ 'onecAudit.comment.add' | translate }}
+                        <ds-icon ds-button-leading name="add_comment" [size]="16" />{{ 'onecAudit.comment.add' | translate }}
                       </ds-button>
                     } @else {
                       <div class="ao__comment">
@@ -302,8 +272,44 @@ type Tab = 'reports' | 'checks' | 'runs';
             }
           }
         }
+        </div>
+
+        <aside class="ds-record__side">
+          <ds-card padding="md">
+            <dl class="ds-props">
+              <dt>{{ 'onecAudit.col.type' | translate }}</dt>
+              <dd>{{ c.object.metaType }}</dd>
+              <dt>{{ 'onecAudit.col.origin' | translate }}</dt>
+              <dd>{{ ('onecAudit.origin.' + c.object.origin.kind) | translate }}@if (c.object.origin.reason) {: {{ named(c.object.origin.reason) }}}</dd>
+              <dt>{{ 'onecAudit.queuePriority' | translate }}</dt>
+              <dd>
+                <ds-select class="ao__prio" [options]="objectPriorities" [disabled]="!owner() || busyKey() !== null" [help]="'fieldHelp.onecAudit.priority' | translate"
+                           [ariaLabel]="'onecAudit.queuePriority' | translate"
+                           [ngModel]="shown()['object'] ?? ('' + c.object.priority)" (ngModelChange)="setPriority(+$event)" />
+              </dd>
+              <dt>{{ 'onecAudit.tasks' | translate }}</dt>
+              <dd class="ao__tasks">
+                @if (editingTasks()) {
+                  <ds-input size="sm" [placeholder]="'onecAudit.tasksPlaceholder' | translate" [ariaLabel]="'onecAudit.tasks' | translate"
+                            [ngModel]="tasksDraft()" (ngModelChange)="tasksDraft.set($event)" />
+                  <ds-button size="sm" variant="primary" (click)="saveTasks()">{{ 'common.save' | translate }}</ds-button>
+                } @else {
+                  @for (t of c.object.taskIds; track t) {
+                    <a class="ao__link ds-mono" [routerLink]="['/task', t]">{{ t }}</a>
+                  } @empty { <span class="ao__sub">{{ 'onecAudit.noTasks' | translate }}</span> }
+                  @if (owner()) {
+                    <ds-button size="sm" variant="ghost" [ariaLabel]="'onecAudit.editTasks' | translate" (click)="startTasks()">
+                      <ds-icon name="edit" [size]="16" />
+                    </ds-button>
+                  }
+                }
+              </dd>
+            </dl>
+          </ds-card>
+        </aside>
+        </div>
       }
-    </div>
+    </ds-page>
 
     <ds-modal [open]="dropping()" (closed)="dropping.set(false)" [ariaLabel]="'onecAudit.drop.title' | translate">
       <div class="ds-modal__header"><h2 class="ds-h3">{{ 'onecAudit.drop.title' | translate }}</h2></div>
@@ -321,18 +327,9 @@ type Tab = 'reports' | 'checks' | 'runs';
     </ds-modal>
   `,
   styles: [`
-    .ao { padding: 1rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1100px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .ao { padding: 1.5rem 2rem; } }
-    .ao__back { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.875rem; color: var(--text-secondary); text-decoration: none; width: max-content; }
-    .ao__back:focus-visible, .ao__link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .ao__back:hover { color: var(--text-primary); }
-    .ao__head { display: flex; flex-direction: column; gap: 0.75rem; }
-    @media (min-width: 768px) { .ao__head { flex-direction: row; align-items: flex-start; justify-content: space-between; } }
-    .ao__side { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; }
-    @media (min-width: 768px) { .ao__side { flex-direction: column; align-items: flex-end; gap: 0.5rem; } }
-    .ao__prio-row { display: flex; align-items: center; gap: 0.5rem; }
-    .ao__titles { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
-    .ao__title { margin: 0; overflow-wrap: anywhere; }
+    .ao__link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    /* A report is read, not scanned: its lines keep a readable length. */
+    .ao__list ds-markdown { display: block; max-width: 56rem; }
     .ao__sub { font-size: 0.8125rem; color: var(--text-secondary); }
     .ao__pre { white-space: pre-wrap; overflow-wrap: anywhere; }
     .ao__state { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin: 0; padding: 1.5rem 0; color: var(--text-secondary); }
@@ -341,7 +338,7 @@ type Tab = 'reports' | 'checks' | 'runs';
     .ao__actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem; }
     .ao__note { font-size: 0.8125rem; display: flex; align-items: flex-start; gap: 0.375rem; margin: 0; color: var(--text-secondary); white-space: pre-wrap; }
     .ao__tasks { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; min-height: 2rem; }
-    .ao__prio { width: 6rem; }
+    .ao__prio { display: block; width: 6rem; }
     .ao__link { color: var(--accent); text-decoration: none; }
     .ao__link:hover { text-decoration: underline; }
     .ao__list { display: flex; flex-direction: column; gap: 0.75rem; }
@@ -425,6 +422,10 @@ export class AuditObjectComponent {
 
   /** Decisions are the owner's: an agent's account does not take them. */
   protected readonly owner = computed(() => this.session.systemRole() !== 'agent');
+  protected readonly droppable = computed(() => {
+    const s = this.card()?.object.status;
+    return this.owner() && !!s && s !== 'dropped' && s !== 'accepted';
+  });
   protected readonly canDecide = computed(() => {
     const s = this.card()?.object.status;
     return s === 'plan_review' || s === 'checking';

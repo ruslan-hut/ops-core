@@ -15,8 +15,9 @@ import { bindQueryParams } from '../../core/list-query';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
-import { InputComponent } from '../../../ui/primitives/input.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
+import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
@@ -54,37 +55,32 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     TranslateModule, FormsModule, RouterLink,
-    CardComponent, ButtonComponent, IconComponent, EyebrowComponent, InputComponent, SegComponent, SelectComponent, ChipComponent,
-    FilterSheetComponent, FilterToggleComponent, FieldHelpDirective, HelpTipComponent,
+    CardComponent, ButtonComponent, IconComponent, SegComponent, SelectComponent, ChipComponent,
+    PageComponent, SearchBoxComponent, ToolbarComponent, FilterSheetComponent, FilterToggleComponent, FieldHelpDirective, HelpTipComponent,
     GraphDrawerComponent, GraphMapComponent, GraphFocusComponent, GraphMinimapComponent,
   ],
   template: `
-    <div class="gr">
-      <header class="gr__head">
-        <div class="gr__title">
-          <ds-eyebrow class="ds-hide-phone" domain="process" scope="org" />
-          <h1 class="ds-h1">{{ 'graph.title' | translate }}</h1>
-          <p class="gr__lede ds-hide-phone">{{ 'graph.lede' | translate }}</p>
+    <ds-page [heading]="'graph.title' | translate" [fill]="true">
+      @if (!routeKey()) {
+        <ds-seg ngProjectAs="[ds-page-views]" [inline]="true" iconOnly="tablet" [options]="byOptions()" [value]="by()"
+                [ariaLabel]="'graph.map.byLabel' | translate" (change)="setBy($event)" />
+      }
+      @if (session.isGraphEditor()) {
+        <div ngProjectAs="[ds-page-actions]" class="gr__head-actions">
+          <ds-button class="ds-hide-phone" variant="ghost" size="toolbar" (click)="exportGraph()" [loading]="exporting()"
+                     [ariaLabel]="'graph.actions.export' | translate" [title]="'graph.actions.export' | translate">
+            <ds-icon ds-button-leading name="download" [size]="18" />
+            <span class="ds-label-desk">{{ 'graph.actions.export' | translate }}</span>
+          </ds-button>
+          <ds-button variant="secondary" size="toolbar" routerLink="/graph/import"
+                     [ariaLabel]="'graph.actions.import' | translate" [title]="'graph.actions.import' | translate">
+            <ds-icon ds-button-leading name="database_upload" [size]="18" />
+            <span class="ds-label-desk">{{ 'graph.actions.import' | translate }}</span>
+          </ds-button>
         </div>
-        @if (!routeKey()) {
-          <ds-seg class="gr__by" [inline]="true" iconOnly="mobile" [options]="byOptions()" [value]="by()"
-                  [ariaLabel]="'graph.map.byLabel' | translate" (change)="setBy($event)" />
-        }
-        <div class="gr__head-actions">
-          @if (session.isGraphEditor()) {
-            <ds-button variant="secondary" size="sm" routerLink="/graph/import">
-              <ds-icon ds-button-leading name="database_upload" [size]="18" />
-              {{ 'graph.actions.import' | translate }}
-            </ds-button>
-            <ds-button variant="ghost" size="sm" (click)="exportGraph()" [loading]="exporting()">
-              <ds-icon ds-button-leading name="download" [size]="18" />
-              {{ 'graph.actions.export' | translate }}
-            </ds-button>
-          }
-        </div>
-      </header>
+      }
 
-      <ds-card padding="md" class="gr__search">
+      <div class="gr__search">
         @if (pathFrom(); as pf) {
           <!-- Picking the other end of a path: the search (or a click on the map) answers it. -->
           <div class="gr__pathpick">
@@ -93,15 +89,11 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
             <ds-button variant="ghost" size="sm" (click)="cancelPath()">{{ 'common.cancel' | translate }}</ds-button>
           </div>
         }
-        <div class="gr__search-row">
-          <ds-input class="gr__search-input" type="search" [placeholder]="'graph.searchPlaceholder' | translate"
-                    [ariaLabel]="'graph.search' | translate" [ngModel]="query()" (valueChange)="onQuery($event)" />
-          <!-- Nine node kinds: a dropdown, not a segmented control (it crushed every option to its icon). -->
-          <ds-select class="gr__type" [options]="typeOptions()" [ngModel]="type()" (valueChange)="setType($event)"
-                     [ariaLabel]="'graph.typeFilter' | translate" />
+        <ds-toolbar>
+          <ds-search-box [value]="query()" (valueChange)="onQuery($event)" [placeholder]="'graph.searchPlaceholder' | translate" />
           @if (!noImport()) {
-            <!-- The one toolbar row (R6): the map's detail, or the focus's hops; filters in the sheet. -->
-            <div class="gr__map-tools">
+            <!-- The map's detail, or the focus's hops; the rest is in the sheet. -->
+            <div ngProjectAs="[ds-toolbar-nav]" ds-toolbar-nav class="gr__map-tools">
               @if (routeKey()) {
                 <ds-seg [inline]="true" [options]="hopOptions()" [value]="hops()" [ariaLabel]="'graph.focus.hopsLabel' | translate"
                         (change)="setHops($event)" />
@@ -112,10 +104,12 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
               <ds-filter-toggle [sheet]="mapFilters" />
             </div>
           }
-        </div>
+        </ds-toolbar>
         <ds-filter-sheet #mapFilters="dsFilterSheet" [heading]="'ds.filterSheet.heading' | translate"
                          [count]="mapFilterCount()" (reset)="resetMapFilters()">
           <div class="gr__sheet">
+            <ds-select class="gr__type" [label]="'graph.typeFilter' | translate" [options]="typeOptions()"
+                       [ngModel]="type()" (valueChange)="setType($event)" />
             @if (!routeKey()) {
               <div class="gr__sheet-group" [dsFieldHelp]="'fieldHelp.graph.mapLinks' | translate">
                 <span class="ds-caption">{{ 'graph.map.links.label' | translate }}<ds-help-tip /></span>
@@ -172,12 +166,12 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
               }
             </ul>
           } @else if (searchState() === 'ambiguous') {
-            <p class="gr__hint">{{ 'graph.searchAmbiguous' | translate: { n: searchTotal() } }}</p>
+            <p class="gr__results gr__hint">{{ 'graph.searchAmbiguous' | translate: { n: searchTotal() } }}</p>
           } @else if (searchState() === 'empty') {
-            <p class="gr__hint">{{ 'graph.noResults' | translate }}</p>
+            <p class="gr__results gr__hint">{{ 'graph.noResults' | translate }}</p>
           }
         }
-      </ds-card>
+      </div>
 
       @if (noImport()) {
         <ds-card padding="lg">
@@ -309,19 +303,18 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
                          [neighborhood]="store.neighborhood()" [editor]="session.isGraphEditor()"
                          (close)="closeDrawer()" (navigate)="open($event)" />
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .gr { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1600px; width: 100%; margin-inline: auto; box-sizing: border-box; }
-    .gr__head { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: center; justify-content: space-between; }
-    .gr__title { flex: 1 1 auto; min-width: 0; }
-    .gr__head-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-    .gr__lede { margin: .25rem 0 0; color: var(--text-secondary); max-width: 60ch; }
-    .gr__search-row { display: flex; flex-direction: column; gap: .5rem; }
-    .gr__search-input { flex: 1; min-width: 0; }
-    /* The type filter keeps its natural width; the search field takes the rest. */
-    .gr__search-row .gr__type { flex: 0 0 auto; }
-    .gr__results { list-style: none; margin: .5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
+    :host { display: block; min-height: 100%; }
+    @media (min-width: 768px) { :host { display: flex; flex-direction: column; } ds-page { flex: 1 1 auto; } }
+    op-graph-drawer { display: contents; }
+    .gr__head-actions { display: flex; gap: .5rem; }
+    .gr__search { position: relative; display: flex; flex-direction: column; gap: .75rem; }
+    /* Over the map: a list in the flow would squeeze the canvas on every key. */
+    .gr__results { position: absolute; z-index: 5; top: calc(100% + .25rem); left: 0; width: min(36rem, 100%); max-height: min(28rem, 60dvh); overflow: auto;
+                   list-style: none; margin: 0; padding: .375rem; display: flex; flex-direction: column; gap: .125rem;
+                   border-radius: var(--radius-md, 8px); background: var(--surface-raised); box-shadow: var(--shadow-3); }
     .gr__result { width: 100%; display: grid; grid-template-columns: auto 1fr; gap: .15rem .5rem; align-items: center; text-align: left;
                   padding: .5rem .6rem; border-radius: var(--radius-sm, 4px); border: 1px solid transparent; background: var(--surface-raised);
                   color: var(--text-primary); cursor: pointer; font: inherit; }
@@ -332,16 +325,17 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
        candidates apart, the card has the rest. */
     .gr__result-info { color: var(--text-muted); font-size: .8rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .gr__gid { grid-column: 2; font-size: .75rem; color: var(--text-muted); }
-    .gr__hint { margin: .5rem 0 0; color: var(--text-muted); font-size: .875rem; }
+    .gr__hint { padding: .75rem 1rem; color: var(--text-muted); font-size: .875rem; }
     .gr__passport { color: var(--text-muted); font-size: .8rem; }
     .gr__empty { display: flex; flex-direction: column; align-items: center; gap: .75rem; color: var(--text-muted); text-align: center; }
-    .gr__explore { display: flex; flex-direction: column; gap: .5rem; }
+    .gr__explore { flex: 1 1 auto; display: flex; flex-direction: column; gap: .5rem; min-height: 0; padding-bottom: 1rem; }
     .gr__classes { display: flex; flex-wrap: wrap; gap: .25rem; }
     .gr__class { border: 0; background: none; padding: 0; cursor: pointer; opacity: .45; }
     .gr__class--on { opacity: 1; }
     .gr__canvas-wrap { position: relative; }
     /* The map is the screen: it takes what the header and toolbar leave. */
     .gr__canvas-wrap--map { height: calc(100dvh - 17rem); min-height: 380px; }
+    .gr__canvas-wrap--map > op-graph-map { position: absolute; inset: 0; }
     .gr__map-tools { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
     .gr__sheet { display: flex; flex-direction: column; gap: .75rem; }
     .gr__sheet-group { display: flex; flex-direction: column; gap: .35rem; }
@@ -371,7 +365,7 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
     .gr__swatch--concept { background: var(--graph-node-concept); }
     .gr__swatch--direction { background: var(--graph-node-direction); }
     .gr__swatch--defect { background: var(--graph-node-defect); }
-    .gr__pathpick { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; color: var(--text-primary); font-size: .875rem; }
+    .gr__pathpick { display: flex; align-items: center; gap: .5rem; color: var(--text-primary); font-size: .875rem; }
     .gr__pathpick ds-icon { color: var(--accent); }
     .gr__pathpick span { flex: 1; min-width: 0; }
     .gr__path { flex-direction: column; align-items: stretch; gap: .25rem; }
@@ -389,11 +383,10 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
     .gr__pick { right: 3.5rem; }
     .gr__focus-error { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 1rem; }
     @media (min-width: 768px) {
-      .gr { padding: 2rem; }
-      .gr__search-row { flex-direction: row; align-items: center; }
-      .gr__search-row .gr__type { width: 13rem; }
+      .gr__sheet { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: .75rem 2rem; }
+      .gr__type { width: 14rem; }
       .gr__map-tools { flex: none; }
-      .gr__canvas-wrap--map { height: calc(100dvh - 19rem); min-height: 480px; }
+      .gr__canvas-wrap--map { flex: 1 1 auto; height: auto; min-height: 420px; }
       .gr__pick { right: auto; max-width: min(36rem, calc(100% - 15rem)); }
     }
   `],
@@ -463,10 +456,10 @@ export class GraphComponent implements OnInit {
     return key ? this.store.map()?.nodes.find((n) => n.key === key) ?? null : null;
   });
 
-  protected readonly mapFilterCount = computed(() => this.routeKey()
+  protected readonly mapFilterCount = computed(() => (this.type() ? 1 : 0) + (this.routeKey()
     ? this.hiddenClasses().size
     : this.hiddenKinds().size + this.hiddenClasses().size + (this.defects() ? 1 : 0) + (this.hideUnassigned() ? 1 : 0)
-      + (this.links() === 'all' ? 1 : 0));
+      + (this.links() === 'all' ? 1 : 0)));
 
   /** Nothing has ever been imported: the map would be empty. */
   protected readonly noImport = computed(() => {
@@ -813,6 +806,7 @@ export class GraphComponent implements OnInit {
   }
 
   protected resetMapFilters(): void {
+    if (this.type()) this.setType('');
     this.classes.set(new Set(this.classFilters.map((c) => c.value as string)));
     if (this.routeKey()) return;
     this.hiddenKinds.set(new Set());

@@ -4,6 +4,17 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — records and canvases on the one frame (docs/SCREEN_LAYOUT.md, step 3)
+
+- Work (board, list, calendar, timeline), Knowledge graph and Responsibility use
+  the whole window: the title and the tools stay, the content scrolls inside.
+  Their filters are the same panel and chips as on the lists.
+- Project, payment request, person, playbook run, review report, 1C audit
+  object, workstation, document and wiki article: a link back to the list stands
+  before the title, properties are in a column on the right, and the rarer
+  actions are behind the "More" button.
+- Bot-guide stands on the same frame; its dialog keeps a readable line.
+
 ### Changed — the other lists on the one frame (docs/SCREEN_LAYOUT.md, step 2)
 
 - Review, Security, 1C audit, Business processes, Projects, Materials,

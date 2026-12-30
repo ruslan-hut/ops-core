@@ -18,21 +18,23 @@ import { OrgStore } from '../../state/org.store';
 import { ProjectsStore } from '../../state/projects.store';
 import { Priority, TaskSummary, TaskStatus } from '../../shared/models';
 import { taskColor } from '../../shared/task-color';
-import { TaskPanelComponent } from '../kanban/task-panel.component';
 import { WorkTeamStore, bindWorkScope, effectiveWorkScope, taskInWorkScope, workScopeOptions } from '../work/work-scope';
 import { WorkFilters, rememberWorkFilters, reachFilteredTasks, shownOfTotal, taskMatchesSearch } from '../work/work-filters';
-import { WorkFilterFieldsComponent } from '../work/work-filter-fields.component';
+import { applyWorkFilterChange, workFilterList } from '../work/work-filter-list';
+import type { WorkViewHost } from '../work/work.view';
 
 import { markClass } from '../../../ui/colors';
 import { CardComponent } from '../../../ui/primitives/card.component';
-import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { SegComponent } from '../../../ui/primitives/seg.component';
 import { FieldHelpDirective } from '../../../ui/primitives/field-help.directive';
 import { HelpTipComponent } from '../../../ui/primitives/help-tip.component';
-import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
+import { PageFrameService } from '../../../ui/primitives/page-frame.service';
+import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
 import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
+import type { DsFilterChange } from '../../../ui/toolbar-filters';
 import { overdueForDoer } from '../../shared/task-overdue';
 
 /** One column the table can show. The set is fixed at build time —
@@ -76,6 +78,14 @@ const ALL_COLUMNS: ColumnKey[] = [
 /** The column set before `known` was recorded — prefs saved without it. */
 const LEGACY_COLUMNS: ColumnKey[] = ALL_COLUMNS.filter((c) => c !== 'project');
 
+/** What a narrow list lets go of, of the columns the reader keeps on. */
+const PRIORITY_CLASS: Record<ColumnKey, string> = {
+  title: '', status: '', deadline: '',
+  project: 'ds-table__p2 tt__col-project', comments: 'ds-table__p2', priority: 'ds-table__p2', responsible: 'ds-table__p2',
+  startDate: 'ds-table__p3', processMacro: 'ds-table__p3', subprocess: 'ds-table__p3',
+  tags: 'ds-table__p3', updatedAt: 'ds-table__p3',
+};
+
 const PREFS_KEY = 'tasksTable.prefs';
 
 /** Status sort order (kanban left-to-right). Tasks with statuses
@@ -105,10 +115,9 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
   standalone: true,
   imports: [PartOfComponent, 
     DeadlinePickComponent, FormsModule, LiveDatePipe, NgTemplateOutlet, TranslateModule,
-    TaskPanelComponent, TaskInlinePickComponent, TaskCommentBoxComponent,
-    CardComponent, ChipComponent, IconComponent, ButtonComponent, SegComponent,
-    FieldHelpDirective, HelpTipComponent, FilterSheetComponent, FilterToggleComponent,
-    SelectComponent, WorkFilterFieldsComponent,
+    TaskInlinePickComponent, TaskCommentBoxComponent,
+    CardComponent, IconComponent, ButtonComponent, SegComponent,
+    FieldHelpDirective, HelpTipComponent, SearchBoxComponent, SelectComponent, ToolbarComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -124,36 +133,21 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
       </button>
     </ng-template>
     <div class="tt">
-      <!-- Toolbar only: the page header belongs to the Work screen. -->
-      <div class="tt__head">
-        <div class="tt__head-actions">
-          <ds-seg class="tt__scope"
-                  [inline]="true"
-                  iconOnly="mobile"
-                  [options]="scopeOptions()"
-                  [value]="scope()"
-                  [ariaLabel]="'kanban.scope.label' | translate"
-                  [style.--seg-accent]="'var(--accent-soft-fg)'"
-                  [style.--seg-accent-soft]="'var(--domain-work-soft)'"
-                  (change)="setScope($event)" />
-          <div class="tt__search">
-            <ds-icon name="search" [size]="16" />
-            <input type="search" [ngModel]="wf.query()"
-                   (ngModelChange)="wf.query.set($event)"
-                   [placeholder]="'kanban.search' | translate"
-                   [attr.aria-label]="'kanban.search' | translate"
-                   class="tt__search-input" />
-          </div>
-          <ds-filter-toggle [sheet]="filters" />
-        </div>
-      </div>
-
-      <ds-filter-sheet #filters="dsFilterSheet"
-                       [heading]="'ds.filterSheet.heading' | translate"
-                       [count]="activeFilterCount()"
-                       (reset)="resetFilters()">
-        <!-- Table-specific controls: Group by, Columns -->
-        <div class="tt__controls">
+      <!-- Toolbar only: the page header and the open task belong to the Work screen. -->
+      <ds-toolbar [hasView]="true" [filters]="filterList()" [maxChips]="docked() ? 1 : 3"
+                  (filterChange)="applyFilter($event)" (reset)="wf.reset()">
+        <ds-seg ngProjectAs="[ds-toolbar-scope]" ds-toolbar-scope
+                [inline]="true"
+                iconOnly="tablet"
+                [options]="scopeOptions()"
+                [value]="scope()"
+                [ariaLabel]="'kanban.scope.label' | translate"
+                [style.--seg-accent]="'var(--accent-soft-fg)'"
+                [style.--seg-accent-soft]="'var(--domain-work-soft)'"
+                (change)="setScope($event)" />
+        <ds-search-box size="toolbar" [value]="wf.query()" (valueChange)="wf.query.set($event)"
+                       [placeholder]="'kanban.search' | translate" />
+        <div ngProjectAs="[ds-toolbar-view]" class="tt__controls">
           <div class="tt__control" [dsFieldHelp]="'fieldHelp.tasksTable.groupBy' | translate">
             <span class="ds-caption">{{ 'tasksTable.groupBy' | translate }}<ds-help-tip /></span>
             <ds-select class="tt__group"
@@ -189,9 +183,7 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
             <span class="ds-tabular">{{ totalCount() }}</span>
           </div>
         </div>
-
-        <op-work-filter-fields [filters]="wf" [tasks]="tasks.tasks()" [showZone]="session.scope().length > 0" />
-      </ds-filter-sheet>
+      </ds-toolbar>
 
       @if (shown(); as s) {
         <p class="ds-hint tt__shown">{{ 'work.shown' | translate: s }}</p>
@@ -213,19 +205,21 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
         </ds-card>
       } @else {
       <!-- Desktop table -->
-      <ds-card padding="none" class="tt__desktop">
+      <div class="tt__desktop">
         @if (groups().length === 0) {
-          <div class="tt__empty">
-            <ds-icon name="table_view" [size]="32" />
-            <span>{{ 'tasksTable.empty' | translate }}</span>
-          </div>
+          <ds-card padding="none">
+            <div class="tt__empty">
+              <ds-icon name="table_view" [size]="32" />
+              <span>{{ 'tasksTable.empty' | translate }}</span>
+            </div>
+          </ds-card>
         } @else {
-          <div class="tt__scroll">
-          <table class="tt__table">
+          <div class="ds-table-wrap ds-table-wrap--fit">
+          <table class="ds-table tt__table">
             <thead>
               <tr>
                 @for (c of orderedVisible(); track c) {
-                  <th [class.tt__th--sortable]="isSortable(c)"
+                  <th [class]="PRIORITY_CLASS[c]" [class.tt__th--sortable]="isSortable(c)"
                       [attr.aria-sort]="sortCol() === c ? (sortDir() === 'asc' ? 'ascending' : 'descending') : null">
                     @if (isSortable(c)) {
                       <!-- A real button so the sort is reachable from the
@@ -258,12 +252,14 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
                 }
                 @if (groupBy() === 'none' || !collapsed().has(g.key)) {
                   @for (t of g.tasks; track t.id) {
-                    <tr class="tt__row" [class]="markClass(color(t))" tabindex="0"
+                    <tr class="tt__row" [class]="markClass(color(t))" tabindex="0" [attr.data-record]="t.id"
+                        [class.ds-table__row--current]="docked() && t.id === openTaskId()"
+                        [attr.aria-current]="docked() && t.id === openTaskId() ? 'true' : null"
                         (click)="open(t.id)"
                         (keydown.enter)="open(t.id)"
                         (keydown.space)="$event.preventDefault(); open(t.id)">
                       @for (c of orderedVisible(); track c) {
-                        <td [class.tt__td--title]="c === 'title'">
+                        <td [class]="PRIORITY_CLASS[c]" [class.tt__td--title]="c === 'title'">
                           @switch (c) {
                             @case ('title') {
                               <div class="tt__cell-title">{{ t.title }}</div>
@@ -352,7 +348,7 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
           </table>
           </div>
         }
-      </ds-card>
+      </div>
 
       <!-- Mobile cards -->
       <div class="tt__mobile">
@@ -430,47 +426,14 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
         }
       </div>
       }
-
-      @if (openTaskId()) {
-        <op-task-panel [taskId]="openTaskId()!"
-                       [embedded]="true"
-                       (close)="panel.close()"
-                       (switchTo)="panel.open($event)" />
-      }
     </div>
   `,
   styles: [`
-    .tt { padding: 1.25rem; display: flex; flex-direction: column; gap: 0.875rem; }
-    @media (min-width: 768px) { .tt { padding: 1rem 2rem 2rem; gap: 0.75rem; } }
-
-    .tt__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.875rem; }
-    .tt__head-actions { display: flex; flex: 1 1 auto; justify-content: flex-end; align-items: center; gap: 0.625rem; flex-wrap: wrap; }
-    .tt__scope { flex: 0 0 auto; margin-right: auto; }
-    /* Phone: search and the filters toggle share the row; the column picker
-       and the row total belong to the desktop table and stay off the sheet. */
+    .tt { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    /* The column picker and the row total belong to the desktop table and
+       stay off the phone's sheet. */
     @media (max-width: 767.98px) {
-      .tt { padding-top: 0.75rem; gap: 0.75rem; }
-      .tt__head, .tt__head-actions { display: flex; flex-wrap: nowrap; width: 100%; gap: 0.5rem; }
-      .tt__search { flex: 1 1 auto; min-width: 0; height: 40px; }
-      .tt__search-input { min-width: 0; width: 100%; }
       .tt__columns, .tt__total { display: none; }
-    }
-
-    .tt__search {
-      display: inline-flex; flex: 1 1 12rem; align-items: center; gap: 0.375rem;
-      padding: 0.375rem 0.625rem;
-      background: var(--surface-raised);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      color: var(--text-muted);
-    }
-    .tt__search-input {
-      background: transparent; border: none; outline: none;
-      color: var(--text-primary); font: inherit; flex: 1; min-width: 0; width: 100%;
-    }
-    @media (min-width: 768px) {
-      .tt__search { flex: 0 1 auto; height: 32px; padding-block: 0; }
-      .tt__search-input { min-width: 180px; font-size: 0.8125rem; }
     }
 
     /* Group / Columns / Total bar */
@@ -524,20 +487,8 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
       .tt__mobile  { display: none; }
     }
 
-    .tt__scroll { overflow-x: auto; }
     .tt__loading { color: var(--text-muted); }
     .tt__shown { margin: 0; color: var(--text-muted); }
-    .tt__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .tt__table thead th {
-      text-align: left;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600; font-size: 0.6875rem;
-      letter-spacing: 0.06em; text-transform: uppercase;
-      color: var(--text-muted);
-      padding: 0.625rem 0.875rem;
-      background: var(--surface-sunken);
-      white-space: nowrap;
-    }
     .tt__th--sortable {
       cursor: pointer;
       user-select: none;
@@ -551,20 +502,10 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
     }
     .tt__sort-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 
-    .tt__table tbody td {
-      padding: var(--density-row-y) 0.875rem;
-      border-bottom: 1px solid var(--border-subtle);
-      vertical-align: middle;
-      color: var(--text-primary);
-    }
-    /* The card's edge closes the last row; an open comment row below is a
-       surface change already. */
-    .tt__table tbody tr:last-child > *, .tt__row:has(+ .tt__crow) > td { border-bottom: none; }
-    .tt__row {
-      cursor: pointer;
-      transition: background-color var(--motion-fast) var(--motion-ease);
-    }
-    .tt__row:hover td { background: var(--surface-sunken); }
+    .tt__table tbody td { padding-block: var(--density-row-y); }
+    /* An open comment row below is a surface change already. */
+    .tt__row:has(+ .tt__crow) > td { border-bottom: none; }
+    .tt__row { cursor: pointer; }
     /* The row's colour on its leading edge — the same mark the board card
        wears, so a task that carries one outside any project is marked here
        too, where the project cell has nothing to show. */
@@ -575,11 +516,14 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
       pointer-events: none;
     }
     .tt__row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .tt__td--title { min-width: 16rem; }
-    .tt__cell-title { font-weight: 500; max-width: 48ch; overflow-wrap: anywhere; }
+    .tt__td--title { min-width: 9rem; }
+    /* Seven columns with pickers in them don't fit the p2 width: the project,
+       which the row's colour marks too, goes first. */
+    @container (max-width: 899.98px) { .tt__table .tt__col-project { display: none; } }
+    .tt__cell-title { font-weight: 500; overflow-wrap: anywhere; }
     .tt__cell-meta { color: var(--text-muted); margin-top: 0.0625rem; }
 
-    .tt__group-row td { padding: 0; background: var(--surface-canvas); }
+    .tt__table .tt__group-row td { padding: 0; background: var(--surface-canvas); }
     .tt__group-toggle {
       display: inline-flex; align-items: center; gap: 0.375rem;
       width: 100%; padding: 0.5rem 0.875rem;
@@ -661,7 +605,7 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
     .tt__cbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .tt__cbtn--on { color: var(--accent); background: var(--accent-soft); box-shadow: var(--edge-contrast); }
     @media (min-width: 768px) { .tt__cbtn { min-width: 32px; height: 32px; } }
-    .tt__crow td { padding: 0 0.875rem 0.75rem; background: var(--surface-sunken); border-bottom: none; }
+    .tt__table .tt__crow td { padding: 0 0.875rem 0.75rem; background: var(--surface-sunken); border-bottom: none; }
     .tt__m-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
     .tt__m-acts > :last-child { margin-left: auto; }
     .tt__m-meta {
@@ -670,7 +614,7 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
     .tt__m-resp ds-icon { vertical-align: middle; }
   `]
 })
-export class TasksTableComponent implements OnInit {
+export class TasksTableComponent implements OnInit, WorkViewHost {
   protected readonly tasks = inject(TasksStore);
   private readonly users = inject(UsersStore);
   protected readonly session = inject(SessionStore);
@@ -691,8 +635,11 @@ export class TasksTableComponent implements OnInit {
   protected readonly collapsed = signal<Set<string>>(new Set());
   protected readonly colsMenuOpen = signal(false);
 
-  protected readonly panel = taskPanelUrlState();
+  private readonly panel = taskPanelUrlState();
   protected readonly openTaskId = this.panel.openTaskId;
+  private readonly frame = inject(PageFrameService);
+  protected readonly docked = computed(() => this.frame.dock() > 0);
+  protected readonly PRIORITY_CLASS = PRIORITY_CLASS;
 
   /** Which row's comment box is open — one at a time. */
   protected readonly commentFor = signal<string | null>(null);
@@ -701,6 +648,8 @@ export class TasksTableComponent implements OnInit {
   }
   /** Filter state — the search and the axes shared with the board (work-filters.ts). */
   protected readonly wf = rememberWorkFilters(new WorkFilters());
+  protected readonly filterList = workFilterList(this.wf);
+  protected applyFilter(change: DsFilterChange): void { applyWorkFilterChange(this.wf, change); }
 
   protected readonly groupOptions = computed<DsSelectOption[]>(() => {
     this.i18n.lang();
@@ -814,6 +763,11 @@ export class TasksTableComponent implements OnInit {
     return out;
   });
 
+  /** Grouped by person, a task stands in several groups: its first row counts. */
+  readonly rows = computed<readonly string[]>(() => [...new Set(this.groups()
+    .filter((g) => this.groupBy() === 'none' || !this.collapsed().has(g.key))
+    .flatMap((g) => g.tasks.map((t) => t.id)))]);
+
   protected visibleCount(): number { return this.visible().size; }
 
   protected isSortable(c: ColumnKey): boolean {
@@ -860,14 +814,6 @@ export class TasksTableComponent implements OnInit {
     const next = new Set(this.collapsed());
     if (next.has(key)) next.delete(key); else next.add(key);
     this.collapsed.set(next);
-  }
-
-  /** Narrowings held in the phone's filter sheet; search stays on screen.
-   *  Grouping is a layout preference, not a filter, so Reset leaves it. */
-  protected readonly activeFilterCount = this.wf.count;
-
-  protected resetFilters(): void {
-    this.wf.reset();
   }
 
   protected toggleColsMenu(): void {

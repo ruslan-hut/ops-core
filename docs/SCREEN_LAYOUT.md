@@ -1,6 +1,6 @@
 # Screen layout
 
-Status: **accepted** (2026-12-29). Steps 1 and 2 are built: the lists stand on the frame, except the Work table, which moves with its host in step 3. A new screen starts on it; a screen that is not moved yet keeps its old layout until its step (§ 6). Tokens, fonts, colours and the other primitives stay as they are: this is about where things stand on a screen.
+Status: **accepted** (2026-12-29). Steps 1 to 3 are built: lists, canvases and records stand on the frame. A new screen starts on it; a screen that is not moved yet keeps its old layout until its step (§ 6). Tokens, fonts, colours and the other primitives stay as they are: this is about where things stand on a screen.
 
 Out of scope: the Marketing section (`features/influence`, a documented exception) and the sign-in / password pages.
 
@@ -58,6 +58,14 @@ A screen picks a kind; it does not change the kind's rules.
 - The quick-create button moves to the edge of the list so that it never covers the record.
 - An unsaved edit in the record asks before another row replaces it.
 
+### Record
+
+- `[back]` names the list and links to it, with the filters it was left with where the screen has them. Where the page is under 960px wide only its arrow shows.
+- `.ds-record` is content plus the 340px column; under 960px the column follows the content. Where the column is what the reader needs first (the contents of a review report, a workstation's flags) it goes above.
+- A document's line of text is 48rem; the page around it is not capped.
+- **The payment request is the exception:** beside its fields stands the invoice, which needs more than 340px, so it keeps a grid of its own.
+- The Bot-guide is a dialog: a 48rem column on a `[fill]` page, no reference column.
+
 ### Table columns
 
 Every column has a priority. 1 is always shown, 2 from a 760px list, 3 from 1180px. Spare width goes to columns, not to a stretched title. What a narrow list hides is in the record. A row with no record says it in a line under the name (`ds-table__folded`), or in the row it expands to. A row action keeps its icon and drops its label below 1180px (`ds-table__p3` on the label), with `[ariaLabel]` and `title` naming it. Below 768px a table is still a card list (R2).
@@ -82,7 +90,8 @@ A sidebar entry is only for a new kind of object.
 
 | Piece | Owns |
 |---|---|
-| `<ds-page>` | gutters, header row, actions, the timer's place; the open record: docked or drawer, focus. The other kinds' grids come with their steps |
+| `<ds-page>` | gutters, header row, actions, the timer's place; the open record: docked or drawer, focus. `[fill]` for a canvas; `[back]` and the `.ds-record` grid for a record. The summary and form grids come with step 4 |
+| `<ds-more-menu>` | the rest of a record's actions, behind one button |
 | `<ds-toolbar>` | the toolbar order, chips, the panel built from filter descriptions (on `<ds-filter-sheet>`) |
 | `<ds-pane-nav>` | previous / next record of the list |
 | `.ds-table` | becomes the only table style; column priorities |
@@ -95,8 +104,8 @@ A sidebar entry is only for a new kind of object.
 Each step ships on its own; screens not moved yet keep working.
 
 1. The frame and a pilot: Payment requests, My tasks, Today. **Done.**
-2. The other lists: Notifications, Review, Security, 1C audit, BP, Projects, Materials, Playbooks, Library, Wiki. **Done.** Their records still open as pages of their own: docking comes with the records.
-3. Records and canvases, the Work table with them (it shares a host with the board, calendar and timeline).
+2. The other lists: Notifications, Review, Security, 1C audit, BP, Projects, Materials, Playbooks, Library, Wiki. **Done.** Their records open as pages of their own.
+3. Records and canvases, the Work table with them (it shares a host with the board, calendar and timeline). **Done**, except docking: Projects, Materials, Review, Wiki, Playbooks, Security and 1C audit still open a record as a page of its own.
 4. Summaries and forms.
 5. Administration: caps go, Fira Sans and density stay.
 

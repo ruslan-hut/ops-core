@@ -167,6 +167,7 @@ export const routes: Routes = [
       // does not pull in the timeline's rendering code.
       {
         path: 'work',
+        ...taskPaneRoute,
         loadComponent: () =>
           import('./features/work/work.component').then((m) => m.WorkComponent),
         children: [

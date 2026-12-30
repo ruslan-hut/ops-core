@@ -8,7 +8,9 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 @Injectable({ providedIn: 'root' })
 export class PageFrameService {
   private readonly slot = signal<HTMLElement | null>(null);
-  private readonly desktop = signal(false);
+  private readonly _desktop = signal(false);
+  /** From 768px: tables instead of card lists, the pinned header. */
+  readonly desktop = this._desktop.asReadonly();
   private readonly _dock = signal(0);
 
   /** The header's timer slot; null on a phone and on a screen without a
@@ -23,8 +25,8 @@ export class PageFrameService {
   constructor() {
     if (typeof matchMedia !== 'function') return;
     const mq = matchMedia('(min-width: 768px)');
-    this.desktop.set(mq.matches);
-    const on = (e: MediaQueryListEvent) => this.desktop.set(e.matches);
+    this._desktop.set(mq.matches);
+    const on = (e: MediaQueryListEvent) => this._desktop.set(e.matches);
     mq.addEventListener('change', on);
     inject(DestroyRef).onDestroy(() => mq.removeEventListener('change', on));
   }

@@ -30,6 +30,8 @@ import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ToggleChipComponent } from '../../../ui/primitives/toggle-chip.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
+import { DsMenuAction, MoreMenuComponent } from '../../../ui/primitives/more-menu.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
 import { FileDropComponent, DsFileMeta } from '../../../ui/primitives/file-drop.component';
@@ -64,16 +66,29 @@ import { copyText } from '../../shared/clipboard';
     TaskPanelComponent,
     ButtonComponent, CardComponent, ChipComponent, IconComponent, ModalComponent, SegComponent, ToggleChipComponent,
     FileDropComponent, FieldHelpDirective, HelpTipComponent, PersonPickerComponent, SelectComponent,
-    ColorPickerComponent, ProjectMaterialsComponent,
+    ColorPickerComponent, ProjectMaterialsComponent, PageComponent, MoreMenuComponent,
   ],
   template: `
-    <div class="pd">
-      <div class="pd__crumb ds-caption">
-        <a routerLink="/projects" class="pd__crumb-link">
-          <ds-icon name="arrow_back" [size]="14" />
-          {{ 'projects.title' | translate }}
-        </a>
-      </div>
+    <ds-page [heading]="detail()?.name ?? ''" [back]="{ label: 'projects.title' | translate, link: '/projects' }">
+      @if (detail(); as d) {
+        <span ngProjectAs="[ds-page-meta]" class="pd__meta" [class]="markClass(d.color)">
+          @if (d.color) { <span class="pd__dot" aria-hidden="true"></span> }
+          <ds-chip variant="status" [token]="chipToken(d.status)" size="sm">
+            {{ ('projects.status.' + d.status) | translate }}
+          </ds-chip>
+        </span>
+      }
+      @if (detail(); as d) {
+        <div ngProjectAs="[ds-page-actions]" class="pd__head-actions">
+          @if (canEdit(d)) {
+            <ds-button variant="secondary" size="toolbar" (click)="openEdit(d)" [ariaLabel]="'common.edit' | translate">
+              <ds-icon ds-button-leading name="edit" [size]="18" />
+              <span class="ds-label-wide">{{ 'common.edit' | translate }}</span>
+            </ds-button>
+          }
+          <ds-more-menu [actions]="moreActions()" (pick)="runMore($event)" />
+        </div>
+      }
 
       @if (notFound()) {
         <ds-card padding="lg">
@@ -84,91 +99,13 @@ import { copyText } from '../../shared/clipboard';
         </ds-card>
       } @else if (detail()) {
         @let d = detail()!;
-        <header class="pd__head">
-          <div class="pd__head-main">
-            <h1 class="ds-h1 pd__name" [class]="markClass(d.color)">
-              @if (d.color) { <span class="pd__dot" aria-hidden="true"></span> }
-              {{ d.name }}
-            </h1>
+        <div class="ds-record">
+        <div class="ds-record__main">
+        @if (d.description || d.why || (d.kind === 'initiative' && d.successCriteria)) {
+          <div class="pd__info">
             @if (d.description) {
               <p class="pd__desc">{{ d.description }}</p>
             }
-            <div class="pd__meta">
-              <ds-chip variant="neutral" size="sm">
-                <span class="pd__kind">
-                  <ds-icon [name]="kindIcon[d.kind]" [size]="12" />
-                  {{ ('projects.kind.' + d.kind) | translate }}
-                </span>
-              </ds-chip>
-              @if (d.slug) {
-                <button type="button" class="pd__slug"
-                        [attr.title]="'projects.slugCopyHint' | translate"
-                        (click)="copyShortLink(d.slug!)">{{ d.slug }}</button>
-              }
-              <op-project-access-chip [project]="d" />
-              <ds-chip variant="status" [token]="chipToken(d.status)" size="sm">
-                {{ ('projects.status.' + d.status) | translate }}
-              </ds-chip>
-              @if (d.priority) {
-                <ds-chip variant="priority" [token]="d.priority" size="sm">
-                  {{ ('task.priority.' + d.priority) | translate }}
-                </ds-chip>
-              }
-              @if (d.ownerUnitId) {
-                <ds-chip variant="neutral" size="sm">{{ unitName(d.ownerUnitId) }}</ds-chip>
-              } @else if (d.department) {
-                <ds-chip variant="neutral" size="sm">{{ d.department }}</ds-chip>
-              }
-              @if (d.processName || d.processMacro) {
-                <span class="ds-caption pd__meta-item">
-                  <ds-icon name="account_tree" [size]="14" />
-                  {{ d.processName || d.processMacro }}
-                </span>
-              }
-              @if (d.kind === 'initiative' && d.parentId) {
-                <a class="ds-caption pd__meta-item pd__parent" [routerLink]="['/projects', d.parentId]">
-                  <ds-icon [name]="kindIcon.product" [size]="14" />
-                  {{ store.byId(d.parentId)?.name || ('projects.kind.product' | translate) }}
-                </a>
-              }
-              @if (d.kind === 'initiative' && (d.startDate || d.endDate)) {
-                <span class="ds-caption pd__meta-item ds-tabular">
-                  <ds-icon name="event" [size]="14" />
-                  {{ rangeLabel(d) }}
-                </span>
-              }
-              <span class="ds-caption pd__meta-item">
-                <ds-icon name="person" [size]="14" />
-                {{ d.createdBy }}
-              </span>
-              <button type="button" class="ds-caption pd__meta-item pd__who-btn"
-                      [attr.aria-expanded]="whoOpen()" (click)="whoOpen.set(!whoOpen())">
-                <ds-icon name="group" [size]="14" />
-                {{ 'access.rowLabel' | translate }}
-              </button>
-            </div>
-            @if (whoOpen()) {
-              <op-who-sees class="pd__who" [source]="audience(d)" />
-            }
-          </div>
-          @if (canEdit(d)) {
-            <div class="pd__head-actions">
-              <ds-button variant="secondary" size="sm" (click)="openEdit(d)">
-                <ds-icon ds-button-leading name="edit" [size]="16" />
-                {{ 'common.edit' | translate }}
-              </ds-button>
-              @if (canDelete(d)) {
-                <ds-button variant="ghost" size="sm" (click)="confirmDelete.set(true)">
-                  <ds-icon ds-button-leading name="delete" [size]="16" />
-                  {{ 'common.delete' | translate }}
-                </ds-button>
-              }
-            </div>
-          }
-        </header>
-
-        @if (d.why || d.successCriteria || (d.tags && d.tags.length) || (d.responsible && d.responsible.length) || (d.participants && d.participants.length) || (d.links && d.links.length)) {
-          <div class="pd__info">
             @if (d.why) {
               <div class="pd__info-block pd__info-block--why">
                 <div class="ds-caption pd__info-label">{{ 'projects.create.why' | translate }}</div>
@@ -179,60 +116,6 @@ import { copyText } from '../../shared/clipboard';
               <div class="pd__info-block pd__info-block--success">
                 <div class="ds-caption pd__info-label">{{ 'projects.create.successCriteria' | translate }}</div>
                 <p class="pd__info-text">{{ d.successCriteria }}</p>
-              </div>
-            }
-            @if (d.links && d.links.length) {
-              <div class="pd__links" [attr.aria-label]="'projects.links.label' | translate">
-                <ds-icon name="link" [size]="14" />
-                @for (l of d.links; track $index) {
-                  <a class="pd__link" [href]="l.url" target="_blank" rel="noopener noreferrer" [title]="l.url">
-                    {{ l.label || l.url }}
-                    <ds-icon name="open_in_new" [size]="12" />
-                  </a>
-                }
-              </div>
-            }
-            @if (d.responsible && d.responsible.length) {
-              <div class="pd__info-people">
-                <ds-icon name="person" [size]="14" />
-                @for (p of d.responsible; track p.email) {
-                  <ds-chip variant="neutral" size="sm">{{ p.name || p.email }}</ds-chip>
-                }
-              </div>
-            }
-            @if (d.participants && d.participants.length) {
-              <div class="pd__info-people">
-                <ds-icon name="group" [size]="14" />
-                @for (p of d.participants; track p.email) {
-                  <ds-chip variant="neutral" size="sm">{{ p.name || p.email }}</ds-chip>
-                }
-              </div>
-            }
-            @if (d.tags && d.tags.length) {
-              <div class="pd__info-tags">
-                @for (tag of d.tags; track tag) {
-                  <span class="pd__tag">#{{ tag }}</span>
-                }
-              </div>
-            }
-            @if (d.kind === 'initiative' && (d.kpiBonus || (d.targetMetrics?.length ?? 0) > 0)) {
-              <div class="pd__info-kpi">
-                @if (d.kpiBonus) {
-                  <div class="pd__info-kpi-item">
-                    <ds-icon name="paid" [size]="14" />
-                    <span class="ds-caption">{{ 'projects.create.kpiBonus' | translate }}</span>
-                    <span class="ds-tabular pd__info-kpi-value">{{ d.kpiBonus }}</span>
-                  </div>
-                }
-                @for (m of d.targetMetrics ?? []; track $index) {
-                  <div class="pd__info-kpi-item">
-                    <ds-icon name="flag" [size]="14" />
-                    <span class="ds-caption">{{ m.name }}</span>
-                    <span class="ds-tabular pd__info-kpi-value">
-                      {{ m.value }}{{ m.unit ? ' ' + m.unit : '' }}
-                    </span>
-                  </div>
-                }
               </div>
             }
           </div>
@@ -401,6 +284,95 @@ import { copyText } from '../../shared/clipboard';
             (uploaded)="onFileUploaded($event)"
             (deleted)="onFileDeleted($event)" />
         </ds-card>
+        </div>
+
+        <aside class="ds-record__side">
+          <ds-card padding="md">
+            <dl class="ds-props">
+              <dt>{{ 'projects.create.kind' | translate }}</dt>
+              <dd><span class="pd__kind"><ds-icon [name]="kindIcon[d.kind]" [size]="16" />{{ ('projects.kind.' + d.kind) | translate }}</span></dd>
+              @if (d.kind === 'initiative' && d.parentId) {
+                <dt>{{ 'projects.create.parent' | translate }}</dt>
+                <dd><a class="pd__link" [routerLink]="['/projects', d.parentId]">{{ store.byId(d.parentId)?.name || ('projects.kind.product' | translate) }}</a></dd>
+              }
+              @if (d.kind === 'initiative' && (d.startDate || d.endDate)) {
+                <dt>{{ 'projects.detail.dates' | translate }}</dt>
+                <dd class="ds-tabular">{{ rangeLabel(d) }}</dd>
+              }
+              @if (d.responsible?.length) {
+                <dt>{{ 'projects.create.responsible' | translate }}</dt>
+                <dd class="pd__people">
+                  @for (p of d.responsible; track p.email) { <span>{{ p.name || p.email }}</span> }
+                </dd>
+              }
+              @if (d.participants?.length) {
+                <dt>{{ 'projects.create.participants' | translate }}</dt>
+                <dd class="pd__people">
+                  @for (p of d.participants; track p.email) { <span>{{ p.name || p.email }}</span> }
+                </dd>
+              }
+              @if (d.priority) {
+                <dt>{{ 'projects.create.priority' | translate }}</dt>
+                <dd><ds-chip variant="priority" [token]="d.priority" size="sm">{{ ('task.priority.' + d.priority) | translate }}</ds-chip></dd>
+              }
+              @if (d.ownerUnitId || d.department) {
+                <dt>{{ 'projects.create.department' | translate }}</dt>
+                <dd>{{ d.ownerUnitId ? unitName(d.ownerUnitId) : d.department }}</dd>
+              }
+              @if (d.processName || d.processMacro) {
+                <dt>{{ 'projects.create.processName' | translate }}</dt>
+                <dd>{{ d.processName || d.processMacro }}</dd>
+              }
+              @if (d.kind === 'initiative' && d.kpiBonus) {
+                <dt>{{ 'projects.create.kpiBonus' | translate }}</dt>
+                <dd class="ds-tabular">{{ d.kpiBonus }}</dd>
+              }
+              @if (d.kind === 'initiative') {
+                @for (m of d.targetMetrics ?? []; track $index) {
+                  <dt>{{ m.name }}</dt>
+                  <dd class="ds-tabular">{{ m.value }}{{ m.unit ? ' ' + m.unit : '' }}</dd>
+                }
+              }
+              @if (d.links?.length) {
+                <dt>{{ 'projects.links.label' | translate }}</dt>
+                <dd class="pd__people">
+                  @for (l of d.links; track $index) {
+                    <a class="pd__link" [href]="l.url" target="_blank" rel="noopener noreferrer" [title]="l.url">
+                      {{ l.label || l.url }}
+                      <ds-icon name="open_in_new" [size]="12" />
+                    </a>
+                  }
+                </dd>
+              }
+              @if (d.tags?.length) {
+                <dt>{{ 'projects.create.tags' | translate }}</dt>
+                <dd class="pd__info-tags">
+                  @for (tag of d.tags; track tag) { <span class="pd__tag">#{{ tag }}</span> }
+                </dd>
+              }
+              @if (d.slug) {
+                <dt>{{ 'projects.create.slug' | translate }}</dt>
+                <dd>
+                  <button type="button" class="pd__slug" [attr.title]="'projects.slugCopyHint' | translate"
+                          (click)="copyShortLink(d.slug!)">{{ d.slug }}</button>
+                </dd>
+              }
+              <dt>{{ 'projects.detail.author' | translate }}</dt>
+              <dd>{{ d.createdBy }}</dd>
+              <dt>{{ 'access.rowLabel' | translate }}</dt>
+              <dd class="pd__access">
+                <op-project-access-chip [project]="d" />
+                <button type="button" class="pd__who-btn" [attr.aria-expanded]="whoOpen()" (click)="whoOpen.set(!whoOpen())">
+                  {{ (whoOpen() ? 'projects.detail.hidePeople' : 'projects.detail.showPeople') | translate }}
+                </button>
+              </dd>
+            </dl>
+            @if (whoOpen()) {
+              <op-who-sees class="pd__who" [source]="audience(d)" />
+            }
+          </ds-card>
+        </aside>
+        </div>
       } @else {
         <p class="ds-hint">{{ 'common.loading' | translate }}</p>
       }
@@ -630,33 +602,14 @@ import { copyText } from '../../shared/clipboard';
                        (close)="closeTaskPanel()"
                        (switchTo)="panel.open($event)" />
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .pd { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1200px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .pd { padding: 2rem; } }
-
-    .pd__crumb { display: flex; align-items: center; }
-    .pd__crumb-link {
-      display: inline-flex; align-items: center; gap: 0.25rem;
-      color: var(--text-secondary); text-decoration: none;
-    }
-    .pd__crumb-link:hover { color: var(--text-primary); }
-
-    .pd__head {
-      display: flex; flex-wrap: wrap; align-items: flex-start;
-      justify-content: space-between; gap: 1rem;
-    }
-    .pd__head-main { display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; flex: 1 1 16rem; }
-    .pd__name { margin: 0; }
     /* The project's colour beside its name — the same mark its tasks wear. */
-    .pd__dot {
-      display: inline-block; width: 11px; height: 11px;
-      border-radius: var(--radius-pill); background: var(--mark);
-      margin-right: 0.5rem; vertical-align: baseline;
-    }
-    .pd__desc { margin: 0; color: var(--text-secondary); font-size: 0.9375rem; }
-    .pd__info { display: flex; flex-direction: column; gap: 0.625rem; }
+    .pd__dot { width: 11px; height: 11px; border-radius: var(--radius-pill); background: var(--mark); }
+    .pd__desc { margin: 0; color: var(--text-secondary); font-size: 0.9375rem; white-space: pre-line; overflow-wrap: anywhere; }
+    /* Prose keeps a readable line; the lists under it take the column. */
+    .pd__info { display: flex; flex-direction: column; gap: 0.625rem; max-width: 56rem; }
     .pd__info-block {
       padding: 0.625rem 0.875rem; border-radius: var(--radius-md);
       box-shadow: var(--edge-contrast);
@@ -668,49 +621,24 @@ import { copyText } from '../../shared/clipboard';
       color: var(--text-secondary); margin-bottom: 0.125rem;
     }
     .pd__info-text { margin: 0; font-size: 0.9375rem; color: var(--text-primary); white-space: pre-wrap; }
-    .pd__info-people { display: flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; color: var(--text-muted); }
+    .pd__people { display: flex; flex-direction: column; gap: 0.25rem; }
     .pd__info-tags { display: flex; gap: 0.375rem; flex-wrap: wrap; }
     .pd__tag { font-size: 0.75rem; color: var(--accent); }
-    .pd__info-kpi {
-      display: flex; flex-wrap: wrap; gap: 0.875rem;
-      padding: 0.5rem 0.75rem;
-      background: var(--surface-sunken); box-shadow: var(--edge-contrast);
-      border-radius: var(--radius-md);
-    }
-    .pd__info-kpi-item {
-      display: inline-flex; align-items: baseline; gap: 0.375rem;
-      color: var(--text-secondary);
-    }
-    .pd__info-kpi-value {
-      font-weight: 600; color: var(--text-primary);
-    }
-    .pd__meta { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
-    .pd__meta-item { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--text-muted); }
+    .pd__meta { display: inline-flex; gap: 0.5rem; align-items: center; }
     .pd__kind { display: inline-flex; align-items: center; gap: 0.25rem; }
     .pd__slug {
       font-family: var(--font-mono); font-size: 0.8125rem; color: var(--text-secondary);
       background: none; border: 0; padding: 0; cursor: pointer;
     }
     .pd__slug:hover { color: var(--text-primary); }
-    .pd__parent { text-decoration: none; color: var(--accent); }
-    .pd__parent:hover { text-decoration: underline; }
-    .pd__links { display: flex; align-items: center; gap: 0.375rem 0.75rem; flex-wrap: wrap; color: var(--text-muted); }
     .pd__link {
       display: inline-flex; align-items: center; gap: 0.125rem;
       font-size: 0.875rem; color: var(--accent); text-decoration: none; overflow-wrap: anywhere;
     }
     .pd__link:hover { text-decoration: underline; }
-    .pd__head-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+    .pd__head-actions { display: flex; gap: 0.375rem; }
 
-    .pd__tiles {
-      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem;
-    }
-    @media (min-width: 768px) {
-      .pd__tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    }
-    @media (min-width: 1280px) {
-      .pd__tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-    }
+    .pd__tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.625rem; }
     .pd__tile {
       padding: 0.625rem 0.875rem;
       background: var(--surface-raised);
@@ -819,10 +747,12 @@ import { copyText } from '../../shared/clipboard';
     }
     .pd__form-input:focus { outline: none; border-color: var(--accent); }
     .pd__form-textarea { resize: vertical; min-height: 64px; }
+    .pd__access { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
     .pd__who-btn {
-      background: none; border: none; padding: 0; cursor: pointer; color: var(--accent);
+      background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-size: 0.8125rem; color: var(--accent);
     }
-    .pd__who { margin-top: 0.5rem; max-width: 32rem; }
+    op-project-access-chip:empty { display: none; }
+    .pd__who { display: block; margin-top: 0.75rem; }
     .pd__modal-actions {
       display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem;
     }
@@ -899,6 +829,15 @@ export class ProjectDetailComponent implements OnInit {
   protected readonly priorities = PRIORITIES;
   protected readonly kindIcon = KIND_ICON;
   protected readonly accessOptions = projectAccessOptions();
+  protected readonly moreActions = computed<DsMenuAction[]>(() => {
+    this.i18n.lang();
+    const d = this.detail();
+    if (!d || !this.canDelete(d)) return [];
+    return [{ key: 'delete', icon: 'delete', label: this.translate.instant('common.delete'), danger: true }];
+  });
+  protected runMore(key: string): void {
+    if (key === 'delete') this.confirmDelete.set(true);
+  }
   protected readonly whoOpen = signal(false);
   protected audience(p: Project, access?: AccessChoice): string {
     return projectAudience(p.id, p.updatedAt, access);

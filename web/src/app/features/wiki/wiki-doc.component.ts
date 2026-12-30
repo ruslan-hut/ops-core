@@ -1,45 +1,49 @@
 import { Component, computed, inject } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { map } from 'rxjs';
 
 import { WikiStore } from '../../state/wiki.store';
+import { copyText } from '../../shared/clipboard';
 
+import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
+import { ToastService } from '../../../ui/primitives/toast.service';
 import { WikiSectionsComponent } from './wiki-sections.component';
-import { WikiTitleComponent } from './wiki-title.component';
 
 @Component({
   selector: 'op-wiki-doc',
   standalone: true,
-  imports: [RouterLink, TranslateModule, CardComponent, IconComponent, WikiSectionsComponent, WikiTitleComponent],
+  imports: [TranslateModule, ButtonComponent, CardComponent, IconComponent, PageComponent, WikiSectionsComponent],
   template: `
-    <div class="wd">
-      <a class="wd__back" routerLink="/wiki">
-        <ds-icon name="arrow_back" [size]="16" />
-        <span>{{ 'wiki.backToIndex' | translate }}</span>
-      </a>
-
+    <ds-page [heading]="doc()?.title ?? ''" [back]="{ label: 'wiki.title' | translate, link: '/wiki' }">
+      @if (doc(); as d) {
+        <ds-button ngProjectAs="[ds-page-actions]" variant="ghost" size="toolbar" (click)="copyLink(d.slug)"
+                   [ariaLabel]="'materials.copyLink' | translate" [title]="'materials.copyLink' | translate">
+          <ds-icon ds-button-leading name="link" [size]="18" />
+          <span class="ds-label-wide">{{ 'materials.copyLink' | translate }}</span>
+        </ds-button>
+      }
       @if (store.loading() && !store.docs().length) {
         <p class="wd__loading">{{ 'common.loading' | translate }}</p>
       }
       @if (doc(); as d) {
-        <header class="wd__head">
-          <div class="ds-caption">{{ d.eyebrow }}</div>
-          <op-wiki-title [title]="d.title" [path]="'/wiki/' + d.slug" />
-          <p class="wd__subtitle">{{ d.subtitle }}</p>
-          <p class="wd__summary">{{ d.summary }}</p>
-          @if (d.audience) {
-            <p class="wd__audience">
-              <ds-icon name="group" [size]="14" />
-              <span>{{ d.audience }}</span>
-            </p>
-          }
-        </header>
-
-        <op-wiki-sections [sections]="d.sections" />
+        <div class="wd__text">
+          <header class="wd__head">
+            <p class="wd__subtitle">{{ d.subtitle }}</p>
+            <p class="wd__summary">{{ d.summary }}</p>
+            @if (d.audience) {
+              <p class="wd__audience">
+                <ds-icon name="group" [size]="14" />
+                <span>{{ d.audience }}</span>
+              </p>
+            }
+          </header>
+          <op-wiki-sections [sections]="d.sections" />
+        </div>
       } @else if (store.error() && !store.docs().length) {
         <ds-card padding="md">
           <p class="wd__missing" role="alert">
@@ -55,30 +59,11 @@ import { WikiTitleComponent } from './wiki-title.component';
           </p>
         </ds-card>
       }
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .wd {
-      max-width: 760px;
-      margin: 0 auto;
-      padding: 1.75rem 1.25rem 4rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-    }
-    .wd__back {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.375rem;
-      align-self: flex-start;
-      padding: 0.25rem 0.5rem 0.25rem 0;
-      color: var(--text-secondary);
-      text-decoration: none;
-      font-size: 0.8125rem;
-      font-weight: 500;
-      transition: color var(--motion-fast) var(--motion-ease);
-    }
-    .wd__back:hover { color: var(--accent); }
+    /* A readable line; the page itself keeps the full width. */
+    .wd__text { display: flex; flex-direction: column; gap: 1.25rem; max-width: 48rem; }
     .wd__loading { color: var(--text-muted); margin: 0; }
     .wd__missing {
       display: inline-flex;
@@ -130,4 +115,13 @@ export class WikiDocComponent {
     const s = this.slug();
     return s ? this.store.bySlug(s) : undefined;
   });
+
+  private readonly toast = inject(ToastService);
+  private readonly translate = inject(TranslateService);
+
+  protected copyLink(slug: string): void {
+    copyText(`${location.origin}/wiki/${slug}`).then((ok) => ok
+      ? this.toast.success(this.translate.instant('materials.linkCopied'))
+      : this.toast.danger(this.translate.instant('common.error')));
+  }
 }

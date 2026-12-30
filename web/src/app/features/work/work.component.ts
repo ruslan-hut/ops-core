@@ -1,52 +1,41 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
+
 import { TranslationService } from '../../core/i18n/translation.service';
-
-
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
-import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
+import { taskPanelUrlState } from '../../core/task-panel-url';
+import { TaskPanelComponent } from '../kanban/task-panel.component';
 import { HelpComponent } from '../../../ui/help/help.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
+import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 
-import { WORK_VIEWS, WorkView, viewFromUrl, rememberWorkView } from './work.view';
+import { TaskPaneHost } from './task-pane';
+import { WORK_VIEWS, WorkView, WorkViewHost, viewFromUrl, rememberWorkView } from './work.view';
 
 /**
  * Work — the one screen for the tasks you can see.
  *
- * It owns the page header and the view switcher; each view owns its own
- * toolbar, filters and body. Nothing was removed in the merge: the board, the
- * table, the calendar and the timeline are the same four components, rendered
- * through a child route each so they stay lazily loaded.
+ * It owns the page header, the view switcher and the open task; each view owns
+ * its own toolbar, filters and body, and is lazily loaded behind a child route.
+ * Beside the table the task is docked; over the board, the calendar and the
+ * timeline, which need the width, it is a drawer.
  *
  * Switching views preserves the query string. That is the point of keeping
  * filters there — narrowing to one person on the board and then asking "what
  * does their month look like" should not mean setting the filter up again, and
- * an open task panel (`?open=`) survives the switch too.
+ * an open task (`?open=`), with what is typed in it, survives the switch too.
  */
 @Component({
   selector: 'op-work',
-  standalone: true,
-  imports: [
-    RouterOutlet, TranslateModule,
-    EyebrowComponent, SegComponent, HelpComponent,
-  ],
+  imports: [RouterOutlet, TranslateModule, HelpComponent, PageComponent, SegComponent, TaskPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <!-- One row on every width — title and view switch. On a phone the
-         eyebrow steps aside. "New task" is the shell's FAB on every width,
-         so the header carries no button of its own. Every row above the
-         board is a row of tasks not shown. -->
-    <header class="wk__head">
-      <div class="wk__heading">
-        <ds-eyebrow class="wk__eyebrow" domain="work" />
-        <div class="wk__title-row">
-          <h1 class="ds-h1 wk__title">{{ 'work.title' | translate }}</h1>
-          <ds-help topic="task-board" />
-        </div>
-      </div>
-      <ds-seg class="wk__views"
+    <ds-page #frame="dsPage" [heading]="'work.title' | translate" [fill]="!isTable()"
+             [pane]="isTable() ? panel.openTaskId() : null">
+      <ds-help topic="task-board" />
+      <ds-seg ngProjectAs="[ds-page-views]"
               [inline]="true"
               iconOnly="mobile"
               [options]="viewOptions()"
@@ -55,45 +44,37 @@ import { WORK_VIEWS, WorkView, viewFromUrl, rememberWorkView } from './work.view
               [style.--seg-accent]="'var(--accent-soft-fg)'"
               [style.--seg-accent-soft]="'var(--domain-work-soft)'"
               (change)="switchTo($any($event))" />
-    </header>
 
-    <router-outlet />
+      <router-outlet (activate)="view.set($event)" (deactivate)="view.set(null)" />
+
+      <div ngProjectAs="[ds-page-pane]" class="wk__pane">
+        @if (frame.measured()) {
+          @for (id of panel.openTaskId() ? [panel.openTaskId()!] : []; track id) {
+            <op-task-panel [taskId]="id" [embedded]="true" [docked]="frame.docked()" [siblings]="view()?.rows?.() ?? []"
+                           [startReturn]="view()?.returning?.() === id"
+                           (close)="panel.close()" (switchTo)="panel.open($event)" />
+          }
+        }
+      </div>
+    </ds-page>
   `,
+  /* The outlet is an empty box before the view and would take a page gap. */
   styles: [`
-    /* The header carries the page's horizontal padding; each view keeps its
-       own, so the view's padding-top is what separates it from the switcher.
-       The routed child sizes itself: the host is a full-height column, and a
-       view that fills the screen (the board) grows in it. */
-    :host { display: flex; flex-direction: column; min-height: 100%; }
-    .wk__head {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-areas: "heading views";
-      align-items: center;
-      gap: 0.75rem;
-      padding: 0.75rem 1.25rem 0;
-    }
-    .wk__heading { grid-area: heading; min-width: 0; }
-    .wk__eyebrow { display: none; }
-    .wk__title-row { display: flex; align-items: center; gap: 0.5rem; }
-    .wk__title { margin: 0; }
-    .wk__views { grid-area: views; display: block; max-width: 100%; overflow-x: auto; }
-    @media (min-width: 768px) {
-      .wk__head {
-        grid-template-columns: auto minmax(0, 1fr);
-        align-items: end;
-        column-gap: 1.5rem;
-        padding: 1.25rem 2rem 0;
-      }
-      .wk__eyebrow { display: block; }
-      .wk__title { margin-top: 0.125rem; }
-    }
+    :host { display: block; min-height: 100%; }
+    @media (min-width: 768px) { :host { display: flex; flex-direction: column; } ds-page { flex: 1 1 auto; } }
+    router-outlet { display: none; }
+    .wk__pane { display: contents; }
   `]
 })
-export class WorkComponent {
+export class WorkComponent implements TaskPaneHost {
   private readonly router = inject(Router);
   private readonly translate = inject(TranslateService);
   private readonly i18n = inject(TranslationService);
+
+  protected readonly view = signal<WorkViewHost | null>(null);
+  protected readonly panel = taskPanelUrlState();
+  private readonly taskPanel = viewChild(TaskPanelComponent);
+  hasUnsaved(): boolean { return !!this.taskPanel()?.hasUnsaved(); }
 
   /** The URL, re-read on every completed navigation. `router.url` is the
    *  authority for which view is showing — deriving it from a local signal
@@ -111,6 +92,7 @@ export class WorkComponent {
   private readonly rememberView = effect(() => rememberWorkView(this.url()));
 
   protected readonly activeView = computed<WorkView>(() => viewFromUrl(this.url()));
+  protected readonly isTable = computed(() => this.activeView() === 'list');
 
   protected readonly viewOptions = computed<DsSegOption[]>(() => {
     this.i18n.lang(); // re-translate on language switch

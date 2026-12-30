@@ -72,7 +72,6 @@ describe('RespMatrixStore filtered', () => {
     store.filterProcessId.set('');
     store.filterSubprocessId.set('');
     store.filterPositionUnit.set('');
-    store.filterTask.set('');
     store.filterUnlinkedOnly.set(false);
     store.filterVacantOnly.set(false);
     store.filterDuplicatesOnly.set(false);
@@ -103,11 +102,6 @@ describe('RespMatrixStore filtered', () => {
     expect(store.filtered().map((r) => r.id)).toEqual(['RR1', 'RR2', 'RR3']);
   });
 
-  it('matches task as a case-insensitive substring', () => {
-    store.filterTask.set('  підписати ');
-    expect(store.filtered().map((r) => r.id)).toEqual(['RR2']);
-  });
-
   it('composes with the process filter', () => {
     store.filterProcessId.set('PC-P1');
     store.filterSubprocessId.set('PC-S1');
@@ -117,7 +111,7 @@ describe('RespMatrixStore filtered', () => {
   });
 
   it('composes with the unlinked-only filter', () => {
-    store.filterTask.set('заявку');
+    store.filterSubprocessId.set('PC-S1');
     store.filterUnlinkedOnly.set(true);
     expect(store.filtered().map((r) => r.id)).toEqual(['RR4']);
   });

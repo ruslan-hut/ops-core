@@ -22,7 +22,11 @@ import { SectionComponent } from '../../../ui/primitives/section.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { InputComponent } from '../../../ui/primitives/input.component';
-import { EyebrowComponent } from '../../../ui/primitives/eyebrow.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
+import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
+import { ToggleChipComponent } from '../../../ui/primitives/toggle-chip.component';
+import { DsFilter, DsFilterChange } from '../../../ui/toolbar-filters';
+import { TranslationService } from '../../core/i18n/translation.service';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { TooltipDirective } from '../../../ui/primitives/tooltip.directive';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
@@ -86,36 +90,54 @@ interface RelinkOffer extends MatrixRelinkReq {
 @Component({
   selector: 'op-responsibility',
   standalone: true,
-  imports: [SearchBoxComponent, 
+  imports: [
     RouterLink, FormsModule, TranslateModule, NgTemplateOutlet,
-    CardComponent, SectionComponent, ChipComponent, IconComponent, InputComponent,
-    EyebrowComponent, ButtonComponent, TooltipDirective, ModalComponent, SelectComponent, SegComponent,
+    PageComponent, ToolbarComponent, SearchBoxComponent, ToggleChipComponent,
+    CardComponent, SectionComponent, ChipComponent, IconComponent, InputComponent, ButtonComponent, TooltipDirective, ModalComponent, SelectComponent, SegComponent,
     FieldHelpDirective, HelpTipComponent
   ],
   template: `
-    <div class="rsp" [class.rsp--readonly]="!canEdit()">
-      <header class="rsp__head">
-        <div>
-          <ds-eyebrow class="ds-hide-phone" domain="process" labelKey="responsibility.eyebrow" />
-          <h1 class="ds-h1 rsp__title">{{ 'responsibility.title' | translate }}</h1>
-        </div>
-        <div class="rsp__controls">
-          <ds-seg [inline]="true" iconOnly="mobile"
-                  [options]="viewOptions()"
-                  [value]="view()"
-                  [ariaLabel]="'responsibility.title' | translate"
-                  (change)="setView($event)" />
-          @if (canEdit()) {
-            <ds-button variant="secondary" size="sm" routerLink="/responsibility/import">
-              <ds-icon ds-button-leading name="upload_file" [size]="16" />
-              <span class="ds-label-wide">{{ 'responsibility.actions.import' | translate }}</span>
+    <ds-page [class.rsp--readonly]="!canEdit()" [fill]="true" [heading]="'responsibility.title' | translate">
+      <ds-seg ngProjectAs="[ds-page-views]" [inline]="true" iconOnly="tablet"
+              [options]="viewOptions()"
+              [value]="view()"
+              [ariaLabel]="'responsibility.title' | translate"
+              (change)="setView($event)" />
+      @if (canEdit()) {
+        <div ngProjectAs="[ds-page-actions]" class="rsp__controls">
+          <ds-button variant="secondary" size="toolbar" routerLink="/responsibility/import"
+                     [ariaLabel]="'responsibility.actions.import' | translate">
+            <ds-icon ds-button-leading name="upload_file" [size]="18" />
+            <span class="ds-label-desk">{{ 'responsibility.actions.import' | translate }}</span>
+          </ds-button>
+          @if (addAction(); as a) {
+            <ds-button variant="primary" size="toolbar" (click)="a.run()" [ariaLabel]="a.labelKey | translate">
+              <ds-icon ds-button-leading name="add" [size]="18" />
+              <span class="ds-label-desk">{{ a.labelKey | translate }}</span>
             </ds-button>
           }
         </div>
-      </header>
+      }
 
-      <ds-search-box class="rsp__filter" [value]="query()" (valueChange)="query.set($event)"
-                     [placeholder]="'responsibility.searchPlaceholder' | translate" />
+      <ds-toolbar [filters]="filterList()" (filterChange)="applyFilter($event)" (reset)="clearFilters()">
+        @if (catalogMode() && view() === 'processes') {
+          <ds-seg ngProjectAs="[ds-toolbar-scope]" ds-toolbar-scope [inline]="true" iconOnly="mobile"
+                  [options]="procTabOptions()"
+                  [value]="procTab()"
+                  [ariaLabel]="'responsibility.view.processes' | translate"
+                  (change)="setProcTab($event)" />
+        }
+        @if (catalogMode() && view() === 'matrix') {
+          <ds-toggle-chip ngProjectAs="[ds-toolbar-scope]" ds-toolbar-scope
+                          [title]="'fieldHelp.responsibility.filter.mine' | translate"
+                          [pressed]="mxFilterMine()" (pressedChange)="setMine($event)">{{ 'responsibility.filters.mine' | translate }}</ds-toggle-chip>
+        }
+        <ds-search-box [value]="query()" (valueChange)="query.set($event)"
+                       [placeholder]="'responsibility.searchPlaceholder' | translate" />
+        @if (counts(); as c) {
+          <span ngProjectAs="[ds-toolbar-nav]" class="rsp__count ds-hide-phone ds-tabular">{{ c }}</span>
+        }
+      </ds-toolbar>
 
       <!-- A matrix row's roles, the main one first; an unmatched one is red
            for editors. -->
@@ -123,6 +145,20 @@ interface RelinkOffer extends MatrixRelinkReq {
         @for (p of rolesOf(row); track $index) {
           <div [class.rsp__text--unlinked]="!!p.raw && !p.unitId">{{ positionLabel(p) }}</div>
         } @empty { <span class="rsp__muted">—</span> }
+      </ng-template>
+
+      <ng-template #linksTpl let-row>
+        @for (l of rowLinks(row); track $index) {
+          @if (l.docId) {
+            <a class="rsp__link rsp__link--doc" [routerLink]="['/wiki/doc', l.docId]">
+              <ds-icon name="menu_book" [size]="12" /><span class="rsp__link-label">{{ l.label }}</span>
+            </a>
+          } @else if (l.url) {
+            <a class="rsp__link" [href]="l.url" target="_blank" rel="noopener">{{ l.label }}</a>
+          } @else {
+            <span class="rsp__link-plain">{{ l.label }}</span>
+          }
+        }
       </ng-template>
 
       <!-- Who does it: whoever holds one of its roles in 1C now. A matched
@@ -189,67 +225,16 @@ interface RelinkOffer extends MatrixRelinkReq {
         </ds-card>
       } @else if (catalogMode()) {
         <!-- ══════════ Live catalog + matrix (editable) ══════════ -->
-        @if (view() === 'processes') {
-          <div class="rsp__tabs">
-            <ds-seg [inline]="true"
-                    [options]="procTabOptions()"
-                    [value]="procTab()"
-                    [ariaLabel]="'responsibility.view.processes' | translate"
-                    (change)="setProcTab($event)" />
-          </div>
-        }
         @if (view() === 'processes' && procTab() === 'table') {
           <!-- ══════════ Processes: flat table (node CRUD) ══════════ -->
-          <ds-section [heading]="'responsibility.table.heading' | translate"
-                      [eyebrow]="tableNodes().length + ' / ' + catalog.nodes().length">
-            @if (canEdit()) {
-              <div class="rsp__toolbar">
-                <ds-button variant="secondary" size="sm" (click)="openTableCreate()">
-                  <ds-icon ds-button-leading name="add" [size]="16" />
-                  {{ 'responsibility.table.addNode' | translate }}
-                </ds-button>
-              </div>
-            } @else if (catFiltersActive()) {
-              <!-- Editors clear from the actions column; readers have none. -->
-              <div class="rsp__toolbar rsp__desktop-only">
-                <ds-button variant="ghost" size="sm" (click)="clearCatFilters()">
-                  <ds-icon ds-button-leading name="filter_alt_off" [size]="16" />
-                  {{ 'responsibility.filters.clear' | translate }}
-                </ds-button>
-              </div>
-            }
-            <ds-card padding="none" class="rsp__desktop">
-              <table class="rsp__table">
+            <div class="ds-table-wrap rsp__desktop">
+              <table class="ds-table">
                 <thead>
                   <tr>
                     <th>{{ 'responsibility.table.colName' | translate }}</th>
                     <th class="rsp__th-kind">{{ 'responsibility.table.colKind' | translate }}<ds-help-tip [text]="'fieldHelp.responsibility.kind' | translate" /></th>
+                    <th>{{ 'respImport.fields.owner' | translate }}</th>
                     @if (canEdit()) { <th class="rsp__th-actions"></th> }
-                  </tr>
-                  <!-- keep in sync with the .rsp__filters mobile block below -->
-                  <tr class="rsp__filter-row">
-                    <th>
-                      <ds-input type="search" size="sm"
-                                [placeholder]="'responsibility.filters.name' | translate"
-                                [ngModel]="catFilterName()" (ngModelChange)="catFilterName.set($event)" />
-                    </th>
-                    <th>
-                      <ds-select [options]="kindOptions()" [clearable]="true"
-                                 [placeholder]="'responsibility.filters.kind' | translate"
-                                 [help]="'fieldHelp.responsibility.kind' | translate"
-                                 [ngModel]="catFilterKind()" (ngModelChange)="catFilterKind.set($event)" />
-                    </th>
-                    @if (canEdit()) {
-                      <th class="rsp__th-actions">
-                        @if (catFiltersActive()) {
-                          <button type="button" class="rsp__icon-btn" (click)="clearCatFilters()"
-                                  [attr.aria-label]="'responsibility.filters.clear' | translate"
-                                  [attr.title]="'responsibility.filters.clear' | translate">
-                            <ds-icon name="filter_alt_off" [size]="16" />
-                          </button>
-                        }
-                      </th>
-                    }
                   </tr>
                 </thead>
                 <tbody>
@@ -257,6 +242,7 @@ interface RelinkOffer extends MatrixRelinkReq {
                     <tr>
                       <td>{{ n.name }}</td>
                       <td><ds-chip variant="neutral" size="sm">{{ ('respImport.kind.' + n.kind) | translate }}</ds-chip></td>
+                      <td [class.rsp__text--unlinked]="isOwnerUnlinked(n)">{{ ownerLabel(n.owner) || '—' }}</td>
                       @if (canEdit()) {
                         <td class="rsp__td-actions">
                           <button type="button" class="rsp__icon-btn" (click)="openTableRename(n)"
@@ -273,7 +259,7 @@ interface RelinkOffer extends MatrixRelinkReq {
                       }
                     </tr>
                   } @empty {
-                    <tr><td [attr.colspan]="canEdit() ? 3 : 2">
+                    <tr><td [attr.colspan]="canEdit() ? 4 : 3">
                       <p class="rsp__empty">
                         <ds-icon name="search_off" [size]="24" />
                         <span>{{ 'responsibility.empty.noMatches' | translate }}</span>
@@ -282,24 +268,8 @@ interface RelinkOffer extends MatrixRelinkReq {
                   }
                 </tbody>
               </table>
-            </ds-card>
+            </div>
             <div class="rsp__mobile">
-              <!-- keep in sync with the .rsp__filter-row above -->
-              <div class="rsp__filters">
-                <ds-input type="search" size="sm"
-                          [placeholder]="'responsibility.filters.name' | translate"
-                          [ngModel]="catFilterName()" (ngModelChange)="catFilterName.set($event)" />
-                <ds-select [options]="kindOptions()" [clearable]="true"
-                           [placeholder]="'responsibility.filters.kind' | translate"
-                           [help]="'fieldHelp.responsibility.kind' | translate"
-                           [ngModel]="catFilterKind()" (ngModelChange)="catFilterKind.set($event)" />
-                @if (catFiltersActive()) {
-                  <ds-button variant="ghost" size="sm" (click)="clearCatFilters()">
-                    <ds-icon ds-button-leading name="filter_alt_off" [size]="16" />
-                    {{ 'responsibility.filters.clear' | translate }}
-                  </ds-button>
-                }
-              </div>
               @for (n of tableNodes(); track n.id) {
                 <ds-card padding="md">
                   <div class="rsp__card-head">
@@ -330,11 +300,8 @@ interface RelinkOffer extends MatrixRelinkReq {
                 </ds-card>
               }
             </div>
-          </ds-section>
         } @else if (view() === 'processes') {
           <!-- ══════════ Processes: tree (attach/detach + owners) ══════════ -->
-          <ds-section [heading]="'responsibility.sections.macros' | translate"
-                      [eyebrow]="visibleCatalogMacros().length + ' / ' + catalog.macros().length">
             <div class="rsp__list">
               @for (m of visibleCatalogMacros(); track m.id) {
                 <ds-card padding="none" class="rsp__macro">
@@ -459,135 +426,19 @@ interface RelinkOffer extends MatrixRelinkReq {
                 </div>
               </ds-card>
             }
-          </ds-section>
         } @else {
           <!-- ══════════ Matrix (task rows) ══════════ -->
-          <ds-section [heading]="'responsibility.sections.taskMatrix' | translate"
-                      [eyebrow]="visibleRows().length + ' / ' + matrix.rows().length">
-            <div class="rsp__toolbar rsp__toolbar--wrap">
-              <!-- Data-quality tooling is for the people who can fix the data. -->
-              @if (canEdit()) {
-                <label class="rsp__check" [dsFieldHelp]="'fieldHelp.responsibility.unlinkedOnly' | translate">
-                  <input type="checkbox" [checked]="matrix.filterUnlinkedOnly()"
-                         (change)="matrix.filterUnlinkedOnly.set(!matrix.filterUnlinkedOnly())" />
-                  <span>{{ 'responsibility.matrixView.unlinkedOnly' | translate }}<ds-help-tip /></span>
-                  @if (matrix.unlinkedCount() > 0) {
-                    <span class="rsp__badge ds-tabular">{{ matrix.unlinkedCount() }}</span>
-                  }
-                </label>
-                <label class="rsp__check" [dsFieldHelp]="'fieldHelp.responsibility.vacantOnly' | translate">
-                  <input type="checkbox" [checked]="matrix.filterVacantOnly()"
-                         (change)="matrix.filterVacantOnly.set(!matrix.filterVacantOnly())" />
-                  <span>{{ 'responsibility.matrixView.vacantOnly' | translate }}<ds-help-tip /></span>
-                  @if (matrix.vacantCount() > 0) {
-                    <span class="rsp__badge ds-tabular">{{ matrix.vacantCount() }}</span>
-                  }
-                </label>
-                @if (matrix.duplicateCount() > 0) {
-                  <label class="rsp__check" [dsFieldHelp]="'fieldHelp.responsibility.duplicatesOnly' | translate">
-                    <input type="checkbox" [checked]="matrix.filterDuplicatesOnly()"
-                           (change)="matrix.filterDuplicatesOnly.set(!matrix.filterDuplicatesOnly())" />
-                    <span>{{ 'responsibility.matrixView.duplicatesOnly' | translate }}<ds-help-tip /></span>
-                    <span class="rsp__badge ds-tabular">{{ matrix.duplicateCount() }}</span>
-                  </label>
-                }
-                <ds-button variant="secondary" size="sm" (click)="openRowModal(null)">
-                  <ds-icon ds-button-leading name="add" [size]="16" />
-                  {{ 'responsibility.actions.addRow' | translate }}
-                </ds-button>
-              } @else if (matrixFiltersActive()) {
-                <!-- Editors clear from the actions column; readers have none. -->
-                <ds-button class="rsp__desktop-only" variant="ghost" size="sm" (click)="clearMatrixFilters()">
-                  <ds-icon ds-button-leading name="filter_alt_off" [size]="16" />
-                  {{ 'responsibility.filters.clear' | translate }}
-                </ds-button>
-              }
-            </div>
-
-            <ds-card padding="none" class="rsp__desktop">
-              <table class="rsp__table rsp__table--matrix">
+            <div class="ds-table-wrap ds-table-wrap--fit rsp__desktop">
+              <table class="ds-table rsp__matrix-table">
                 <thead>
                   <tr>
                     <th class="rsp__th-proc">{{ 'responsibility.matrixView.col.process' | translate }}<ds-help-tip [text]="'fieldHelp.responsibility.col.process' | translate" /></th>
-                    <th class="rsp__th-sub">{{ 'responsibility.matrixView.col.subprocess' | translate }}<ds-help-tip [text]="'fieldHelp.responsibility.col.subprocess' | translate" /></th>
+                    <th class="rsp__th-sub ds-table__p2">{{ 'responsibility.matrixView.col.subprocess' | translate }}<ds-help-tip [text]="'fieldHelp.responsibility.col.subprocess' | translate" /></th>
                     <th>{{ 'responsibility.matrixView.col.task' | translate }}<ds-help-tip [text]="'fieldHelp.responsibility.col.task' | translate" /></th>
                     <th class="rsp__th-pos">{{ 'responsibility.matrixView.col.position' | translate }}<ds-help-tip [text]="'fieldHelp.responsibility.col.position' | translate" /></th>
-                    <th class="rsp__th-emp">{{ 'responsibility.matrixView.col.employee' | translate }}<ds-help-tip [text]="'fieldHelp.responsibility.col.employee' | translate" /></th>
-                    <th class="rsp__th-links">{{ 'responsibility.matrixView.col.links' | translate }}<ds-help-tip [text]="'fieldHelp.responsibility.col.links' | translate" /></th>
+                    <th class="rsp__th-emp ds-table__p2">{{ 'responsibility.matrixView.col.employee' | translate }}<ds-help-tip [text]="'fieldHelp.responsibility.col.employee' | translate" /></th>
+                    <th class="rsp__th-links ds-table__p2">{{ 'responsibility.matrixView.col.links' | translate }}<ds-help-tip [text]="'fieldHelp.responsibility.col.links' | translate" /></th>
                     @if (canEdit()) { <th class="rsp__th-actions"></th> }
-                  </tr>
-                  <!-- keep in sync with the .rsp__filters mobile block below -->
-                  <tr class="rsp__filter-row">
-                    <th>
-                      <div class="rsp__filter-stack">
-                        <ds-select [options]="processFilterOptions()" [clearable]="true"
-                                   [placeholder]="'responsibility.filters.process' | translate"
-                                   [help]="'fieldHelp.responsibility.filter.process' | translate"
-                                   [ngModel]="matrix.filterProcessId()"
-                                   (ngModelChange)="onFilterProcessChange($event)" />
-                        <ds-select [options]="positionOptions()" [clearable]="true"
-                                   [placeholder]="'responsibility.filters.procOwner' | translate"
-                                   [help]="'fieldHelp.responsibility.filter.procOwner' | translate"
-                                   [ngModel]="mxFilterProcOwner()"
-                                   (ngModelChange)="mxFilterProcOwner.set($event)" />
-                      </div>
-                    </th>
-                    <th>
-                      <div class="rsp__filter-stack">
-                        <ds-select [options]="subprocessFilterOptions()" [clearable]="true"
-                                   [placeholder]="'responsibility.filters.subprocess' | translate"
-                                   [help]="'fieldHelp.responsibility.filter.subprocess' | translate"
-                                   [ngModel]="matrix.filterSubprocessId()"
-                                   (ngModelChange)="matrix.filterSubprocessId.set($event)" />
-                        <ds-select [options]="positionOptions()" [clearable]="true"
-                                   [placeholder]="'responsibility.filters.subOwner' | translate"
-                                   [help]="'fieldHelp.responsibility.filter.subOwner' | translate"
-                                   [ngModel]="mxFilterSubOwner()"
-                                   (ngModelChange)="mxFilterSubOwner.set($event)" />
-                      </div>
-                    </th>
-                    <th>
-                      <ds-input type="search" size="sm"
-                                [placeholder]="'responsibility.filters.task' | translate"
-                                [ngModel]="matrix.filterTask()" (ngModelChange)="matrix.filterTask.set($event)" />
-                    </th>
-                    <th>
-                      <ds-select [options]="positionOptions()" [clearable]="true"
-                                 [placeholder]="'responsibility.filters.position' | translate"
-                                 [help]="'fieldHelp.responsibility.filter.position' | translate"
-                                 [ngModel]="matrix.filterPositionUnit()"
-                                 (ngModelChange)="matrix.filterPositionUnit.set($event)" />
-                    </th>
-                    <th>
-                      <div class="rsp__filter-stack">
-                        <ds-input type="search" size="sm"
-                                  [placeholder]="'responsibility.filters.employee' | translate"
-                                  [help]="'fieldHelp.responsibility.filter.employee' | translate"
-                                  [ngModel]="mxFilterEmployee()" (ngModelChange)="mxFilterEmployee.set($event)" />
-                        <label class="rsp__check" [dsFieldHelp]="'fieldHelp.responsibility.filter.mine' | translate">
-                          <input type="checkbox" [checked]="mxFilterMine()"
-                                 (change)="setMine(!mxFilterMine())" />
-                          <span>{{ 'responsibility.filters.mine' | translate }}<ds-help-tip /></span>
-                        </label>
-                      </div>
-                    </th>
-                    <th>
-                      <ds-input type="search" size="sm"
-                                [placeholder]="'responsibility.filters.links' | translate"
-                                [help]="'fieldHelp.responsibility.filter.links' | translate"
-                                [ngModel]="mxFilterLinks()" (ngModelChange)="mxFilterLinks.set($event)" />
-                    </th>
-                    @if (canEdit()) {
-                      <th class="rsp__th-actions">
-                        @if (matrixFiltersActive()) {
-                          <button type="button" class="rsp__icon-btn" (click)="clearMatrixFilters()"
-                                  [attr.aria-label]="'responsibility.filters.clear' | translate"
-                                  [attr.title]="'responsibility.filters.clear' | translate">
-                            <ds-icon name="filter_alt_off" [size]="16" />
-                          </button>
-                        }
-                      </th>
-                    }
                   </tr>
                 </thead>
                 <tbody>
@@ -601,7 +452,7 @@ interface RelinkOffer extends MatrixRelinkReq {
                           <div class="rsp__cell-owner">{{ o }}</div>
                         }
                       </td>
-                      <td>
+                      <td class="ds-table__p2">
                         <div class="rsp__cell-macro" [class.rsp__text--unlinked]="!!row.subprocessName && !row.subprocessId">
                           {{ row.subprocessName || '—' }}
                         </div>
@@ -618,25 +469,23 @@ interface RelinkOffer extends MatrixRelinkReq {
                             <ds-icon name="content_copy" [size]="12" class="rsp__dup-icon" />
                           </button>
                         }
+                        <div class="ds-table__folded">
+                          @if (row.subprocessName) {
+                            <div>{{ row.subprocessName }}@if (nodeOwnerLabel(row.subprocessId); as o) { · {{ o }} }</div>
+                          }
+                          <ng-container *ngTemplateOutlet="linksTpl; context: { $implicit: row }" />
+                        </div>
                       </td>
                       <td>
                         <ng-container *ngTemplateOutlet="rolesTpl; context: { $implicit: row }" />
+                        <div class="ds-table__folded"><ng-container *ngTemplateOutlet="holdersTpl; context: { $implicit: row }" /></div>
                       </td>
-                      <td>
+                      <td class="ds-table__p2">
                         <ng-container *ngTemplateOutlet="holdersTpl; context: { $implicit: row }" />
                       </td>
-                      <td class="rsp__td-links">
-                        @for (l of rowLinks(row); track $index) {
-                          @if (l.docId) {
-                            <a class="rsp__link rsp__link--doc" [routerLink]="['/wiki/doc', l.docId]">
-                              <ds-icon name="menu_book" [size]="12" /><span class="rsp__link-label">{{ l.label }}</span>
-                            </a>
-                          } @else if (l.url) {
-                            <a class="rsp__link" [href]="l.url" target="_blank" rel="noopener">{{ l.label }}</a>
-                          } @else {
-                            <span class="rsp__link-plain">{{ l.label }}</span>
-                          }
-                        } @empty { <span class="rsp__muted">—</span> }
+                      <td class="rsp__td-links ds-table__p2">
+                        <ng-container *ngTemplateOutlet="linksTpl; context: { $implicit: row }" />
+                        @if (!rowLinks(row).length) { <span class="rsp__muted">—</span> }
                       </td>
                       @if (canEdit()) {
                         <td class="rsp__td-actions">
@@ -660,59 +509,9 @@ interface RelinkOffer extends MatrixRelinkReq {
                   }
                 </tbody>
               </table>
-            </ds-card>
+            </div>
 
             <div class="rsp__mobile">
-              <!-- keep in sync with the .rsp__filter-row above -->
-              <div class="rsp__filters">
-                <ds-select [options]="processFilterOptions()" [clearable]="true"
-                           [placeholder]="'responsibility.filters.process' | translate"
-                           [help]="'fieldHelp.responsibility.filter.process' | translate"
-                           [ngModel]="matrix.filterProcessId()"
-                           (ngModelChange)="onFilterProcessChange($event)" />
-                <ds-select [options]="positionOptions()" [clearable]="true"
-                           [placeholder]="'responsibility.filters.procOwner' | translate"
-                           [help]="'fieldHelp.responsibility.filter.procOwner' | translate"
-                           [ngModel]="mxFilterProcOwner()"
-                           (ngModelChange)="mxFilterProcOwner.set($event)" />
-                <ds-select [options]="subprocessFilterOptions()" [clearable]="true"
-                           [placeholder]="'responsibility.filters.subprocess' | translate"
-                           [help]="'fieldHelp.responsibility.filter.subprocess' | translate"
-                           [ngModel]="matrix.filterSubprocessId()"
-                           (ngModelChange)="matrix.filterSubprocessId.set($event)" />
-                <ds-select [options]="positionOptions()" [clearable]="true"
-                           [placeholder]="'responsibility.filters.subOwner' | translate"
-                           [help]="'fieldHelp.responsibility.filter.subOwner' | translate"
-                           [ngModel]="mxFilterSubOwner()"
-                           (ngModelChange)="mxFilterSubOwner.set($event)" />
-                <ds-input type="search" size="sm"
-                          [placeholder]="'responsibility.filters.task' | translate"
-                          [ngModel]="matrix.filterTask()" (ngModelChange)="matrix.filterTask.set($event)" />
-                <ds-select [options]="positionOptions()" [clearable]="true"
-                           [placeholder]="'responsibility.filters.position' | translate"
-                           [help]="'fieldHelp.responsibility.filter.position' | translate"
-                           [ngModel]="matrix.filterPositionUnit()"
-                           (ngModelChange)="matrix.filterPositionUnit.set($event)" />
-                <ds-input type="search" size="sm"
-                          [placeholder]="'responsibility.filters.employee' | translate"
-                          [help]="'fieldHelp.responsibility.filter.employee' | translate"
-                          [ngModel]="mxFilterEmployee()" (ngModelChange)="mxFilterEmployee.set($event)" />
-                <label class="rsp__check" [dsFieldHelp]="'fieldHelp.responsibility.filter.mine' | translate">
-                  <input type="checkbox" [checked]="mxFilterMine()"
-                         (change)="setMine(!mxFilterMine())" />
-                  <span>{{ 'responsibility.filters.mine' | translate }}<ds-help-tip /></span>
-                </label>
-                <ds-input type="search" size="sm"
-                          [placeholder]="'responsibility.filters.links' | translate"
-                          [help]="'fieldHelp.responsibility.filter.links' | translate"
-                          [ngModel]="mxFilterLinks()" (ngModelChange)="mxFilterLinks.set($event)" />
-                @if (matrixFiltersActive()) {
-                  <ds-button variant="ghost" size="sm" (click)="clearMatrixFilters()">
-                    <ds-icon ds-button-leading name="filter_alt_off" [size]="16" />
-                    {{ 'responsibility.filters.clear' | translate }}
-                  </ds-button>
-                }
-              </div>
               @for (row of visibleRows(); track row.id) {
                 <ds-card padding="md" [class.rsp__tr--unlinked]="isRowUnlinked(row)">
                   <div class="rsp__card-head">
@@ -763,17 +562,7 @@ interface RelinkOffer extends MatrixRelinkReq {
                     @if (rowLinks(row).length > 0) {
                       <dt>{{ 'responsibility.matrixView.col.links' | translate }}</dt>
                       <dd>
-                        @for (l of rowLinks(row); track $index) {
-                          @if (l.docId) {
-                            <a class="rsp__link rsp__link--doc" [routerLink]="['/wiki/doc', l.docId]">
-                              <ds-icon name="menu_book" [size]="12" /><span class="rsp__link-label">{{ l.label }}</span>
-                            </a>
-                          } @else if (l.url) {
-                            <a class="rsp__link" [href]="l.url" target="_blank" rel="noopener">{{ l.label }}</a>
-                          } @else {
-                            <div class="rsp__link-plain">{{ l.label }}</div>
-                          }
-                        }
+                        <ng-container *ngTemplateOutlet="linksTpl; context: { $implicit: row }" />
                       </dd>
                     }
                   </dl>
@@ -784,7 +573,6 @@ interface RelinkOffer extends MatrixRelinkReq {
                 </ds-card>
               }
             </div>
-          </ds-section>
         }
       } @else {
         <!-- ══════════ Legacy seeded map (read-only fallback) ══════════ -->
@@ -1302,29 +1090,13 @@ interface RelinkOffer extends MatrixRelinkReq {
           </div>
         }
       </ds-modal>
-    </div>
+    </ds-page>
   `,
   styles: [`
-    .rsp {
-      padding: 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1.5rem;
-      max-width: 1200px;
-      margin: 0 auto;
-      width: 100%;
-    }
-    @media (min-width: 768px) { .rsp { padding: 2rem; } }
-
-    .rsp__head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
-    .rsp__title { margin: 0.125rem 0 0; }
-    .rsp__controls {
-      display: flex;
-      flex-shrink: 0;
-      gap: 0.5rem;
-      align-items: center;
-    }
-    .rsp__filter { max-width: 28rem; }
+    :host { display: block; min-height: 100%; }
+    @media (min-width: 768px) { :host { display: flex; flex-direction: column; } ds-page { flex: 1 1 auto; } }
+    .rsp__controls { display: flex; gap: 0.5rem; }
+    .rsp__count { color: var(--text-muted); font-size: 0.8125rem; white-space: nowrap; }
 
     .rsp__loading { color: var(--text-muted); }
     .rsp__error {
@@ -1336,10 +1108,7 @@ interface RelinkOffer extends MatrixRelinkReq {
       color: var(--text-secondary); margin: 0;
     }
     .rsp__hint-link { color: var(--accent); }
-    .rsp__toolbar { display: flex; justify-content: flex-end; margin-bottom: 0.75rem; }
-    .rsp__tabs { display: flex; }
     .rsp__option-row { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
-    .rsp__unattached { margin-top: 0.75rem; }
     .rsp__unattached .rsp__subs { margin-top: 0.5rem; gap: 0.5rem; }
     /* Each unattached entry (name + kind + edit) reads as one unit — bare
        chips in a row blur into a single undifferentiated strip. */
@@ -1349,16 +1118,7 @@ interface RelinkOffer extends MatrixRelinkReq {
       border-radius: var(--radius-md);
       background: var(--surface-sunken);
     }
-    .rsp__toolbar--wrap {
-      justify-content: flex-start; align-items: center; gap: 0.75rem; flex-wrap: wrap;
-    }
     .rsp__check { display: flex; align-items: center; gap: 0.375rem; cursor: pointer; }
-    .rsp__badge {
-      display: inline-flex; align-items: center; justify-content: center;
-      min-width: 1.375rem; padding: 0.0625rem 0.375rem;
-      border-radius: 999px; font-size: 0.6875rem;
-      background: var(--priority-high-bg); color: var(--priority-high-fg);
-    }
     .rsp__muted { color: var(--text-muted); }
 
     .rsp__list { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -1369,8 +1129,9 @@ interface RelinkOffer extends MatrixRelinkReq {
       align-items: center;
       flex-wrap: wrap;
       gap: 0.25rem 0.625rem;
-      padding: 0.375rem 0.875rem 0.375rem 0;
+      padding: 0.375rem 0.875rem;
     }
+    .rsp__macro-head > .rsp__macro-toggle { margin-left: -0.875rem; }
     .rsp__macro-toggle {
       /* Basis keeps the title readable; owner chip + actions wrap below on
          narrow viewports instead of crushing or overflowing the row. */
@@ -1484,37 +1245,25 @@ interface RelinkOffer extends MatrixRelinkReq {
     /* ---- Task matrix (live) ---- */
     .rsp__desktop { display: none; }
     .rsp__mobile { display: flex; flex-direction: column; gap: 0.75rem; }
-    .rsp__desktop-only { display: none; }
-    /* Fixed layout: the filter-row controls would otherwise inflate the
-       auto-layout min width and push the actions column past the card edge.
-       Column widths come from the header row; task absorbs the remainder. */
-    .rsp__table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; table-layout: fixed; }
-    .rsp__table--matrix { min-width: 56rem; }
-    .rsp__table th, .rsp__table td {
-      text-align: left; padding: 0.625rem 0.875rem;
-      border-bottom: 1px solid var(--border-subtle);
-      vertical-align: top;
-      overflow-wrap: break-word;
-    }
-    .rsp__table tbody tr:last-child > * { border-bottom: none; }
-    .rsp__table th { color: var(--text-secondary); font-weight: 600; }
-    .rsp__filter-row th { padding: 0.25rem 0.5rem 0.625rem; background: var(--surface-sunken); }
-    .rsp__filter-row .rsp__check { font-weight: 400; font-size: 0.75rem; }
-    .rsp__filter-row ds-input, .rsp__filter-row ds-select { display: block; width: 100%; }
-    .rsp__filter-stack { display: flex; flex-direction: column; gap: 0.25rem; }
-    .rsp__filters { display: flex; flex-direction: column; gap: 0.5rem; }
+    /* Fixed layout: widths come from the header row, the task takes the rest,
+       and a long name or link wraps instead of pushing the table wider. */
+    .rsp__matrix-table { table-layout: fixed; }
+    .rsp__matrix-table tbody td { vertical-align: top; overflow-wrap: anywhere; }
+    .rsp__matrix-table thead th { overflow: hidden; text-overflow: ellipsis; }
     .rsp__th-kind { width: 11rem; }
-    .rsp__th-proc { width: 13%; }
-    .rsp__th-sub { width: 13%; }
-    .rsp__th-pos { width: 12%; }
-    .rsp__th-emp { width: 13%; }
-    .rsp__th-links { width: 11%; }
+    .rsp__th-proc { width: 17%; }
+    .rsp__th-sub { width: 15%; }
+    .rsp__th-pos { width: 15%; }
+    .rsp__th-emp { width: 14%; }
+    .rsp__th-links { width: 13%; }
     .rsp__th-actions { width: 5rem; }
+    @container (max-width: 759.98px) {
+      .rsp__th-proc, .rsp__th-pos { width: 27%; }
+    }
     /* Slimmer padding: two icon buttons must fit the fixed-width column. */
     .rsp__th-actions, .rsp__td-actions { padding-left: 0.375rem; padding-right: 0.375rem; }
     .rsp__td-actions { white-space: nowrap; }
     .rsp__tr--unlinked { box-shadow: inset 3px 0 0 var(--priority-high-fg); }    .rsp__cell-macro { color: var(--text-primary); }
-    .rsp__cell-sub { color: var(--text-secondary); font-size: 0.75rem; }
     .rsp__cell-owner { color: var(--text-muted); font-size: 0.75rem; margin-top: 0.125rem; }
     .rsp__cell-task { font-weight: 500; }
     .rsp__dup-icon { color: var(--priority-medium-fg); vertical-align: middle; }
@@ -1684,12 +1433,17 @@ interface RelinkOffer extends MatrixRelinkReq {
     .rsp__grey-desc { font-size: 0.8125rem; color: var(--text-secondary); margin-top: 0.125rem; }
 
     @media (min-width: 768px) {
-      /* overflow-x: the filter-row controls give the matrix table a wide
-         min-content — scroll inside the card, never the page. */
-      .rsp__desktop { display: block; overflow-x: auto; }
+      /* A canvas: the table takes the window's height and scrolls inside, so
+         its head stays in view. */
+      .rsp__desktop { display: block; flex: 1 1 0; min-height: 24rem; margin-bottom: 1rem; }
       .rsp__mobile { display: none; }
-      .rsp__desktop-only { display: flex; }
+      /* A row's name and its owner stay together on a wide page. */
+      .rsp__macro-toggle { flex: 0 1 44rem; }
+      .rsp__proc-main { flex: 0 1 42.25rem; }
       .rsp__modal-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (min-width: 1280px) {
+      .rsp__macro-head > .rsp__owner, .rsp__proc-owners > .rsp__owner { width: 18rem; }
     }
   `]
 })
@@ -1702,6 +1456,7 @@ export class ResponsibilityComponent implements OnInit {
   private readonly session = inject(SessionStore);
   private readonly toast = inject(ToastService);
   private readonly translate = inject(TranslateService);
+  private readonly i18n = inject(TranslationService);
 
   /** Server error codes with a dictionary entry; anything else falls back to
    *  the generic message instead of rendering a raw i18n key. */
@@ -1734,7 +1489,10 @@ export class ResponsibilityComponent implements OnInit {
     { value: 'table', label: this.translate.instant('responsibility.tabs.table'), icon: 'table_rows' },
   ]);
 
-  setView(v: string): void { this.navigateView({ view: v as RespViewState['view'] }); }
+  setView(v: string): void {
+    if (this.dupSearch) this.endDuplicates();
+    this.navigateView({ view: v as RespViewState['view'] });
+  }
   setProcTab(v: string): void { this.navigateView({ tab: v as RespViewState['tab'] }); }
   setMine(on: boolean): void { this.navigateView({ mine: on }); }
 
@@ -1823,27 +1581,94 @@ export class ResponsibilityComponent implements OnInit {
 
   // ── per-column filters ─────────────────────────────────
   // Catalog table (component-local, like tableNodes itself).
-  readonly catFilterName = signal('');
   readonly catFilterKind = signal('');
-  // Matrix columns whose match runs on resolved display labels or the
-  // session — they need user/document lookups, so they stay out of
-  // RespMatrixStore (which owns the id/text filters: process, subprocess,
-  // position unit, task).
+  // Matrix filters that need more than the row's own ids (the session, the
+  // catalog) — the rest live in RespMatrixStore.
   readonly mxFilterEmployee = signal('');
   readonly mxFilterMine = computed(() => this.viewState().mine);
-  readonly mxFilterLinks = signal('');
   // Owner filters match the catalog node's owner position (by unit id).
   readonly mxFilterProcOwner = signal('');
   readonly mxFilterSubOwner = signal('');
 
-  readonly catFiltersActive = computed(() => !!(this.catFilterName().trim() || this.catFilterKind()));
+  /** Everyone who holds a role of some row now. */
+  private readonly holderOptions = computed<DsSelectOption[]>(() => {
+    const byEmail = new Map<string, string>();
+    for (const r of this.matrix.rows()) {
+      for (const a of r.autoEmployees ?? []) byEmail.set(a.email, a.name || a.email);
+    }
+    return [...byEmail]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  });
 
-  readonly matrixFiltersActive = computed(() => !!(
-    this.matrix.filterProcessId() || this.matrix.filterSubprocessId()
-    || this.matrix.filterPositionUnit() || this.matrix.filterTask().trim()
-    || this.mxFilterEmployee().trim() || this.mxFilterMine() || this.mxFilterLinks().trim()
-    || this.mxFilterProcOwner() || this.mxFilterSubOwner()
-  ));
+  /** What the toolbar's panel offers on the open view. */
+  readonly filterList = computed<DsFilter[]>(() => {
+    this.i18n.lang();
+    if (!this.catalogMode()) return [];
+    const t = (key: string): string => this.translate.instant('responsibility.' + key);
+    const help = (key: string): string => this.translate.instant('fieldHelp.responsibility.' + key);
+    if (this.view() === 'processes') {
+      return this.procTab() === 'table'
+        ? [{ key: 'kind', kind: 'one', group: 'what', label: t('filters.kind'), help: help('kind'), options: this.kindOptions(), value: this.catFilterKind() }]
+        : [];
+    }
+    const positions = this.positionOptions();
+    const list: DsFilter[] = [
+      { key: 'position', kind: 'one', group: 'who', label: t('filters.position'), help: help('filter.position'), options: positions, value: this.matrix.filterPositionUnit() },
+      { key: 'employee', kind: 'one', group: 'who', label: t('matrixView.col.employee'), help: help('filter.employee'), options: this.holderOptions(), value: this.mxFilterEmployee() },
+      { key: 'procOwner', kind: 'one', group: 'who', label: t('filters.procOwner'), help: help('filter.procOwner'), options: positions, value: this.mxFilterProcOwner() },
+      { key: 'subOwner', kind: 'one', group: 'who', label: t('filters.subOwner'), help: help('filter.subOwner'), options: positions, value: this.mxFilterSubOwner() },
+      { key: 'process', kind: 'one', group: 'what', label: t('filters.process'), help: help('filter.process'), options: this.processFilterOptions(), value: this.matrix.filterProcessId() },
+      { key: 'subprocess', kind: 'one', group: 'what', label: t('filters.subprocess'), help: help('filter.subprocess'), options: this.subprocessFilterOptions(), value: this.matrix.filterSubprocessId() },
+    ];
+    // Data-quality tooling is for the people who can fix the data.
+    if (!this.canEdit()) return list;
+    const flag = (key: string, label: string, n: number, value: boolean): DsFilter =>
+      ({ key, kind: 'flag', group: 'state', label: n ? `${t(label)} (${n})` : t(label), help: help(key), value });
+    list.push(flag('unlinkedOnly', 'matrixView.unlinkedOnly', this.matrix.unlinkedCount(), this.matrix.filterUnlinkedOnly()));
+    list.push(flag('vacantOnly', 'matrixView.vacantOnly', this.matrix.vacantCount(), this.matrix.filterVacantOnly()));
+    if (this.matrix.duplicateCount() > 0 || this.matrix.filterDuplicatesOnly()) {
+      list.push(flag('duplicatesOnly', 'matrixView.duplicatesOnly', this.matrix.duplicateCount(), this.matrix.filterDuplicatesOnly()));
+    }
+    return list;
+  });
+
+  applyFilter(change: DsFilterChange): void {
+    for (const [key, value] of Object.entries(change)) {
+      switch (key) {
+        case 'kind': this.catFilterKind.set(value); break;
+        case 'position': this.matrix.filterPositionUnit.set(value); break;
+        case 'employee': this.mxFilterEmployee.set(value); break;
+        case 'procOwner': this.mxFilterProcOwner.set(value); break;
+        case 'subOwner': this.mxFilterSubOwner.set(value); break;
+        case 'process': this.onFilterProcessChange(value); break;
+        case 'subprocess': this.matrix.filterSubprocessId.set(value); break;
+        case 'unlinkedOnly': this.matrix.filterUnlinkedOnly.set(!!value); break;
+        case 'vacantOnly': this.matrix.filterVacantOnly.set(!!value); break;
+        case 'duplicatesOnly':
+          if (value) this.matrix.filterDuplicatesOnly.set(true); else this.endDuplicates();
+          break;
+      }
+    }
+  }
+
+  /** What is on show of what there is, on the open view. */
+  readonly counts = computed(() => {
+    if (!this.catalogMode()) return '';
+    if (this.view() === 'matrix') return `${this.visibleRows().length} / ${this.matrix.rows().length}`;
+    return this.procTab() === 'table'
+      ? `${this.tableNodes().length} / ${this.catalog.nodes().length}`
+      : `${this.visibleCatalogMacros().length} / ${this.catalog.macros().length}`;
+  });
+
+  /** The open view's create action; the tree only arranges what exists. */
+  readonly addAction = computed(() => {
+    if (!this.catalogMode()) return null;
+    if (this.view() === 'matrix') return { labelKey: 'responsibility.actions.addRow', run: () => this.openRowModal(null) };
+    return this.procTab() === 'table'
+      ? { labelKey: 'responsibility.table.addNode', run: () => this.openTableCreate() }
+      : null;
+  });
 
   readonly subprocessFilterOptions = computed<DsSelectOption[]>(() => {
     const pid = this.matrix.filterProcessId();
@@ -1861,37 +1686,46 @@ export class ResponsibilityComponent implements OnInit {
     }
   }
 
-  clearCatFilters(): void {
-    this.catFilterName.set('');
-    this.catFilterKind.set('');
-  }
-
-  clearMatrixFilters(): void {
+  /** The toolbar's Reset: the open view's filters, not the search or "mine". */
+  clearFilters(): void {
+    if (this.view() === 'processes') {
+      this.catFilterKind.set('');
+      return;
+    }
     this.matrix.filterProcessId.set('');
     this.matrix.filterSubprocessId.set('');
     this.matrix.filterPositionUnit.set('');
-    this.matrix.filterTask.set('');
     this.mxFilterEmployee.set('');
-    this.setMine(false);
-    this.mxFilterLinks.set('');
     this.mxFilterProcOwner.set('');
     this.mxFilterSubOwner.set('');
+    this.matrix.filterUnlinkedOnly.set(false);
+    this.matrix.filterVacantOnly.set(false);
+    this.endDuplicates();
   }
 
-  /** Empty-slot escape hatch: everything that can hide a matrix row, including
-   *  the header search and the data-quality toggles. */
+  /** Empty-slot escape hatch: everything that can hide a matrix row. */
   clearAllMatrixFilters(): void {
-    this.clearMatrixFilters();
+    this.clearFilters();
     this.query.set('');
-    this.matrix.filterUnlinkedOnly.set(false);
-    this.matrix.filterDuplicatesOnly.set(false);
+    this.setMine(false);
   }
 
   /** The dup badge narrows the table to this task's copies: duplicates-only
-   *  plus a task filter shows exactly the repeated rows side by side. */
+   *  plus the task in the search shows the repeated rows side by side. */
   showDuplicatesOf(row: MatrixRow): void {
+    this.dupSearch = { task: row.task, before: this.dupSearch?.before ?? this.query() };
     this.matrix.filterDuplicatesOnly.set(true);
-    this.matrix.filterTask.set(row.task);
+    this.query.set(row.task);
+  }
+
+  /** The badge's search, and what was searched before it. */
+  private dupSearch: { task: string; before: string } | null = null;
+
+  /** Turns "duplicates only" off, and with it the search the badge put in. */
+  private endDuplicates(): void {
+    this.matrix.filterDuplicatesOnly.set(false);
+    if (this.dupSearch && this.query() === this.dupSearch.task) this.query.set(this.dupSearch.before);
+    this.dupSearch = null;
   }
 
   /** Owner (position) of a row's linked catalog node — '' while unlinked. */
@@ -1908,12 +1742,10 @@ export class ResponsibilityComponent implements OnInit {
   /** Table tab: every catalog node, search-filtered, sorted kind → name. */
   readonly tableNodes = computed<CatalogNode[]>(() => {
     const q = this.query().trim().toLowerCase();
-    const nameQ = this.catFilterName().trim().toLowerCase();
     const kind = this.catFilterKind();
     const rank: Record<string, number> = { macro: 0, process: 1, subprocess: 2 };
     return this.catalog.nodes()
       .filter((n) => !q || n.name.toLowerCase().includes(q))
-      .filter((n) => !nameQ || n.name.toLowerCase().includes(nameQ))
       .filter((n) => !kind || n.kind === kind)
       .sort((a, b) => (rank[a.kind] - rank[b.kind]) || a.name.localeCompare(b.name));
   });
@@ -2039,23 +1871,17 @@ export class ResponsibilityComponent implements OnInit {
         || (r.subprocessName ?? '').toLowerCase().includes(q)
         || rowPositions(r).some((p) => this.positionLabel(p).toLowerCase().includes(q))
         || (r.autoEmployees ?? []).some((a) => (a.name || a.email).toLowerCase().includes(q))
+        // Last: it parses every link of the row.
+        || this.rowLinks(r).some((l) => l.label.toLowerCase().includes(q) || (l.url ?? '').toLowerCase().includes(q))
       );
     }
     if (this.mxFilterMine()) {
       const me = (this.session.user()?.email ?? '').toLowerCase();
       rows = rows.filter((r) => !!me && (r.autoEmployees ?? []).some((a) => a.email.toLowerCase() === me));
     }
-    const empQ = this.mxFilterEmployee().trim().toLowerCase();
-    if (empQ) {
-      rows = rows.filter((r) =>
-        (r.autoEmployees ?? []).some((a) => (a.name || a.email).toLowerCase().includes(empQ)));
-    }
-    const linkQ = this.mxFilterLinks().trim().toLowerCase();
-    if (linkQ) {
-      // rowLinks parses every entry per row — the priciest match here, fine
-      // at current matrix sizes.
-      rows = rows.filter((r) => this.rowLinks(r).some((l) =>
-        l.label.toLowerCase().includes(linkQ) || (l.url ?? '').toLowerCase().includes(linkQ)));
+    const who = this.mxFilterEmployee();
+    if (who) {
+      rows = rows.filter((r) => (r.autoEmployees ?? []).some((a) => a.email === who));
     }
     const po = this.mxFilterProcOwner();
     if (po) {

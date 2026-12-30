@@ -1,7 +1,7 @@
 import {
   Component, OnInit, OnDestroy, inject, signal, computed
 } from '@angular/core';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -12,6 +12,7 @@ import { OrgStore } from '../../state/org.store';
 import { taskPanelUrlState } from '../../core/task-panel-url';
 import { TasksStore } from '../../state/tasks.store';
 import { SessionStore } from '../../state/session.store';
+import { TranslationService } from '../../core/i18n/translation.service';
 import { RunDetail, RunStepInfo, TaskStatus } from '../../shared/models';
 
 import { CardComponent } from '../../../ui/primitives/card.component';
@@ -19,7 +20,10 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
+import { DsMenuAction, MoreMenuComponent } from '../../../ui/primitives/more-menu.component';
+import { PageComponent } from '../../../ui/primitives/page.component';
 import { ProgressComponent } from '../../../ui/primitives/progress.component';
+import { DsSegOption, SegComponent } from '../../../ui/primitives/seg.component';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
@@ -30,19 +34,32 @@ import { overdueForDoer } from '../../shared/task-overdue';
   selector: 'op-run-detail',
   standalone: true,
   imports: [
-    DatePipe, DecimalPipe, FormsModule, RouterLink, TranslateModule,
+    DatePipe, DecimalPipe, FormsModule, TranslateModule,
     CardComponent, ButtonComponent, ChipComponent, IconComponent,
-    ModalComponent, ProgressComponent, TaskPanelComponent,
+    ModalComponent, MoreMenuComponent, PageComponent, ProgressComponent, SegComponent, TaskPanelComponent,
     FieldHelpDirective, HelpTipComponent
   ],
   template: `
-<div class="rd">
-  <!-- Breadcrumb -->
-  <div class="rd__crumb ds-caption">
-    <a routerLink="/playbooks" class="rd__crumb-link">{{ 'playbooks.title' | translate }}</a>
-    <ds-icon name="chevron_right" [size]="14" />
-    <span>{{ detail()?.run?.name }}</span>
-  </div>
+<ds-page [heading]="detail()?.run?.name ?? ''" [back]="{ label: 'playbooks.title' | translate, link: '/playbooks' }">
+  @if (detail(); as d) {
+    <ds-chip ngProjectAs="[ds-page-meta]" variant="neutral" size="sm"
+      [class.rd__status--active]="d.run.status === 'active'"
+      [class.rd__status--done]="d.run.status === 'completed'"
+      [class.rd__status--cancelled]="d.run.status === 'cancelled'">
+      {{ ('playbooks.runs.status.' + d.run.status) | translate }}
+    </ds-chip>
+  }
+  @if (detail()) {
+    <div ngProjectAs="[ds-page-actions]" class="rd__head-actions">
+      @if (canStop()) {
+        <ds-button variant="secondary" size="toolbar" (click)="openReschedule()" [ariaLabel]="'playbooks.runs.reschedule' | translate">
+          <ds-icon ds-button-leading name="edit_calendar" [size]="18" />
+          <span class="ds-label-wide">{{ 'playbooks.runs.reschedule' | translate }}</span>
+        </ds-button>
+      }
+      <ds-more-menu [actions]="moreActions()" [busy]="cancelling() || deleting()" (pick)="runMore($event)" />
+    </div>
+  }
 
   @if (loading()) {
     <div class="rd__loading">
@@ -51,102 +68,10 @@ import { overdueForDoer } from '../../shared/task-overdue';
   } @else if (detail()) {
     @let d = detail()!;
 
-    <!-- ── Header ────────────────────────────────────────────── -->
-    <header class="rd__head">
-      <div class="rd__head-main">
-        <div class="rd__head-meta ds-caption">
-          <a [routerLink]="'/playbooks'" class="rd__crumb-link">{{ d.playbook.name }}</a>
-          <span class="rd__head-sep">·</span>
-          <span>{{ d.run.startDate | date:'d MMM yyyy' }}</span>
-        </div>
-        <h1 class="ds-h1 rd__title">{{ d.run.name }}</h1>
-        <div class="rd__head-chips">
-          <ds-chip variant="neutral" size="sm"
-            [class.rd__status--active]="d.run.status === 'active'"
-            [class.rd__status--done]="d.run.status === 'completed'"
-            [class.rd__status--cancelled]="d.run.status === 'cancelled'">
-            {{ ('playbooks.runs.status.' + d.run.status) | translate }}
-          </ds-chip>
-          <span class="rd__pct ds-caption ds-tabular">{{ d.summary.completionPct | number:'1.0-0' }}%</span>
-        </div>
-        <ds-progress [value]="d.summary.completionPct" [max]="100" />
-      </div>
-
-      @if ((canManage(d.run.createdBy) && d.run.status === 'active') || isAdmin()) {
-        <div class="rd__head-actions">
-          @if (canManage(d.run.createdBy) && d.run.status === 'active') {
-            <ds-button variant="secondary" size="sm" (click)="openReschedule()">
-              <ds-icon ds-button-leading name="edit_calendar" [size]="16" />
-              {{ 'playbooks.runs.reschedule' | translate }}
-            </ds-button>
-            <ds-button variant="danger" size="sm" [loading]="cancelling()" (click)="cancelRun()">
-              <ds-icon ds-button-leading name="cancel" [size]="16" />
-              {{ 'playbooks.runs.cancel' | translate }}
-            </ds-button>
-          }
-          @if (isAdmin()) {
-            <ds-button variant="danger" size="sm" [loading]="deleting()" (click)="deleteRun()">
-              <ds-icon ds-button-leading name="delete_forever" [size]="16" />
-              {{ 'playbooks.runs.delete' | translate }}
-            </ds-button>
-          }
-        </div>
-      }
-    </header>
-
-    <!-- ── Summary tiles ─────────────────────────────────────── -->
-    <div class="rd__tiles">
-      <ds-card class="rd__tile" padding="sm">
-        <div class="rd__tile-label ds-caption">{{ 'runs.summary.total' | translate }}</div>
-        <div class="rd__tile-value ds-metric ds-tabular">{{ d.summary.total }}</div>
-      </ds-card>
-      <ds-card class="rd__tile" padding="sm" [class.rd__tile--warn]="d.summary.overdueCount > 0">
-        <div class="rd__tile-label ds-caption">{{ 'runs.summary.overdue' | translate }}</div>
-        <div class="rd__tile-value ds-metric ds-tabular">{{ d.summary.overdueCount }}</div>
-      </ds-card>
-      <ds-card class="rd__tile" padding="sm" [class.rd__tile--warn]="d.summary.blockedCount > 0">
-        <div class="rd__tile-label ds-caption">{{ 'runs.summary.blocked' | translate }}</div>
-        <div class="rd__tile-value ds-metric ds-tabular">{{ d.summary.blockedCount }}</div>
-      </ds-card>
-      @if (d.summary.nearestDeadline) {
-        <ds-card class="rd__tile" padding="sm">
-          <div class="rd__tile-label ds-caption">{{ 'runs.summary.nearestDeadline' | translate }}</div>
-          <div class="rd__tile-value rd__tile-value--date ds-tabular">
-            {{ d.summary.nearestDeadline | date:'d MMM' }}
-          </div>
-        </ds-card>
-      }
-    </div>
-
-    <!-- ── Filters ────────────────────────────────────────────── -->
-    <div class="rd__filters">
-      <button class="rd__filter-btn"
-        [class.rd__filter-btn--active]="filter() === 'all'"
-        (click)="filter.set('all')">
-        {{ 'runs.filter.all' | translate }}
-      </button>
-      <button class="rd__filter-btn"
-        [class.rd__filter-btn--active]="filter() === 'mine'"
-        (click)="filter.set('mine')">
-        {{ 'runs.filter.mine' | translate }}
-      </button>
-      <button class="rd__filter-btn"
-        [class.rd__filter-btn--active]="filter() === 'overdue'"
-        (click)="filter.set('overdue')">
-        {{ 'runs.filter.overdue' | translate }}
-        @if (d.summary.overdueCount > 0) {
-          <span class="rd__filter-count ds-tabular">{{ d.summary.overdueCount }}</span>
-        }
-      </button>
-      <button class="rd__filter-btn"
-        [class.rd__filter-btn--active]="filter() === 'blocked'"
-        (click)="filter.set('blocked')">
-        {{ 'runs.filter.blocked' | translate }}
-        @if (d.summary.blockedCount > 0) {
-          <span class="rd__filter-count ds-tabular">{{ d.summary.blockedCount }}</span>
-        }
-      </button>
-    </div>
+    <div class="ds-record">
+    <div class="ds-record__main">
+    <ds-seg [inline]="true" [options]="filterOptions()" [value]="filter()" [ariaLabel]="'runs.filter.label' | translate"
+            (change)="filter.set($any($event))" />
 
     <!-- ── Steps table ────────────────────────────────────────── -->
     @if (visibleSteps().length === 0) {
@@ -157,9 +82,8 @@ import { overdueForDoer } from '../../shared/task-overdue';
         </p>
       </ds-card>
     } @else {
-      <ds-card padding="none" class="rd__desktop">
-        <div class="rd__scroll">
-        <table class="rd__table">
+      <div class="ds-table-wrap rd__desktop">
+        <table class="ds-table">
           <thead>
             <tr>
               <th>#</th>
@@ -183,13 +107,13 @@ import { overdueForDoer } from '../../shared/task-overdue';
                 <td>
                   <div class="rd__step-title">{{ s.stepTitle }}</div>
                   @if (stepRoleLabel(s)) {
-                    <div class="rd__step-role ds-caption">{{ stepRoleLabel(s) }}</div>
+                    <div class="rd__step-role">{{ stepRoleLabel(s) }}</div>
                   }
                 </td>
-                <td class="rd__muted ds-caption">
+                <td class="rd__muted">
                   {{ s.task?.responsibleEmail || '—' }}
                 </td>
-                <td class="rd__muted ds-tabular ds-caption">
+                <td class="rd__muted ds-tabular">
                   @if (s.task?.deadline) {
                     <span [class.rd__overdue]="isOverdue(s.task)">
                       {{ s.task!.deadline | date:'d MMM yyyy' }}
@@ -225,8 +149,7 @@ import { overdueForDoer } from '../../shared/task-overdue';
             }
           </tbody>
         </table>
-        </div>
-      </ds-card>
+      </div>
 
       <!-- R2: seven columns don't survive a 360px viewport, so the same
            rows render as cards below 768px. Same click target, same
@@ -246,7 +169,7 @@ import { overdueForDoer } from '../../shared/task-overdue';
                 <div>
                   <div class="rd__step-title">{{ s.stepTitle }}</div>
                   @if (stepRoleLabel(s)) {
-                    <div class="rd__step-role ds-caption">{{ stepRoleLabel(s) }}</div>
+                    <div class="rd__step-role">{{ stepRoleLabel(s) }}</div>
                   }
                 </div>
               </div>
@@ -288,6 +211,33 @@ import { overdueForDoer } from '../../shared/task-overdue';
         }
       </div>
     }
+    </div>
+
+    <aside class="ds-record__side">
+      <ds-card padding="md">
+        <div class="rd__progress">
+          <ds-progress [value]="d.summary.completionPct" [max]="100" />
+          <span class="ds-caption ds-tabular">{{ d.summary.completionPct | number:'1.0-0' }}%</span>
+        </div>
+        <dl class="ds-props">
+          <dt>{{ 'playbooks.runs.fields.playbook' | translate }}</dt>
+          <dd>{{ d.playbook.name }}</dd>
+          <dt>{{ 'playbooks.runs.fields.startDate' | translate }}</dt>
+          <dd class="ds-tabular">{{ d.run.startDate | date:'d MMM yyyy' }}</dd>
+          @if (d.summary.nearestDeadline) {
+            <dt>{{ 'runs.summary.nearestDeadline' | translate }}</dt>
+            <dd class="ds-tabular">{{ d.summary.nearestDeadline | date:'d MMM yyyy' }}</dd>
+          }
+          <dt>{{ 'runs.summary.total' | translate }}</dt>
+          <dd class="ds-tabular">{{ d.summary.total }}</dd>
+          <dt>{{ 'runs.summary.overdue' | translate }}</dt>
+          <dd class="ds-tabular" [class.rd__overdue]="d.summary.overdueCount > 0">{{ d.summary.overdueCount }}</dd>
+          <dt>{{ 'runs.summary.blocked' | translate }}</dt>
+          <dd class="ds-tabular" [class.rd__overdue]="d.summary.blockedCount > 0">{{ d.summary.blockedCount }}</dd>
+        </dl>
+      </ds-card>
+    </aside>
+    </div>
 
   } @else if (notFound()) {
     <div class="rd__empty">
@@ -307,7 +257,7 @@ import { overdueForDoer } from '../../shared/task-overdue';
       </ds-button>
     </div>
   }
-</div>
+</ds-page>
 
 <!-- ── Task panel ───────────────────────────────────────────── -->
 @if (selectedTaskId()) {
@@ -342,91 +292,28 @@ import { overdueForDoer } from '../../shared/task-overdue';
 </ds-modal>
   `,
   styles: [`
-    .rd { padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1200px; width: 100%; margin-inline: auto; }
-    @media (min-width: 768px) { .rd { padding: 2rem; } }
-
-    .rd__crumb {
-      display: flex; align-items: center; gap: 0.375rem;
-      color: var(--text-muted); margin-bottom: 0.25rem;
-    }
-    .rd__crumb-link { color: var(--accent); text-decoration: none; }
-    .rd__crumb-link:hover { text-decoration: underline; }
-
     .rd__loading {
       display: flex; justify-content: center; padding: 4rem;
       color: var(--text-muted);
     }
 
-    /* Header */
-    .rd__head {
-      display: flex; align-items: flex-start;
-      justify-content: space-between; gap: 1rem; flex-wrap: wrap;
-    }
-    .rd__head-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.375rem; }
-    .rd__head-meta { color: var(--text-muted); display: flex; align-items: center; gap: 0.375rem; }
-    .rd__head-sep { color: var(--border-subtle); }
-    .rd__title { margin: 0; }
-    .rd__head-chips { display: flex; align-items: center; gap: 0.5rem; }
-    .rd__pct { color: var(--text-muted); }
-    .rd__head-actions { display: flex; gap: 0.5rem; flex-shrink: 0; padding-top: 0.25rem; }
+    .rd__head-actions { display: flex; gap: 0.375rem; }
+    .rd__progress { display: flex; align-items: center; gap: 0.625rem; margin-bottom: 0.875rem; }
+    .rd__progress > ds-progress { flex: 1; }
 
     /* Status chip colours */
     .rd__status--active   { --chip-fg: var(--status-in-progress-fg); --chip-bg: var(--status-in-progress-bg); }
     .rd__status--done     { --chip-fg: var(--status-done-fg);        --chip-bg: var(--status-done-bg); }
     .rd__status--cancelled{ --chip-fg: var(--text-muted);            --chip-bg: var(--surface-sunken); }
 
-    /* Tiles */
-    .rd__tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0.75rem; }
-    .rd__tile--warn .rd__tile-value { color: var(--status-blocked-fg); }
-    .rd__tile-label { color: var(--text-muted); margin-bottom: 0.25rem; }
-    .rd__tile-value { font-size: 1.5rem; font-weight: 700; color: var(--text-primary); }
-    .rd__tile-value--date { font-size: 1rem; font-weight: 600; }
-
-    /* Filters */
-    .rd__filters { display: flex; gap: 0.375rem; flex-wrap: wrap; }
-    .rd__filter-btn {
-      display: inline-flex; align-items: center; gap: 0.25rem;
-      padding: 0.3125rem 0.75rem;
-      background: var(--surface-sunken);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-pill);
-      font: inherit; font-size: 0.8125rem; font-weight: 500;
-      color: var(--text-secondary);
-      cursor: pointer;
-      transition: background var(--motion-fast) var(--motion-ease),
-                  color var(--motion-fast) var(--motion-ease),
-                  border-color var(--motion-fast) var(--motion-ease);
-    }
-    .rd__filter-btn:hover { color: var(--text-primary); border-color: var(--border-default); }
-    .rd__filter-btn--active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
-    .rd__filter-count {
-      background: var(--accent); color: var(--accent-fg);
-      border-radius: 999px; padding: 0 0.3125rem; font-size: 0.625rem;
-    }
-
     /* Table */
-    .rd__scroll { overflow-x: auto; }
-    .rd__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .rd__table thead th {
-      text-align: left;
-      font-family: var(--font-compact-narrow);
-      font-weight: 600; font-size: 0.625rem;
-      letter-spacing: 0.06em; text-transform: uppercase;
-      color: var(--text-muted);
-      padding: 0.5rem 0.875rem;
-      background: var(--surface-sunken);
-      border-bottom: 1px solid var(--border-subtle);
-    }
-    .rd__table tbody td { padding: 0.625rem 0.875rem; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
-    .rd__table tbody tr:last-child td { border-bottom: none; }
-    .rd__row { cursor: pointer; transition: background var(--motion-fast) var(--motion-ease); }
-    .rd__row:hover { background: var(--surface-sunken); }
+    .rd__row { cursor: pointer; }
     .rd__row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     .rd__row--done { opacity: 0.6; }
     .rd__num { color: var(--text-muted); width: 2rem; }
     .rd__muted { color: var(--text-secondary); }
     .rd__step-title { font-weight: 500; color: var(--text-primary); }
-    .rd__step-role { color: var(--text-muted); margin-top: 0.125rem; }
+    .rd__step-role { color: var(--text-muted); margin-top: 0.125rem; font-size: 0.75rem; }
     .rd__overdue { color: var(--status-blocked-fg); }
     .rd__deps { display: flex; gap: 0.25rem; flex-wrap: wrap; }
     .rd__dep--done  { --chip-fg: var(--status-done-fg);    --chip-bg: var(--status-done-bg); }
@@ -517,6 +404,39 @@ export class RunDetailComponent implements OnInit, OnDestroy {
   readonly panel = taskPanelUrlState();
   readonly selectedTaskId = this.panel.openTaskId;
   reschedDate = '';
+
+  private readonly i18n = inject(TranslationService);
+  /** Moving or cancelling an active run is its owner's. */
+  readonly canStop = computed(() => {
+    const run = this.detail()?.run;
+    return !!run && run.status === 'active' && this.canManage(run.createdBy);
+  });
+  readonly moreActions = computed<DsMenuAction[]>(() => {
+    this.i18n.lang();
+    const t = (k: string) => this.translate.instant(k);
+    const out: DsMenuAction[] = [];
+    if (this.canStop()) {
+      out.push({ key: 'cancel', icon: 'cancel', label: t('playbooks.runs.cancelAction'), danger: true, disabled: this.cancelling() });
+    }
+    if (this.isAdmin()) {
+      out.push({ key: 'delete', icon: 'delete_forever', label: t('playbooks.runs.deleteAction'), danger: true, disabled: this.deleting() });
+    }
+    return out;
+  });
+  runMore(key: string): void {
+    if (key === 'cancel') void this.cancelRun();
+    if (key === 'delete') void this.deleteRun();
+  }
+
+  readonly filterOptions = computed<DsSegOption[]>(() => {
+    this.i18n.lang();
+    const s = this.detail()?.summary;
+    const opt = (value: string, n = 0) => {
+      const label = this.translate.instant('runs.filter.' + value);
+      return { value, label: n > 0 ? `${label} ${n}` : label };
+    };
+    return [opt('all'), opt('mine'), opt('overdue', s?.overdueCount), opt('blocked', s?.blockedCount)];
+  });
 
   readonly visibleSteps = computed<RunStepInfo[]>(() => {
     const d = this.detail();

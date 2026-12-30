@@ -164,7 +164,6 @@ export class RespMatrixStore {
   readonly filterProcessId = signal('');
   readonly filterSubprocessId = signal('');
   readonly filterPositionUnit = signal('');
-  readonly filterTask = signal('');
   readonly filterUnlinkedOnly = signal(false);
   readonly filterVacantOnly = signal(false);
   readonly filterDuplicatesOnly = signal(false);
@@ -195,10 +194,6 @@ export class RespMatrixStore {
     const unit = this.filterPositionUnit();
     if (unit) {
       rows = rows.filter((r) => rowPositions(r).some((p) => p.unitId === unit));
-    }
-    const taskQ = this.filterTask().trim().toLowerCase();
-    if (taskQ) {
-      rows = rows.filter((r) => r.task.toLowerCase().includes(taskQ));
     }
     if (this.filterUnlinkedOnly()) rows = rows.filter(rowUnlinked);
     if (this.filterVacantOnly()) rows = rows.filter(rowVacant);
