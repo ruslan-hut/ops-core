@@ -99,8 +99,9 @@ type Envelope struct {
 	Defects      []string          `json:"defects"`
 	Source       SourceInfo        `json:"source"`
 	// Sections are named row lists that must reach the agent whole, beside
-	// the capped List — set only by the work-task tools (a task's time
-	// entries and its full status history), absent everywhere else.
+	// the capped List — set by the work-task tools (a task's time entries and
+	// its full status history) and by graph_direction (its section counts,
+	// which are no materials), absent everywhere else.
 	Sections map[string][]map[string]any `json:"sections,omitempty"`
 	// Content is set only by get_document_content — the rendered page.
 	Content string `json:"content,omitempty"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -120,7 +121,7 @@ func (m *Methods) GraphOverview(ctx context.Context) Envelope {
 	g := idx.Global
 	e.Name = "knowledge graph"
 	for k, v := range map[string]int{
-		"tasks": g.Tasks, "processes": g.Processes, "subprocesses": g.Subprocesses,
+		"tasks": g.Tasks, "processes": g.Processes, "matrixProcesses": g.MatrixProcesses, "subprocesses": g.Subprocesses,
 		"positions": g.Positions, "employees": g.Employees,
 		"documents": g.Documents, "matrixDocs": g.MatrixDocs, "catalogDocs": g.CatalogDocs, "catalogPositions": g.CatalogPositions,
 		"edges": g.Edges, "links": g.Links,
@@ -133,6 +134,7 @@ func (m *Methods) GraphOverview(ctx context.Context) Envelope {
 	}
 	for k, n := range g.DefectsByKey {
 		e.Numbers["defects_"+k] = n
+		e.Numbers["open_"+k] = g.OpenByKey[k]
 	}
 	for k, n := range g.LinksByClass {
 		e.Numbers["links_"+k] = n
@@ -374,6 +376,7 @@ func (m *Methods) GetDocument(ctx context.Context, id string) Envelope {
 	e.Numbers["assumes"] = len(d.Assumes)
 	e.Numbers["reliesOn"] = len(d.Req)
 	e.Numbers["reliedOnBy"] = len(d.ReqBy)
+	e.Meta["foundation"] = foundation(d)
 	rows := make([]map[string]any, 0, 16)
 	for _, c := range d.Positions {
 		rows = append(rows, countedRow(TypePosition, c))
@@ -630,14 +633,15 @@ func (m *Methods) GetDirection(ctx context.Context, name string, offset int) Env
 	e.Numbers["attached"] = dir.Attached
 	e.Numbers["unattached"] = len(dir.Docs) - dir.Attached
 	e.Numbers["sections"] = len(dir.BySection)
-	rows := make([]map[string]any, 0, len(dir.Docs)+len(dir.BySection))
+	rows := make([]map[string]any, 0, len(dir.Docs))
+	bySection := make([]map[string]any, 0, len(dir.BySection))
 	sections := make([]string, 0, len(dir.BySection))
 	for s := range dir.BySection {
 		sections = append(sections, s)
 	}
 	sort.Strings(sections)
 	for _, s := range sections {
-		rows = append(rows, map[string]any{"kind": "section", "name": s, "count": dir.BySection[s]})
+		bySection = append(bySection, map[string]any{"name": s, "count": dir.BySection[s]})
 	}
 	for _, id := range dir.Docs {
 		d := idx.Docs[id]
@@ -656,6 +660,9 @@ func (m *Methods) GetDirection(ctx context.Context, name string, offset int) Env
 			row["audience"] = d.Audience
 		}
 		rows = append(rows, row)
+	}
+	if len(bySection) > 0 {
+		e.Sections = map[string][]map[string]any{"sections": bySection}
 	}
 	pg, total := page(rows, offset)
 	e.SetPage(pg, offset, total)
@@ -704,9 +711,12 @@ func (m *Methods) CheckConnectivity(ctx context.Context) Envelope {
 	for prov, n := range byProv {
 		e.Numbers["outside_"+prov] = n
 	}
-	e.Numbers["defects_дублі"] = len(idx.DefectsByKey["дублі"])
-	e.Numbers["defects_без_посилання"] = len(idx.DefectsByKey["без_посилання"])
-	e.Numbers["defects_версії"] = len(idx.DefectsByKey["версії"])
+	e.Numbers["catalogLinked"] = idx.Global.CatalogLinked
+	e.Numbers["catalogUnlinked"] = idx.Global.CatalogDocs - idx.Global.CatalogLinked
+	for _, k := range []string{"дублі", "без_посилання", "версії"} {
+		e.Numbers["defects_"+k] = idx.Global.DefectsByKey[k]
+		e.Numbers["open_"+k] = idx.Global.OpenByKey[k]
+	}
 	rows := make([]map[string]any, 0, len(outside)+len(stitched))
 	for _, d := range outside {
 		row := map[string]any{"kind": "outside", "key": d.ID, "name": d.Title, "url": d.Link, "tasks": d.TasksEff, "positions": d.PositionsEff, "provenance": d.Prov}
@@ -776,6 +786,9 @@ func (m *Methods) GetDefects(ctx context.Context, key string, offset int) Envelo
 			return m.finish(idx, &e)
 		}
 	}
+	// What still stands comes first.
+	ids = slices.Clone(ids)
+	slices.SortStableFunc(ids, func(a, b string) int { return resolvedRank(idx.Defects[a]) - resolvedRank(idx.Defects[b]) })
 	rows := make([]map[string]any, 0, len(ids))
 	open := 0
 	for _, id := range ids {
@@ -796,10 +809,31 @@ func (m *Methods) GetDefects(ctx context.Context, key string, offset int) Envelo
 	e.Numbers["open"] = open
 	for key, n := range idx.Global.DefectsByKey {
 		e.Numbers["total_"+key] = n
+		e.Numbers["totalOpen_"+key] = idx.Global.OpenByKey[key]
 	}
 	pg, total := page(rows, offset)
 	e.SetPage(pg, offset, total)
 	return m.finish(idx, &e)
+}
+
+func resolvedRank(d *graph.Defect) int {
+	if d != nil && d.Status == graph.DefectResolved {
+		return 1
+	}
+	return 0
+}
+
+// foundation says whether a document is a base one or built on others, by its
+// «спирається на» edges alone (G184): how many tasks it has is its weight, not
+// its place.
+func foundation(d *DocAgg) string {
+	switch {
+	case len(d.Req) > 0:
+		return "built_on_others"
+	case len(d.ReqBy) > 0:
+		return "base"
+	}
+	return "not_declared"
 }
 
 // GetDependencies is М-11 залежності: the "спирається на" edges of a
@@ -819,6 +853,7 @@ func (m *Methods) GetDependencies(ctx context.Context, id string) Envelope {
 	e = idx.NewEnvelope(key, TypeDocument, d.Title)
 	e.Numbers["reliesOn"] = len(d.Req)
 	e.Numbers["reliedOnBy"] = len(d.ReqBy)
+	e.Meta["foundation"] = foundation(d)
 	if len(d.Req) == 0 && len(d.ReqBy) == 0 {
 		e.SetList(nil, 0)
 		e.Fail(ErrSourceNotFilled, "no dependency edges are recorded for this document — they are not described yet, which is not the same as independent")

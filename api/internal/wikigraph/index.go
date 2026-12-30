@@ -310,11 +310,18 @@ type GlobalStats struct {
 	Edges                                                int
 	TasksWithDoc, TasksNoDoc, NoDocPct                   int
 	TasksNoNonWrong, TasksNoCover                        int
-	Concepts, ConceptOrphans, Directions                 int
-	Defects                                              int
-	DefectsByKey                                         map[string]int
-	Links                                                int
-	LinksByClass                                         map[string]int
+	// MatrixProcesses are the processes that have tasks in the matrix;
+	// Processes is the whole catalog. CatalogLinked are the catalog documents
+	// some task is linked to, wrong links aside — by the graph's links, not by
+	// the matrix cells (Presence).
+	MatrixProcesses, CatalogLinked       int
+	Concepts, ConceptOrphans, Directions int
+	Defects                              int
+	DefectsByKey                         map[string]int
+	// OpenByKey leaves out the resolved ones.
+	OpenByKey    map[string]int
+	Links        int
+	LinksByClass map[string]int
 }
 
 // Index is the published snapshot.
@@ -1038,8 +1045,20 @@ func Build(in Input) *Index {
 	g.Directions = len(x.Dirs)
 	g.Defects = len(x.Defects)
 	g.DefectsByKey = map[string]int{}
+	g.OpenByKey = map[string]int{}
 	for k, ids := range x.DefectsByKey {
 		g.DefectsByKey[k] = len(ids)
+		g.OpenByKey[k] = 0
+		for _, id := range ids {
+			if x.Defects[id].Status != graph.DefectResolved {
+				g.OpenByKey[k]++
+			}
+		}
+	}
+	for _, p := range x.Procs {
+		if p.Tasks > 0 {
+			g.MatrixProcesses++
+		}
 	}
 	g.LinksByClass = map[string]int{}
 	for _, t := range x.Tasks {
@@ -1071,6 +1090,9 @@ func Build(in Input) *Index {
 		case PresenceBoth:
 			g.MatrixDocs++
 			g.CatalogDocs++
+		}
+		if (d.Presence == PresenceCatalog || d.Presence == PresenceBoth) && d.TasksEff > 0 {
+			g.CatalogLinked++
 		}
 		if d.CatPos > 0 {
 			g.CatalogPositions++

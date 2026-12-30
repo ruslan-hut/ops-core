@@ -16,6 +16,17 @@ All notable changes to OpsCore will be documented here.
   read, so the bot-guide can give the Ukrainian one, or the language asked for,
   and link the rest.
 
+### Fixed — numbers the bot-guide got wrong
+
+- A training direction is counted by its materials, without its sections.
+- Catalogue materials not attached to any task are counted by the graph's links,
+  not by the matrix cells.
+- Resolved defects are counted apart from open ones and no longer read as open.
+- Whole-matrix numbers name the processes that have tasks, beside the whole
+  process catalogue.
+- A document says whether it is a base one or built on others, by its declared
+  dependencies.
+
 ### Changed — the bot-guide finds a task by its words
 
 - A matrix task is found by separate words in any order, with one typo in a

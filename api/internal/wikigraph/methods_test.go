@@ -3,11 +3,13 @@ package wikigraph
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/ruslan-hut/ops-core/api/internal/graph"
+	"github.com/ruslan-hut/ops-core/api/internal/responsibility"
 )
 
 func TestBuildAggregates(t *testing.T) {
@@ -339,9 +341,88 @@ func TestDependenciesAndDirectionAndConnectivity(t *testing.T) {
 	if dir.Error != "" || dir.Numbers["materials"] != 1 || dir.Numbers["attached"] != 0 {
 		t.Errorf("direction: %+v", dir)
 	}
+	// The list is the materials; the sections are counted beside it.
+	if len(dir.List) != 1 || dir.Completeness.Total != 1 || dir.List[0]["kind"] != "material" || len(dir.Sections["sections"]) != 1 {
+		t.Errorf("direction rows: %+v", dir)
+	}
 	con := m.CheckConnectivity(ctx)
 	if con.Numbers["matrixDocs"] != 3 || con.Numbers["inCatalog"] != 1 || con.Numbers["outsideCatalog"] != 2 || con.Numbers["catalogOnly"] != 1 || con.Numbers["uniqueTotal"] != 5 {
 		t.Errorf("connectivity: %v", con.Numbers)
+	}
+}
+
+// The catalog's links are the graph's, not the matrix cells', and a wrong link
+// is none.
+func TestCatalogLinksAndMatrixProcesses(t *testing.T) {
+	in := miniInput(t)
+	before := Build(in)
+	var free string
+	for id, d := range before.Docs {
+		if d.Presence == PresenceCatalog && d.TasksEff == 0 {
+			free = id
+		}
+	}
+	if free == "" {
+		t.Fatal("the fixture has no catalog document without a task")
+	}
+	link := func(cls string) GlobalStats {
+		var e graph.Edge
+		for _, x := range in.Edges {
+			if x.R == graph.EdgeReg {
+				e = x
+			}
+		}
+		e.ID, e.From.Key, e.Class = "extra", free, cls
+		with := in
+		with.Edges = append(slices.Clone(in.Edges), e)
+		return Build(with).Global
+	}
+	was := before.Global.CatalogLinked
+	if got := link(graph.ClassConcerns).CatalogLinked; got != was+1 {
+		t.Errorf("a linked material: %d, want %d", got, was+1)
+	}
+	if got := link(graph.ClassWrong).CatalogLinked; got != was {
+		t.Errorf("a wrong link: %d, want %d", got, was)
+	}
+
+	in.Nodes = append(slices.Clone(in.Nodes), responsibility.Node{ID: "PCidle", Kind: responsibility.KindProcess, Name: "Idle process"})
+	g := Build(in).Global
+	if g.MatrixProcesses != before.Global.MatrixProcesses || g.MatrixProcesses == 0 {
+		t.Errorf("matrix processes: %d, was %d", g.MatrixProcesses, before.Global.MatrixProcesses)
+	}
+	if g.Processes != before.Global.Processes+1 {
+		t.Errorf("processes: %d, was %d", g.Processes, before.Global.Processes)
+	}
+}
+
+func TestFoundation(t *testing.T) {
+	for want, d := range map[string]DocAgg{
+		"built_on_others": {Req: make([]ReqEdge, 3), ReqBy: make([]ReqEdge, 2)},
+		"base":            {ReqBy: make([]ReqEdge, 3)},
+		"not_declared":    {TasksEff: 40},
+	} {
+		if got := foundation(&d); got != want {
+			t.Errorf("foundation = %s, want %s", got, want)
+		}
+	}
+}
+
+func TestResolvedDefectsAreNotOpen(t *testing.T) {
+	idx := Build(Input{BuiltAt: t0, Defects: []graph.Defect{
+		{ID: "DF1", Key: "версії", Status: graph.DefectResolved},
+		{ID: "DF2", Key: "версії", Status: graph.DefectOpen},
+		{ID: "DF3", Key: "дублі", Status: graph.DefectResolved},
+	}})
+	m := NewMethods(NewStaticService(idx, nil))
+	ctx := context.Background()
+	for name, e := range map[string]Envelope{"overview": m.GraphOverview(ctx), "connectivity": m.CheckConnectivity(ctx)} {
+		if e.Numbers["defects_версії"] != 2 || e.Numbers["open_версії"] != 1 || e.Numbers["defects_дублі"] != 1 || e.Numbers["open_дублі"] != 0 {
+			t.Errorf("%s: %v", name, e.Numbers)
+		}
+	}
+	e := m.GetDefects(ctx, "версії", 0)
+	if e.List[0]["id"] != "DF2" || e.List[1]["id"] != "DF1" || e.Numbers["open"] != 1 || e.Numbers["totalOpen_дублі"] != 0 {
+		t.Errorf("open first: %+v", e)
 	}
 }
 
