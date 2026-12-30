@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet, formatDate } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { BreakpointObserver } from '@angular/cdk/layout';
@@ -308,9 +308,11 @@ const CONTENT_DEBOUNCE_MS = 250;
             @for (v of r.variants; track v.id) {
               @if (v.external) {
                 <a class="cat__variant" [href]="v.url" target="_blank" rel="noopener" [attr.title]="variantTitle(v)"
-                   [attr.aria-label]="variantTitle(v) + ' — ' + ('wiki.catalog.opensNewTab' | translate)">{{ v.variant }}</a>
+                   [attr.aria-label]="variantTitle(v) + ' — ' + ('wiki.catalog.opensNewTab' | translate)">{{ v.variant }}
+                  @if (v.doc?.translationStaleSince) { <ds-icon class="cat__stale" name="update" [size]="14" /> }</a>
               } @else {
-                <a class="cat__variant" [routerLink]="v.link" [attr.title]="variantTitle(v)" [attr.aria-label]="variantTitle(v)">{{ v.variant }}</a>
+                <a class="cat__variant" [routerLink]="v.link" [attr.title]="variantTitle(v)" [attr.aria-label]="variantTitle(v)">{{ v.variant }}
+                  @if (v.doc?.translationStaleSince) { <ds-icon class="cat__stale" name="update" [size]="14" /> }</a>
               }
             }
             @if (r.primary.doc) {
@@ -450,11 +452,12 @@ const CONTENT_DEBOUNCE_MS = 250;
     .cat__row:has(.cat__row-title:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
     .cat__variant, .cat__row-badge { position: relative; z-index: 1; }
     .cat__variant {
-      display: inline-flex; align-items: center; height: 1.375rem; padding: 0 0.4375rem;
+      display: inline-flex; align-items: center; gap: 0.1875rem; height: 1.375rem; padding: 0 0.4375rem;
       border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--text-secondary);
       font-family: var(--font-compact-narrow); font-size: 0.75rem; font-weight: 600; text-decoration: none;
     }
     @media (pointer: coarse) { .cat__variant { height: 2rem; padding: 0 0.625rem; } }
+    .cat__stale { color: var(--status-review-fg); }
     .cat__variant:hover { background: var(--accent-soft); color: var(--accent); }
     .cat__variant:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .cat__row-meta {
@@ -662,10 +665,16 @@ export class WikiComponent {
     return s.labelKey ? this.translate.instant(`wiki.catalog.shelves.${s.labelKey}`) : s.label;
   }
 
-  /** A version's title, with the language's name when it is a language one. */
+  /** A version's title, with the language's name when it is a language one and
+   *  the word that a translation may be out of date. */
   protected variantTitle(v: CatalogEntry): string {
     this.langTick();
-    return v.versions && v.doc ? `${v.title} — ${this.translate.instant('docLangs.' + v.doc.lang)}` : v.title;
+    if (!v.versions || !v.doc) return v.title;
+    const title = `${v.title} — ${this.translate.instant('docLangs.' + v.doc.lang)}`;
+    const since = v.doc.translationStaleSince;
+    return since
+      ? `${title}. ${this.translate.instant('wiki.versions.stale', { date: formatDate(since, 'dd.MM.yyyy', 'en') })}`
+      : title;
   }
 
   /** A shelf's name outside the tree: a subsection with its section. */

@@ -152,6 +152,9 @@ type Document struct {
 	// (versions.go); empty for a document without versions. Never served: it
 	// would tell a reader of versions they do not see.
 	LangGroup string `bson:"lang_group,omitempty" json:"-"`
+	// StaleSince marks a translation the Ukrainian text has moved on from
+	// (versions_stale.go). Never served as it is, for the same reason.
+	StaleSince *time.Time `bson:"stale_since,omitempty" json:"-"`
 
 	CreatedBy string    `bson:"created_by"           json:"createdBy"`
 	CreatedAt time.Time `bson:"created_at"           json:"createdAt"`
@@ -190,6 +193,10 @@ type Meta struct {
 	// caller reads, filled per list (fillVersions). Never stored.
 	LangGroup  string   `bson:"lang_group,omitempty" json:"-"`
 	VersionIDs []string `bson:"-"                    json:"versionIds,omitempty"`
+	// StaleSince: see Document. TranslationStaleSince is the same day for a
+	// caller who reads the Ukrainian version too, filled with VersionIDs.
+	StaleSince            *time.Time `bson:"stale_since,omitempty" json:"-"`
+	TranslationStaleSince *time.Time `bson:"-"                     json:"translationStaleSince,omitempty"`
 	// CreatedBy is the author: outside projects, they and the admins edit it.
 	CreatedBy string    `bson:"created_by"        json:"createdBy"`
 	CreatedAt time.Time `bson:"created_at"        json:"createdAt"`
@@ -281,7 +288,7 @@ type Source struct {
 type History struct {
 	At     time.Time `bson:"at"     json:"at"`
 	By     string    `bson:"by"     json:"by"`
-	Action string    `bson:"action" json:"action"` // created|imported|refreshed|edited|status_changed
+	Action string    `bson:"action" json:"action"` // created|imported|refreshed|edited|status_changed|versions_changed|translation_confirmed
 }
 
 // Section types: the static wiki union plus image, table, link and diagram.

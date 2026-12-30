@@ -87,11 +87,13 @@ func (m *Methods) Find(ctx context.Context, query, typ string) Envelope {
 	}
 	cands := idx.Search.Find(query, kinds...)
 	e.Numbers["candidates"] = len(cands)
+	shown := candidateRows(cands)
+	one := m.nameVersions(ctx, idx, &e, cands, shown)
 	switch {
 	case len(cands) == 0:
 		e.SetList(nil, 0)
 		e.Fail(ErrNotFound, "nothing in the graph matches this text; try another wording, the other language, or graph_list_keys")
-	case len(cands) > 5:
+	case len(cands) > 5 && !one:
 		byType := map[string]int{}
 		for _, c := range cands {
 			byType[c.Type]++
@@ -101,10 +103,10 @@ func (m *Methods) Find(ctx context.Context, query, typ string) Envelope {
 			parts = append(parts, fmt.Sprintf("%s: %d", k, n))
 		}
 		sort.Strings(parts)
-		e.SetList(candidateRows(cands[:5]), len(cands))
+		e.SetList(shown[:5], len(cands))
 		e.Fail(ErrAmbiguous, "too many candidates ("+strings.Join(parts, ", ")+"); narrow by type or a longer phrase")
 	default:
-		e.SetList(candidateRows(cands), len(cands))
+		e.SetList(shown, len(cands))
 	}
 	return m.finish(idx, &e)
 }
@@ -347,6 +349,17 @@ func (m *Methods) GetDocument(ctx context.Context, id string) Envelope {
 	}
 	e = idx.NewEnvelope(key, TypeDocument, d.Title)
 	docMeta(&e, d)
+	versions := m.versionsOf(ctx, d.ID)[d.ID]
+	for _, v := range versions {
+		if v.ID != d.ID {
+			continue
+		}
+		e.Meta["versionLang"] = versionMark(v.Lang)
+		e.Meta["mainVersion"] = versions[0].ID
+		if v.StaleSince != nil {
+			e.Meta["translationStaleSince"] = v.StaleSince.Format(versionDate)
+		}
+	}
 	e.Numbers["links"] = d.Links
 	e.Numbers["tasks"] = d.TasksEff
 	e.Numbers["positions"] = d.PositionsEff
@@ -379,6 +392,10 @@ func (m *Methods) GetDocument(ctx context.Context, id string) Envelope {
 		if sp.URL != "" {
 			row["url"] = sp.URL
 		}
+		rows = append(rows, row)
+	}
+	for _, row := range otherVersions(idx, versions, d.ID) {
+		row["kind"] = "version"
 		rows = append(rows, row)
 	}
 	for _, cid := range d.Defines {

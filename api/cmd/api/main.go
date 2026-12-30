@@ -719,6 +719,8 @@ func main() {
 		WithWiki(documents.NewRubricRepo(db.DB), authRepo).
 		WithAudience(audiencePeople{authRepo}, audienceOrg{orgResolver}).
 		WithReads(documents.NewReadRepo(db.DB))
+	// graph_find and graph_document name the language versions the asker reads.
+	wikiSvc.WithVersions(docH)
 	if legacyTools != nil {
 		// get_document_content serves the content as the caller reads it
 		// in the portal, and journals the read of a closed document (G107).
@@ -1489,6 +1491,7 @@ func main() {
 			r.Patch("/documents/{id}", docH.Patch)
 			r.Delete("/documents/{id}", docH.Delete)
 			r.Put("/documents/{id}/versions", docH.SetVersions)
+			r.Post("/documents/{id}/translation-confirmed", docH.ConfirmTranslation)
 			r.Post("/documents/{id}/projects", docH.Link)
 			r.Delete("/documents/{id}/projects/{projectId}", docH.Unlink)
 			// Wiki sections: everyone reads the tree; each write judges the

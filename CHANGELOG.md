@@ -4,6 +4,18 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Added — a translation that may be out of date
+
+- When the text of a material's Ukrainian version changes, its other language
+  versions are marked "may be out of date" with the day of the first change they
+  have not caught up with, in the document and in the wiki list.
+- The mark goes when the translation's text is updated, or when its editor
+  presses "Translation is up to date".
+- Whoever may not open the Ukrainian version sees no mark.
+- `graph_find` and `graph_document` name the language versions the asker may
+  read, so the bot-guide can give the Ukrainian one, or the language asked for,
+  and link the rest.
+
 ### Changed — the bot-guide finds a task by its words
 
 - A matrix task is found by separate words in any order, with one typo in a

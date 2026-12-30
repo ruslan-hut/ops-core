@@ -68,6 +68,7 @@ type Service struct {
 	users    UserSource
 	org      responsibility.OrgInfo // nil-safe
 	identity OrgIdentity            // nil-safe
+	versions VersionSource          // nil-safe
 	baseURL  string
 
 	idx atomic.Pointer[Index]

@@ -95,6 +95,16 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
             }
           </div>
         }
+        @if (meta()?.translationStaleSince; as since) {
+          <div class="dv__stale" role="note">
+            <ds-icon name="update" [size]="20" />
+            <p>{{ 'wiki.versions.stale' | translate: { date: (since | date: 'dd.MM.yyyy') } }}</p>
+            @if (canManage() || canEditDoc(d)) {
+              <ds-button variant="secondary" size="sm" [loading]="confirming()" [disabled]="confirming()"
+                         (click)="confirmTranslation(d)">{{ 'wiki.versions.confirm' | translate }}</ds-button>
+            }
+          </div>
+        }
         @if (d.summary) {
           <p class="wd__summary">{{ d.summary }}</p>
         }
@@ -227,6 +237,12 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
     .dv__panel-title { flex: 1; margin: 0; }
     .dv__panel-title:focus { outline: none; }
     .dv__notice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; }
+    .dv__stale {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
+      padding: 0.625rem 0.875rem; border-radius: var(--radius-md);
+      background: var(--status-review-bg); color: var(--status-review-fg);
+    }
+    .dv__stale p { flex: 1 1 14rem; margin: 0; font-size: 0.875rem; line-height: 1.45; }
     .dv__type { display: flex; align-items: center; gap: 0.375rem; }
     .dv__source {
       display: flex;
@@ -360,6 +376,24 @@ export class DocumentViewComponent {
 
   protected openVersion(id: string): void {
     this.router.navigate(['/wiki/doc', id]);
+  }
+
+  protected readonly confirming = signal(false);
+  protected confirmTranslation(d: PortalDocument): void {
+    if (this.confirming()) return;
+    this.confirming.set(true);
+    this.store.confirmTranslation(d.id).subscribe({
+      next: () => {
+        this.confirming.set(false);
+        this.toast.success(this.translate.instant('wiki.versions.confirmed'));
+      },
+      error: (e) => {
+        this.confirming.set(false);
+        // Someone else has dealt with it: the list shows how it stands.
+        if (e?.error?.code === 'not_stale') this.store.reload();
+        else this.toast.danger(this.translate.instant('common.error'));
+      },
+    });
   }
 
   protected readonly canManage = computed(() => this.perms.isSystemAdmin());

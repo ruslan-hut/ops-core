@@ -93,6 +93,9 @@ export interface DocumentMeta {
   /** The other language versions of the material that the reader has. Only
    *  GET /documents answers it. */
   versionIds?: string[];
+  /** Since when the Ukrainian version has text this translation has not caught
+   *  up with. Only for a reader of both; only GET /documents answers it. */
+  translationStaleSince?: string;
   status: DocStatus;
   source?: DocSource;
   category?: DocCategory;
@@ -274,7 +277,8 @@ export class DocumentsStore {
       if (!cur.some((x) => x.id === meta.id)) return [...cur, meta];
       // Neither an event nor a write's answer names the versions: only the
       // list does, and a change of them reloads it.
-      return cur.map((x) => (x.id === meta.id ? { ...meta, versionIds: x.versionIds } : x));
+      return cur.map((x) => (x.id === meta.id
+        ? { ...meta, versionIds: x.versionIds, translationStaleSince: x.translationStaleSince } : x));
     });
     // The cached body is stale now — drop it so the reader refetches.
     this._docs.update((m) => {
@@ -307,6 +311,11 @@ export class DocumentsStore {
    *  itself included; an empty one leaves every document on its own. */
   setVersions(id: string, versions: readonly DocVersion[]): Observable<DocumentMeta[]> {
     return this.api.put<unknown>(`/documents/${id}/versions`, { versions }).pipe(switchMap(() => this.load(true)));
+  }
+
+  /** An editor's word that a translation is up to date with the Ukrainian text. */
+  confirmTranslation(id: string): Observable<DocumentMeta[]> {
+    return this.api.post<unknown>(`/documents/${id}/translation-confirmed`, {}).pipe(switchMap(() => this.load(true)));
   }
 
   /** Binds a document to a project. */

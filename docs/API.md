@@ -1965,8 +1965,14 @@ leaves the server (`documents.lang_group`). `lang` is one of `uk | en | pl | cs
 | de | ru` (422 `invalid_lang` on create, patch and import); a material has one
 document per language. `GET /documents` names on each row the other versions
 **the caller reads** and the same answer holds, as `versionIds`: a version
-closed to them is not mentioned, and its card, if it shows, names none. No
-other answer carries versions, and `document.created` / `document.updated`
+closed to them is not mentioned, and its card, if it shows, names none. When
+the text of the Ukrainian version changes, the others are marked as possibly out
+of date: their rows carry `translationStaleSince`, the time of the first change
+they have not caught up with, and only for a caller who reads the Ukrainian
+version too. A title, summary, access or an import of the same text marks
+nothing. The mark goes with a change of the translation's own text or with
+`POST /documents/:id/translation-confirmed`. No other REST answer carries
+versions or marks, and `document.created` / `document.updated`
 don't either. The link is not part of the graph card: the knowledge graph, its
 export and the training register see separate documents, as before.
 
@@ -2174,7 +2180,15 @@ without saying which). 422 `invalid_lang`, `lang_taken` (two documents of one
 language, or one named twice), `self_missing`, `unknown_version` (`{ id }`:
 gone, or not the caller's to read), 409 `already_linked` (`{ id }`: a version
 of another material). Broadcasts `document.versions` with no payload — load the
-list again; the same goes out when a version's readers change.
+list again; the same goes out when a version's readers or the marks of
+possibly outdated translations change. A document that joins, leaves or changes
+its language starts without a mark.
+
+### `POST /documents/:id/translation-confirmed` — whoever edits the translation
+The editor's word that the translation matches the Ukrainian text: removes the
+mark and adds a `translation_confirmed` history row. 204; 403 `forbidden`; 404
+for whoever does not read the document; 409 `not_stale` when the caller is shown
+no mark. Broadcasts `document.versions`.
 
 ### `POST /documents/:id/projects` — project editor
 `{ projectId }` binds the document to a project the caller can edit (admins:
@@ -5632,11 +5646,11 @@ The knowledge-graph methods:
 | Tool | Spec | Answers |
 |---|---|---|
 | `graph_whoami` | M-13 who_asks | the caller from the token: name, email, `access` (employee / admin), `graphEditor`; rows: the employee node (`WK:`) when the matrix names them and one position row (`PS:<unitId>`, `inGraph`, `tasks`) per 1C post. No node at all → error `not_matched`: the guide says it does not know who is asking. Not offered to the bot-guide, which does not identify the asker (T-41) |
-| `graph_find` | M-01 find | free text → candidates `{key, graphId, type, name, aliases, info}` across process, subprocess, position, employee, document, direction, concept, task; substring, case-insensitive, both languages, aliases; 0→`E-NOT-FOUND`, 1→direct, 2–5→choice list, >5→`E-AMBIGUOUS` with by-type counts |
+| `graph_find` | M-01 find | free text → candidates `{key, graphId, type, name, aliases, info}` across process, subprocess, position, employee, document, direction, concept, task; substring, case-insensitive, both languages, aliases; 0→`E-NOT-FOUND`, 1→direct, 2–5→choice list, >5→`E-AMBIGUOUS` with by-type counts. Documents with other language versions the caller reads carry `lang`, `versionOf` (the main version's key) and, on an outdated translation, `translationStaleSince` (DD.MM.YYYY); `meta.sameMaterial` says every candidate is one material, and the first row then has `versions` `{lang, key, name, url}` |
 | `graph_stats` | M-02 graph | whole-graph numbers: tasks, processes, subprocesses, positions, employees, documents, links and `links_<class>`, tasks with/without a document, `tasksNoDocExclWrong`, `tasksNoCover`, concepts, `conceptOrphans`, `defects_<key>`×9, catalog positions; `meta`: the build passport |
 | `graph_process` | M-03 process | `tasks`, `subprocesses`, `positions`, `documents`, three "no document" numbers (`tasksNoDoc` no link at all · `tasksNoDocExclWrong` · `tasksNoCover` no covering class), `zeroAnySubs` / `zeroCoverSubs`, `positionSlots` (executor slots — the sum of the position rows, said after the unique `positions`), `defectiveRows` with the sheet row numbers in `meta.defectiveRows` (G47: an owner-column error bound to a row, or a task without a position); rows `position{tasks}` desc and `document{tasks (non-wrong), byClass, url, type}`; `meta.owner` / `ownerSet:false` when the matrix names none, `ownerRaw`, the process `regulation` |
 | `graph_position` | M-04 position | `tasks`, `tasksWithDoc`, `tasksNoDoc`, `tasksNoCover`, processes with task counts, documents with counts + `byClass`, `zeroCoverSub` rows; `meta.holders` from the 1C tree |
-| `graph_document` | M-05 document | impact **without wrong links**: `links`, `tasks`, `positions`, `subprocesses`, `processes` (+ `tasksAll`, `positionsAll`), `class_<k>` per class, `defines` / `assumes`, `reliesOn` / `reliedOnBy`; rows: positions (whom to warn), processes with `owner`/`ownerSet`, subprocesses, aliases, sub-pages, concepts; `meta`: url, type, status, presence (matrix / catalog / both / portal), struct, sensitivity, provenance, catalog position, `level` (`base · work · deep`, not a study order) and `audience` (`виконавець · керівник · обидва` — doer, manager, both) of a training material |
+| `graph_document` | M-05 document | impact **without wrong links**: `links`, `tasks`, `positions`, `subprocesses`, `processes` (+ `tasksAll`, `positionsAll`), `class_<k>` per class, `defines` / `assumes`, `reliesOn` / `reliedOnBy`; rows: positions (whom to warn), processes with `owner`/`ownerSet`, subprocesses, aliases, sub-pages, concepts; `meta`: url, type, status, presence (matrix / catalog / both / portal), struct, sensitivity, provenance, catalog position, `level` (`base · work · deep`, not a study order) and `audience` (`виконавець · керівник · обидва` — doer, manager, both) of a training material. Other language versions the caller reads are rows of kind `version` (`lang`, `key`, `name`, `url`, `translationStaleSince`); `meta.versionLang`, `meta.mainVersion`, `meta.translationStaleSince` speak of this one. Read live, never part of the index or graph.json |
 | `graph_coverage` | M-06 coverage | per-subprocess rows `{tasks, noDoc, noCover, zero}`, zero-covered first; numbers `zeroAnySubs`, `zeroCoverSubs`, `tasksNoDoc`, `tasksNoCover`. Covering classes: describes, describes_media, tool |
 | `graph_gaps` | M-07 gaps | task rows of a process or subprocess with no usable document: `kind: noDoc` (no link, or wrong links only) and `kind: concernsOnly`; each row carries every document with its class; empty list = "no gaps". Paged (`offset`) |
 | `graph_direction` | M-08 direction | materials of a training direction (`catalogPos`, `section`, `url`, `attached`, `level`, `audience`), section counts; by name, key or `DIR##`. Paged |

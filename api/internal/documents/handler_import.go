@@ -206,6 +206,15 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 		set["kind"] = req.Kind
 		doc.Kind = req.Kind
 	}
+	marked := false
+	if doc.LangGroup != "" {
+		h.versionMu.Lock()
+		defer h.versionMu.Unlock()
+		if marked, err = h.noteTextChange(r.Context(), existing, matSections, set, now); err != nil {
+			httpx.Error(w, http.StatusInternalServerError, "db_error", "versions update failed", nil)
+			return
+		}
+	}
 	if err := h.repo.Update(r.Context(), doc.ID, set); err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "update failed", nil)
 		return
@@ -213,5 +222,8 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 	h.sweepOrphanFiles(r.Context(), doc.ID, matSections)
 	_ = h.repo.AppendHistory(r.Context(), doc.ID, History{At: now, By: claims.Email, Action: "imported"})
 	h.broadcastDoc(r.Context(), EventDocumentUpdated, doc, MetaOf(doc))
+	if marked {
+		h.versionsChanged()
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"created": false, "document": doc, "warnings": emptyNotNil(warnings)})
 }

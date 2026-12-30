@@ -72,18 +72,25 @@ func (h *Handler) linkedLangError(w http.ResponseWriter, r *http.Request, d Docu
 }
 
 // fillVersions names, on every listed document, the other language versions
-// of it in the same list. Cards are left out on both sides: a version whose
-// content the caller does not read neither names the others nor is named.
+// of it in the same list, and says which translations may be out of date when
+// the Ukrainian version is there too. Cards are left out on both sides: a
+// version whose content the caller does not read neither names the others nor
+// is named.
 func fillVersions(metas []Meta) {
 	groups := map[string][]string{}
+	original := map[string]bool{}
 	for _, m := range metas {
 		if m.LangGroup != "" && !m.ContentRestricted {
 			groups[m.LangGroup] = append(groups[m.LangGroup], m.ID)
+			original[m.LangGroup] = original[m.LangGroup] || m.Lang == originalLang
 		}
 	}
 	for i, m := range metas {
 		if m.LangGroup == "" || m.ContentRestricted {
 			continue
+		}
+		if original[m.LangGroup] && m.Lang != originalLang {
+			metas[i].TranslationStaleSince = m.StaleSince
 		}
 		for _, id := range groups[m.LangGroup] {
 			if id != m.ID {
@@ -269,7 +276,11 @@ type versionChange struct {
 
 // ListVersions returns the documents of a language group without their content.
 func (r *Repo) ListVersions(ctx context.Context, group string) ([]Document, error) {
-	cur, err := r.coll.Find(ctx, bson.M{"lang_group": group}, options.Find().SetProjection(metaProjection))
+	return r.listVersions(ctx, []string{group})
+}
+
+func (r *Repo) listVersions(ctx context.Context, groups []string) ([]Document, error) {
+	cur, err := r.coll.Find(ctx, bson.M{"lang_group": bson.M{"$in": groups}}, options.Find().SetProjection(metaProjection))
 	if err != nil {
 		return nil, err
 	}
@@ -281,14 +292,16 @@ func (r *Repo) ListVersions(ctx context.Context, group string) ([]Document, erro
 }
 
 // SetVersions writes the changes with their history entry. updated_at stays:
-// the text is what it was. Repeating a write that failed half-way finishes it.
+// the text is what it was. A changed place starts without a stale mark: it
+// counts from the day of linking (G149). Repeating a write that failed half-way finishes it.
 func (r *Repo) SetVersions(ctx context.Context, changes []versionChange, entry History) error {
 	models := make([]mongo.WriteModel, 0, len(changes))
 	for _, c := range changes {
 		upd := bson.M{"$push": bson.M{"history": bson.M{"$each": []History{entry}, "$slice": -MaxHistoryItems}}}
 		if c.Group == "" {
-			upd["$unset"] = bson.M{"lang_group": ""}
+			upd["$unset"] = bson.M{"lang_group": "", "stale_since": ""}
 		} else {
+			upd["$unset"] = bson.M{"stale_since": ""}
 			upd["$set"] = bson.M{"lang_group": c.Group, "lang": c.Lang}
 		}
 		models = append(models, mongo.NewUpdateOneModel().SetFilter(bson.M{"_id": c.ID}).SetUpdate(upd))

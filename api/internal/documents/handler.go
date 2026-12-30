@@ -68,7 +68,8 @@ type Handler struct {
 	// a rubric found empty is not deleted while a document lands in it, and
 	// two siblings never take one title.
 	rubricMu sync.Mutex
-	// versionMu serialises language-version writes (SetVersions).
+	// versionMu serialises language-version writes: SetVersions, the stale
+	// marks and the content writes that move them.
 	versionMu sync.Mutex
 	// audNames and audOrg are optional (WithAudience): names on the "who sees"
 	// list.
@@ -695,6 +696,15 @@ func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
 		h.sweepOrphanFiles(r.Context(), id, sections)
 	}
 
+	marked := false
+	if req.Sections != nil && doc.LangGroup != "" {
+		h.versionMu.Lock()
+		defer h.versionMu.Unlock()
+		if marked, err = h.noteTextChange(r.Context(), before, doc.Sections, set, now); err != nil {
+			httpx.Error(w, http.StatusInternalServerError, "db_error", "versions update failed", nil)
+			return
+		}
+	}
 	if err := h.repo.Update(r.Context(), id, set); err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "update failed", nil)
 		return
@@ -705,7 +715,11 @@ func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
 	// Those who could read it before but not now see it go.
 	h.broadcastGone(r.Context(), before, doc)
 	h.broadcastDoc(r.Context(), EventDocumentUpdated, doc, MetaOf(doc))
-	h.versionReadersChanged(before, doc)
+	if marked {
+		h.versionsChanged()
+	} else {
+		h.versionReadersChanged(before, doc)
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"document": doc, "warnings": warnings})
 }
 

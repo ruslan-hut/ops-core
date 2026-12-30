@@ -3230,6 +3230,9 @@
       "add": "Add a version",
       "addPlaceholder": "Find a document by title",
       "saved": "Language versions saved.",
+      "stale": "This translation may be out of date since {date}: the Ukrainian text has changed.",
+      "confirm": "Translation is up to date",
+      "confirmed": "Mark removed.",
       "errors": {
         "lang_taken": "Each language can have only one document.",
         "already_linked": "This document is already a language version of another material.",
