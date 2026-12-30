@@ -204,7 +204,7 @@ func (s *Service) Status() Status {
 }
 
 func (s *Service) defaultModel() string {
-	if m := s.cfg.AIConfig().DefaultModel; m != "" {
+	if m := CurrentModel(s.cfg.AIConfig().DefaultModel); m != "" {
 		if _, ok := FindModel(m); ok {
 			return m
 		}
@@ -280,6 +280,11 @@ func (s *Service) generate(ctx context.Context, req Request, ignoreSwitch bool) 
 	return res, err
 }
 
+// stopReasonSchemaFailed is how the 5.6 models end an answer that never
+// matched the schema: HTTP 200 with JSON that must not be used. The SDK has
+// no constant for it yet.
+const stopReasonSchemaFailed anthropic.StopReason = "schema_enforcement_failed"
+
 // interpret turns the raw SDK outcome into a Result or one of our errors,
 // filling the usage entry along the way.
 func (s *Service) interpret(msg *anthropic.Message, err error, model Model, entry *UsageEntry) (Result, error) {
@@ -299,6 +304,9 @@ func (s *Service) interpret(msg *anthropic.Message, err error, model Model, entr
 		return Result{}, ErrRefused
 	case anthropic.StopReasonMaxTokens:
 		entry.Error = "truncated"
+		return Result{}, ErrTruncated
+	case stopReasonSchemaFailed:
+		entry.Error = "schema_failed"
 		return Result{}, ErrTruncated
 	}
 	var text strings.Builder

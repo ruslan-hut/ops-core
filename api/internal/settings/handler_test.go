@@ -23,6 +23,9 @@ func TestGuideViewUsesTheAIKeyWithoutShowingIt(t *testing.T) {
 		v.Guide.MaxIterations != DefaultGuideMaxIterations || v.Guide.TimeoutSec != DefaultGuideTimeoutSec {
 		t.Fatalf("defaults: %+v", v.Guide)
 	}
+	if m := toView(Settings{Guide: Guide{Model: "claude-opus-5-5"}}).Guide.Model; m != "claude-opus-5-6" {
+		t.Fatalf("a superseded pick must read as its successor, got %q", m)
+	}
 	if toView(Settings{AIAPIKey: key}).Guide.AIReady {
 		t.Fatal("AI switched off must read as not ready")
 	}
@@ -35,7 +38,7 @@ func TestGuidePatchValidation(t *testing.T) {
 		in   guidePatchIn
 		want string
 	}{
-		{guidePatchIn{Model: str(" claude-opus-5-5 ")}, ""},
+		{guidePatchIn{Model: str(" claude-opus-5-6 ")}, ""},
 		{guidePatchIn{Model: str("")}, ""},
 		{guidePatchIn{Model: str("claude-unknown-9")}, "model"},
 		{guidePatchIn{MaxTurns: ptr(0)}, "maxTurns"},
@@ -48,9 +51,9 @@ func TestGuidePatchValidation(t *testing.T) {
 			t.Errorf("case %d: got %q want %q", i, got, c.want)
 		}
 	}
-	m := guidePatchIn{Model: str(" claude-sonnet-5-5 ")}
+	m := guidePatchIn{Model: str(" claude-sonnet-5-6 ")}
 	m.validate()
-	if *m.Model != "claude-sonnet-5-5" {
+	if *m.Model != "claude-sonnet-5-6" {
 		t.Fatalf("model not trimmed: %q", *m.Model)
 	}
 }

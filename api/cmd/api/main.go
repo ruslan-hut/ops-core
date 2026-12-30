@@ -2893,7 +2893,7 @@ func guideSettings(s *settings.Store, a *ai.Service) guide.SettingsFunc {
 	return func() guide.Settings {
 		g := s.GuideSettings()
 		key, aiOn := a.Key()
-		model := g.Model
+		model := ai.CurrentModel(g.Model)
 		if model == "" {
 			model = a.DefaultModel()
 		}

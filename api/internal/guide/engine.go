@@ -62,7 +62,7 @@ const MeterFeature = "guide"
 // Options tune the loop. Zero values fall back to the documented defaults
 // so a half-filled settings document still runs.
 type Options struct {
-	// Model is the Claude model id. Default claude-opus-5-5.
+	// Model is the Claude model id. Default claude-opus-5-6.
 	Model string
 	// MaxTurns is how many user/assistant pairs of the session the model
 	// sees. Default 12.
@@ -78,7 +78,7 @@ type Options struct {
 
 func (o Options) withDefaults() Options {
 	if o.Model == "" {
-		o.Model = "claude-opus-5-5"
+		o.Model = "claude-opus-5-6"
 	}
 	if o.MaxTurns <= 0 {
 		o.MaxTurns = 12

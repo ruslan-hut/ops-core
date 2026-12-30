@@ -4,6 +4,13 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Changed — AI models
+
+- The model list offers Claude Sonnet 5.6 and Claude Opus 5.6 in place of the
+  5.5 versions, at the same prices; Claude Haiku 5.5 stays. A saved choice of a
+  5.5 model moves to its 5.6 successor by itself.
+- Invoices for payment requests are read by Claude Sonnet 5.6.
+
 ### Changed — Administration on the one frame (docs/SCREEN_LAYOUT.md, step 5)
 
 - The console's pages use the whole width of the window, with the title and the

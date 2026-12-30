@@ -98,7 +98,7 @@ func toGuideView(s Settings) guideView {
 	v := guideView{
 		Enabled:       g.Enabled,
 		AIReady:       s.AIEnabled && s.AIAPIKey != "",
-		Model:         g.Model,
+		Model:         ai.CurrentModel(g.Model),
 		Models:        ai.Models,
 		MaxTurns:      orInt(g.MaxTurns, DefaultGuideMaxTurns),
 		MaxIterations: orInt(g.MaxIterations, DefaultGuideMaxIterations),

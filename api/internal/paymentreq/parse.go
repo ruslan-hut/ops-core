@@ -24,10 +24,11 @@ const (
 	ParseModel   = "model"
 )
 
-// ParseModelID is the model that reads documents (owner's decision after the
-// 2026-11-02 measurement: Opus's results at half the price; Haiku misread
-// IBANs on pictures).
-const ParseModelID = "claude-sonnet-5-5"
+// ParseModelID is the model that reads documents. Sonnet is the owner's
+// decision after the 2026-11-02 measurement of 5.5: Opus's results at half the
+// price; Haiku misread IBANs on pictures. 5.6 was not measured: it is judged
+// on real requests while the check only observes.
+const ParseModelID = "claude-sonnet-5-6"
 
 // ParseFeature tags the parser's calls in the AI usage log.
 const ParseFeature = "payment_parse"

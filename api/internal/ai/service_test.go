@@ -48,7 +48,7 @@ func newTestService(c Config, call func(context.Context, string, anthropic.Messa
 
 func okMessage(text string) *anthropic.Message {
 	var m anthropic.Message
-	_ = m.UnmarshalJSON([]byte(`{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5",
+	_ = m.UnmarshalJSON([]byte(`{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-6",
 		"stop_reason":"end_turn","content":[{"type":"text","text":` + jsonString(text) + `}],
 		"usage":{"input_tokens":1000,"output_tokens":500,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}`))
 	return &m
@@ -96,14 +96,14 @@ func TestGenerateSuccessLogsUsage(t *testing.T) {
 		sent = p
 		return okMessage(`{"ok":true}`), nil
 	})
-	res, err := s.Generate(context.Background(), Request{Feature: "unpack", Ref: "T1", Actor: "a@x", Model: "claude-sonnet-5-5"})
+	res, err := s.Generate(context.Background(), Request{Feature: "unpack", Ref: "T1", Actor: "a@x", Model: "claude-sonnet-5-6"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.JSON != `{"ok":true}` || res.Model != "claude-sonnet-5-5" {
+	if res.JSON != `{"ok":true}` || res.Model != "claude-sonnet-5-6" {
 		t.Errorf("unexpected result %+v", res)
 	}
-	if string(sent.Model) != "claude-sonnet-5-5" {
+	if string(sent.Model) != "claude-sonnet-5-6" {
 		t.Errorf("requested model not sent: %q", sent.Model)
 	}
 	// 1000 in × $2/M + 500 out × $10/M
@@ -129,11 +129,38 @@ func TestGenerateDefaultModel(t *testing.T) {
 	}
 }
 
+func TestSupersededModels(t *testing.T) {
+	for _, old := range superseded {
+		offered := false
+		for _, m := range Models {
+			if m.ID == old.ID {
+				t.Errorf("%s is both offered and superseded", old.ID)
+			}
+			offered = offered || m.ID == old.successor
+		}
+		if !offered {
+			t.Errorf("%s: successor %s is not offered", old.ID, old.successor)
+		}
+		cfg := live
+		cfg.DefaultModel = old.ID
+		s, _ := newTestService(cfg, nil)
+		if got := s.DefaultModel(); got != old.successor {
+			t.Errorf("stored default %s reads as %s, want %s", old.ID, got, old.successor)
+		}
+		if _, ok := FindModel(old.ID); !ok {
+			t.Errorf("%s: a feature pinned to it must still run", old.ID)
+		}
+	}
+}
+
 func TestGenerateMapsFailures(t *testing.T) {
 	refused := okMessage("")
 	refused.StopReason = anthropic.StopReasonRefusal
 	truncated := okMessage(`{"ok":`)
 	truncated.StopReason = anthropic.StopReasonMaxTokens
+
+	schema := okMessage(`{"ok":`)
+	schema.StopReason = stopReasonSchemaFailed
 
 	cases := []struct {
 		name    string
@@ -147,6 +174,7 @@ func TestGenerateMapsFailures(t *testing.T) {
 		{"timeout", nil, context.DeadlineExceeded, ErrUpstream, "timeout"},
 		{"refusal", refused, nil, ErrRefused, "refused"},
 		{"cut off", truncated, nil, ErrTruncated, "truncated"},
+		{"schema not met", schema, nil, ErrTruncated, "schema_failed"},
 	}
 	for _, c := range cases {
 		s, u := newTestService(live, func(context.Context, string, anthropic.MessageNewParams) (*anthropic.Message, error) {

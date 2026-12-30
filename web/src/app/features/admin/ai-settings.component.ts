@@ -483,8 +483,10 @@ export class AiSettingsComponent implements OnInit {
     return '$' + (v ?? 0).toFixed(digits);
   }
 
+  /** The usage log keeps models no longer offered: those are named from the id. */
   modelLabel(id: string): string {
-    return this.view()?.models.find((m) => m.id === id)?.label ?? id;
+    return this.view()?.models.find((m) => m.id === id)?.label
+      ?? id.replace(/^claude-([a-z])([a-z]*)-(\d+)-(\d+)$/, (_, a, b, x, y) => `Claude ${a.toUpperCase()}${b} ${x}.${y}`);
   }
 
   /** i18n sub-key for a model's one-line description. */

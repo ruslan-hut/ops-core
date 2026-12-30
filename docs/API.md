@@ -3335,7 +3335,7 @@ staff-directory information.
   "onecKeyRotatedBy": "admin@example.com",
   "guide": {
     "enabled": true, "aiReady": true,
-    "model": "", "models": [{ "id": "claude-opus-5-5", "label": "Claude Opus 5.5", "…": "…" }],
+    "model": "", "models": [{ "id": "claude-opus-5-6", "label": "Claude Opus 5.6", "…": "…" }],
     "maxTurns": 12, "maxIterations": 8, "timeoutSec": 90,
     "promptCustom": false, "promptSetAt": "…", "promptSetBy": "…"
   },
@@ -3497,7 +3497,10 @@ endpoint returns it. Every call, failed or not, is logged to `ai_usage`.
 ### `GET /ai/status` — any authenticated user
 `{ enabled, defaultModel, models: [{id, label, inputPerMTok, outputPerMTok}] }`.
 `enabled` is true only when the admin switch is on **and** a key is set; the UI
-hides AI buttons otherwise.
+hides AI buttons otherwise. `models` are the ones offered (Haiku 5.5, Sonnet
+5.6, Opus 5.6). Sonnet 5.5 and Opus 5.5 are superseded: a request naming one
+still runs on it, and a stored default or guide model naming one reads, and
+runs, as its 5.6 successor.
 
 ### `GET /admin/ai` — system admin
 `{ enabled, keyConfigured, keyHint?, keySetAt?, keySetBy?, defaultModel, models, hourlyLimit, stats }`.
@@ -4388,7 +4391,7 @@ Ways, in this order, each filling only what the one before left empty:
 `qr` — the NBU payment QR code (a photo, or a picture inside the PDF);
 `pdf_text` — the PDF's own text, a value taken only when it is unambiguous
 (the supplier's block, one candidate, checksum holds); `model` — Claude
-Sonnet 5.5 over the PDF or the photos, one structured-output call, only while
+Sonnet 5.6 over the PDF or the photos, one structured-output call, only while
 the amount, IBAN, recipient code, document number or date is still missing.
 The call is logged in `ai_usage` as feature `payment_parse` with the draft
 id. A `.p7s` signature container is unpacked first (the upload is accepted
@@ -4551,7 +4554,7 @@ made in 1C included. Switched on by `payment_requests.check` (needs `onec_url`).
    are read (T6ab85690): a payment instruction attached after the money left
    carries the same sum, payee and IBAN. Only `payment` / `other` left → no
    invoice (`missing`), as with no file. Read by the request form's parser (NBU QR → PDF text →
-   Sonnet 5.5); for the check the model is always asked, since only it reads
+   Sonnet 5.6); for the check the model is always asked, since only it reads
    what the invoice is for (`subject`, briefly by position) — out of reach,
    the other fields still count and the subject stays unread.
 2. **Compare** in code: payee name (legal form ignored, one containing the

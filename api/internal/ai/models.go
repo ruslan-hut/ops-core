@@ -22,23 +22,50 @@ type Model struct {
 	OutputPerMTok float64 `json:"outputPerMTok"`
 }
 
-// Models is the allow-list, cheapest first. A request naming anything else
-// is rejected, so a client can't pick an arbitrary (or arbitrarily
-// expensive) model.
+// Models is what the pickers offer, cheapest first. A request naming a model
+// neither here nor in superseded is rejected, so a client can't pick an
+// arbitrary (or arbitrarily expensive) one.
 var Models = []Model{
 	{ID: "claude-haiku-5-5", Label: "Claude Haiku 5.5", InputPerMTok: 0.10, OutputPerMTok: 0.50},
-	{ID: "claude-sonnet-5-5", Label: "Claude Sonnet 5.5", InputPerMTok: 2.00, OutputPerMTok: 10.00},
-	{ID: "claude-opus-5-5", Label: "Claude Opus 5.5", InputPerMTok: 4.00, OutputPerMTok: 20.00},
+	{ID: "claude-sonnet-5-6", Label: "Claude Sonnet 5.6", InputPerMTok: 2.00, OutputPerMTok: 10.00},
+	{ID: "claude-opus-5-6", Label: "Claude Opus 5.6", InputPerMTok: 4.00, OutputPerMTok: 20.00},
+}
+
+// superseded are models no longer offered but still served: a feature may
+// stay pinned to one, and a stored setting naming one follows its successor
+// (CurrentModel).
+var superseded = []struct {
+	Model
+	successor string
+}{
+	{Model{ID: "claude-sonnet-5-5", Label: "Claude Sonnet 5.5", InputPerMTok: 2.00, OutputPerMTok: 10.00}, "claude-sonnet-5-6"},
+	{Model{ID: "claude-opus-5-5", Label: "Claude Opus 5.5", InputPerMTok: 4.00, OutputPerMTok: 20.00}, "claude-opus-5-6"},
 }
 
 // DefaultModel applies until an admin picks one.
-const DefaultModel = "claude-opus-5-5"
+const DefaultModel = "claude-opus-5-6"
 
-// FindModel looks a model up in the allow-list.
+// CurrentModel maps a superseded model id to the one offered in its place;
+// any other id comes back unchanged.
+func CurrentModel(id string) string {
+	for _, m := range superseded {
+		if m.ID == id {
+			return m.successor
+		}
+	}
+	return id
+}
+
+// FindModel looks a model up in the allow-list, superseded ones included.
 func FindModel(id string) (Model, bool) {
 	for _, m := range Models {
 		if m.ID == id {
 			return m, true
+		}
+	}
+	for _, m := range superseded {
+		if m.ID == id {
+			return m.Model, true
 		}
 	}
 	return Model{}, false

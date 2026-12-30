@@ -287,7 +287,7 @@ func TestMeterLimitsAndRecords(t *testing.T) {
 	if a, _ := e.Ask(context.Background(), tester, "tg:1", "де регламент?"); a.Kind != KindAnswered {
 		t.Fatalf("answer: %+v", a)
 	}
-	if len(meter.recorded) != 1 || meter.recorded[0] != "guide|ann@opscore.local|claude-opus-5-5|" {
+	if len(meter.recorded) != 1 || meter.recorded[0] != "guide|ann@opscore.local|claude-opus-5-6|" {
 		t.Fatalf("recorded: %v", meter.recorded)
 	}
 }

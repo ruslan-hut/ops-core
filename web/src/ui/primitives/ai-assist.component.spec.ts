@@ -4,7 +4,7 @@ import { AiAssistComponent, DsAiModelOption } from './ai-assist.component';
 
 const MODELS: DsAiModelOption[] = [
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
 ];
 
 describe('AiAssistComponent', () => {
@@ -16,7 +16,7 @@ describe('AiAssistComponent', () => {
     }).compileComponents();
     fixture = TestBed.createComponent(AiAssistComponent);
     fixture.componentRef.setInput('models', MODELS);
-    fixture.componentRef.setInput('value', 'claude-opus-5-5');
+    fixture.componentRef.setInput('value', 'claude-opus-5-6');
     fixture.detectChanges();
   });
 
