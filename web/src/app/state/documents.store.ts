@@ -296,8 +296,8 @@ export class DocumentsStore {
   }
 
   /** The sections a Markdown text would be saved as — the material editor's preview. */
-  previewMarkdown(markdown: string): Observable<{ sections: DocSection[]; warnings: string[] }> {
-    return this.api.post<{ sections: DocSection[]; warnings: string[] }>('/documents/markdown-preview', { markdown });
+  previewMarkdown(markdown: string, context?: HttpContext): Observable<{ sections: DocSection[]; warnings: string[] }> {
+    return this.api.post<{ sections: DocSection[]; warnings: string[] }>('/documents/markdown-preview', { markdown }, context);
   }
 
   create(body: Record<string, unknown>): Observable<DocWriteResult> {

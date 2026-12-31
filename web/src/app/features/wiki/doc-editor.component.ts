@@ -9,7 +9,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { DOC_LANGS } from '../../shared/doc-langs';
-import { DOC_CATEGORIES, DocCategory } from '../../state/documents.store';
+import { DOC_CATEGORIES, DocCategory, DocSection } from '../../state/documents.store';
 import { SectionsStore } from '../../state/sections.store';
 import { OrgStore } from '../../state/org.store';
 import {
@@ -20,6 +20,7 @@ import {
 import { rubricOptions } from '../../shared/wiki-rubrics';
 import { copyText } from '../../shared/clipboard';
 import { docAccessOptions, documentDraftAudience } from '../../shared/access';
+import { EditorAudienceComponent } from './editor-audience.component';
 import { DocAccessComponent } from './doc-access.component';
 import { WikiRubricsStore } from '../../state/wiki-rubrics.store';
 import { PermissionService } from '../../core/permissions.service';
@@ -27,7 +28,6 @@ import { PermissionService } from '../../core/permissions.service';
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
-import { TooltipDirective } from '../../../ui/primitives/tooltip.directive';
 import { BadgeComponent } from '../../../ui/primitives/badge.component';
 import { InputComponent } from '../../../ui/primitives/input.component';
 import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
@@ -52,8 +52,8 @@ type EditorMode = 'edit' | 'preview';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     NgTemplateOutlet, FormsModule, TranslateModule,
-    CardComponent, IconComponent, ButtonComponent, TooltipDirective, BadgeComponent, InputComponent, SelectComponent,
-    DocAccessComponent,
+    CardComponent, IconComponent, ButtonComponent, BadgeComponent, InputComponent, SelectComponent,
+    DocAccessComponent, EditorAudienceComponent,
     SegComponent, WikiSectionsComponent, FieldHelpDirective, HelpTipComponent, AutoGrowDirective
   ],
   template: `
@@ -104,6 +104,7 @@ type EditorMode = 'edit' | 'preview';
           <span class="de__count ds-tabular">{{ d.sections.length }}</span>
         </h2>
 
+        <span class="de__live" role="status">{{ moveNotice() }}</span>
         <div class="de__sections">
           @for (s of d.sections; track $index; let i = $index) {
             <ng-container *ngTemplateOutlet="slot; context: { $implicit: i }" />
@@ -121,21 +122,40 @@ type EditorMode = 'edit' | 'preview';
                 <span class="de__section-tools">
                   <button type="button" class="de__icon-btn" [attr.aria-label]="'wiki.import.moveUp' | translate"
                           (click)="move(i, -1)" [disabled]="i === 0"
-                          [dsTooltip]="i === 0 ? ('disabledReason.alreadyFirst' | translate) : ('wiki.import.moveUp' | translate)">
+                          [attr.title]="i === 0 ? ('disabledReason.alreadyFirst' | translate) : ('wiki.import.moveUp' | translate)">
                     <ds-icon name="arrow_upward" [size]="18" />
                   </button>
                   <button type="button" class="de__icon-btn" [attr.aria-label]="'wiki.import.moveDown' | translate"
                           (click)="move(i, 1)" [disabled]="i === d.sections.length - 1"
-                          [dsTooltip]="i === d.sections.length - 1 ? ('disabledReason.alreadyLast' | translate) : ('wiki.import.moveDown' | translate)">
+                          [attr.title]="i === d.sections.length - 1 ? ('disabledReason.alreadyLast' | translate) : ('wiki.import.moveDown' | translate)">
                     <ds-icon name="arrow_downward" [size]="18" />
                   </button>
                   <button type="button" class="de__icon-btn de__icon-btn--danger" [attr.aria-label]="'common.delete' | translate"
-                          [dsTooltip]="'common.delete' | translate" (click)="drop(i)">
+                          [attr.title]="'common.delete' | translate" (click)="drop(i)">
                     <ds-icon name="delete" [size]="18" />
                   </button>
                 </span>
               </div>
-              @if (editable(s)) {
+              @if (s.type === 'list' && s.checked?.length) {
+                @for (item of s.items; track $index; let j = $index) {
+                  <div class="de__item">
+                    <label class="de__tick">
+                      <input type="checkbox" [checked]="s.checked?.[j]"
+                             [attr.aria-label]="item || ('wiki.editor.item' | translate: { n: j + 1 })"
+                             (change)="changeItem(i, j, { checked: $any($event.target).checked })" />
+                    </label>
+                    <textarea rows="1" class="de__textarea" [dsAutoGrow]="item" [ngModel]="item"
+                              [attr.aria-label]="'wiki.editor.item' | translate: { n: j + 1 }"
+                              (ngModelChange)="changeItem(i, j, { text: $event })"></textarea>
+                    <button class="de__icon-btn de__icon-btn--danger" type="button"
+                            [attr.aria-label]="'wiki.editor.removeItem' | translate: { n: j + 1 }"
+                            (click)="removeItem(i, j)">
+                      <ds-icon name="remove" [size]="18" />
+                    </button>
+                  </div>
+                }
+                <ds-button variant="ghost" size="sm" (click)="addItem(i)">{{ 'wiki.editor.addItem' | translate }}</ds-button>
+              } @else if (editable(s)) {
                 <textarea
                   [class]="'de__textarea de__textarea--' + s.type"
                   rows="1"
@@ -182,7 +202,7 @@ type EditorMode = 'edit' | 'preview';
             <div class="de__slot">
               <button type="button" class="de__slot-btn" (click)="insertAt.set(i)"
                       [attr.aria-label]="'wiki.editor.insertHere' | translate"
-                      [dsTooltip]="'wiki.editor.insertHere' | translate">
+                      [attr.title]="'wiki.editor.insertHere' | translate">
                 <ds-icon name="add" [size]="16" />
               </button>
             </div>
@@ -190,7 +210,7 @@ type EditorMode = 'edit' | 'preview';
             <div class="de__slot de__slot--first">
               <button type="button" class="de__slot-btn" (click)="insertAt.set(0)"
                       [attr.aria-label]="'wiki.editor.insertFirst' | translate"
-                      [dsTooltip]="'wiki.editor.insertFirst' | translate">
+                      [attr.title]="'wiki.editor.insertFirst' | translate">
                 <ds-icon name="add" [size]="16" />
               </button>
             </div>
@@ -209,7 +229,7 @@ type EditorMode = 'edit' | 'preview';
               }
             </div>
             <button type="button" class="de__icon-btn" [attr.aria-label]="'common.close' | translate"
-                    [dsTooltip]="'common.close' | translate" (click)="insertAt.set(null)">
+                    [attr.title]="'common.close' | translate" (click)="insertAt.set(null)">
               <ds-icon name="close" [size]="18" />
             </button>
           </div>
@@ -230,7 +250,7 @@ type EditorMode = 'edit' | 'preview';
             @if (d.summary.trim()) {
               <p class="de__preview-summary">{{ d.summary }}</p>
             }
-            <op-wiki-sections [sections]="d.sections" [collapsible]="true" />
+            <op-wiki-sections [sections]="d.sections" [collapsible]="true" initialGroups="all" />
           </article>
         }
       }
@@ -275,7 +295,13 @@ type EditorMode = 'edit' | 'preview';
         </section>
       }
       <div class="ds-form__bar">
-        <ds-button variant="ghost" (click)="cancel.emit()">{{ cancelLabel() }}</ds-button>
+        @if (removed().length) {
+          <button type="button" class="de__restore" (click)="undoDrop()">
+            <ds-icon name="undo" [size]="16" />{{ 'wiki.editor.restore' | translate }}
+          </button>
+        }
+        <op-editor-audience [access]="d.access" [section]="d.section" [owner]="d.ownerUnitId" [readers]="d.readers" />
+        <ds-button variant="ghost" [disabled]="busy()" (click)="cancel.emit()">{{ cancelLabel() }}</ds-button>
         <ds-button variant="primary" [disabled]="!d.title.trim()" [disabledReason]="('disabledReason.titleRequired' | translate)"
                    [loading]="busy()" (click)="save.emit()">
           {{ 'wiki.import.commit' | translate }}
@@ -348,7 +374,17 @@ type EditorMode = 'edit' | 'preview';
       box-shadow: var(--shadow-card);
       min-width: 0;
     }
+    .de__live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .de__restore {
+      display: inline-flex; align-items: center; gap: 0.375rem; min-height: 40px;
+      background: none; border: 0; cursor: pointer; color: var(--accent); font: inherit; font-size: 0.8125rem;
+    }
+    .de__item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
+    .de__tick { display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; }
+    .de__tick input { width: 18px; height: 18px; accent-color: var(--accent); }
+    .de__section-tools .de__icon-btn--danger { margin-left: 0.5rem; }
     .de__section-head {
+      flex-wrap: wrap;
       display: flex;
       align-items: center;
       gap: 0.5rem;
@@ -418,20 +454,19 @@ type EditorMode = 'edit' | 'preview';
       opacity: 0;
       transition: opacity var(--motion-fast) var(--motion-ease);
     }
-    .de__slot--first { height: 1.25rem; }
+    .de__slot--first { height: 2rem; }
     .de__slot-btn {
       position: relative;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 24px;
-      height: 24px;
+      width: 28px;
+      height: 28px;
       border: none;
       border-radius: var(--radius-pill);
       background: var(--surface-sunken);
-      color: var(--text-muted);
+      color: var(--accent-soft-fg);
       cursor: pointer;
-      opacity: 0.45;
       transition: opacity var(--motion-fast) var(--motion-ease),
                   background var(--motion-fast) var(--motion-ease),
                   color var(--motion-fast) var(--motion-ease);
@@ -442,9 +477,10 @@ type EditorMode = 'edit' | 'preview';
       background: var(--accent);
       color: var(--accent-fg);
     }
-    @media (pointer: coarse) {
-      .de__slot { height: 2.25rem; }
-      .de__slot-btn { width: 32px; height: 32px; opacity: 0.8; }
+    @media (pointer: coarse), (max-width: 767.98px) {
+      .de__slot { height: 3rem; }
+      .de__slot-btn, .de__icon-btn { width: 44px; height: 44px; }
+      .de__toolbar { --seg-height: 40px; }
     }
 
     .de__picker {
@@ -631,13 +667,81 @@ export class DocEditorComponent {
     this.draft.update((d) => withCategory(d, category, this.sections.mine()));
   }
 
+  protected readonly moveNotice = signal('');
+  protected readonly removed = signal<{ index: number; section: DocSection }[]>([]);
+
+  private focusBlock(i: number, selector: string): void {
+    afterNextRender(() => {
+      const block = this.host.nativeElement.querySelector<HTMLElement>(`[data-sec="${i}"]`);
+      const control = block?.querySelector<HTMLElement>(selector) ??
+        block?.querySelector<HTMLElement>('textarea, .de__section-tools button:not(:disabled)');
+      control?.focus();
+    }, { injector: this.injector });
+  }
+
   protected move(i: number, delta: -1 | 1): void {
+    const target = i + delta;
+    const count = this.draft().sections.length;
+    if (target < 0 || target >= count) return;
+    this.insertAt.set(null);
     this.draft.update((d) => ({ ...d, sections: moveSection(d.sections, i, delta) }));
+    this.moveNotice.set(this.translate.instant('wiki.editor.moved', { n: target + 1, count }));
+    this.focusBlock(target, `.de__section-tools button:nth-child(${delta < 0 ? 1 : 2}):not(:disabled)`);
   }
 
   protected drop(i: number): void {
     this.insertAt.set(null);
+    const section = this.draft().sections[i];
+    this.removed.update(stack => [...stack, { index: i, section }]);
     this.draft.update((d) => ({ ...d, sections: removeSection(d.sections, i) }));
+    this.moveNotice.set(this.translate.instant('wiki.editor.deleted'));
+    this.focusBlock(Math.min(i, this.draft().sections.length - 1), 'textarea');
+  }
+
+  protected undoDrop(): void {
+    const last = this.removed().at(-1);
+    if (!last) return;
+    this.removed.update(stack => stack.slice(0, -1));
+    this.insertAt.set(null);
+    const index = Math.min(last.index, this.draft().sections.length);
+    this.draft.update(d => ({ ...d, sections: insertSection(d.sections, index, last.section) }));
+    this.moveNotice.set(this.translate.instant('wiki.editor.restored'));
+    this.focusBlock(index, 'textarea');
+  }
+
+  // A checklist item owns its tick. Never transfer a tick by line number.
+  private changeList(i: number, edit: (items: string[], checked: boolean[]) => void): void {
+    this.draft.update(d => {
+      const s = d.sections[i];
+      const items = [...(s.items ?? [])];
+      const checked = items.map((_, j) => !!s.checked?.[j]);
+      edit(items, checked);
+      return { ...d, sections: updateSection(d.sections, i, { items, checked }) };
+    });
+  }
+
+  protected changeItem(i: number, j: number, patch: { text?: string; checked?: boolean }): void {
+    this.changeList(i, (items, checked) => {
+      if (patch.text !== undefined) items[j] = patch.text;
+      if (patch.checked !== undefined) checked[j] = patch.checked;
+    });
+  }
+
+  protected addItem(i: number): void {
+    this.changeList(i, (items, checked) => {
+      items.push('');
+      checked.push(false);
+    });
+    this.focusBlock(i, '.de__item:last-of-type textarea');
+  }
+
+  protected removeItem(i: number, j: number): void {
+    if (this.draft().sections[i].items?.length === 1) return this.drop(i);
+    this.changeList(i, (items, checked) => {
+      items.splice(j, 1);
+      checked.splice(j, 1);
+    });
+    this.focusBlock(i, 'textarea');
   }
 
   protected editText(i: number, text: string): void {

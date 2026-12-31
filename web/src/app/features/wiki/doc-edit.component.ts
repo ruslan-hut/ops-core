@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, computed, inject, signal } from '@angular/core';
 import { Location } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -96,17 +96,21 @@ export class DocEditComponent {
     const d = this.draft();
     if (!d || !d.title.trim() || this.busy()) return;
     this.busy.set(true);
-    this.api.patch<{ document: PortalDocument; warnings: string[] }>(`/documents/${this.id}`, buildCommitPayload(d))
+    this.api.patch<{ document: PortalDocument; warnings: string[] }>(`/documents/${this.id}`, { ...buildCommitPayload(d), summary: d.summary.trim() })
       .subscribe({
         next: (res) => {
           this.busy.set(false);
           this.store.applyUpdated(res.document);
-          this.toast.success(this.translate.instant('wiki.import.committed'));
+          this.loaded.set(JSON.stringify(d));
           for (const w of res.warnings ?? []) {
             const key = importWarningKey(w);
             this.toast.warning(key ? this.translate.instant(key) : w);
           }
-          this.loaded.set(JSON.stringify(d));
+          if (this.dirty()) {
+            this.toast.warning(this.translate.instant('wiki.editor.newerEdits'));
+            return;
+          }
+          this.toast.success(this.translate.instant('wiki.import.committed'));
           this.leave();
         },
         error: (e) => {
@@ -116,15 +120,26 @@ export class DocEditComponent {
       });
   }
 
-  protected async cancel(): Promise<void> {
+  async canLeave(): Promise<boolean> {
+    if (this.busy()) return false;
     if (this.dirty()) {
       const ok = await this.dialogs.ask({
         message: this.translate.instant('wiki.editor.discardConfirm'),
         confirmLabel: this.translate.instant('wiki.editor.discard'),
         danger: true,
       });
-      if (!ok) return;
+      return ok;
     }
+    return true;
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.busy() || this.dirty()) event.preventDefault();
+  }
+
+  protected cancel(): void {
+    if (this.busy()) return;
     this.leave();
   }
 

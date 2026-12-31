@@ -1,4 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, ElementRef, Injector, afterNextRender, computed, effect, inject, signal } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ownFailure } from '../../core/api-error.interceptor';
 import { Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -12,6 +15,7 @@ import { OrgStore } from '../../state/org.store';
 import { WikiRubricsStore } from '../../state/wiki-rubrics.store';
 import { rubricOptions } from '../../shared/wiki-rubrics';
 import { docAccessOptions, documentDraftAudience } from '../../shared/access';
+import { EditorAudienceComponent } from '../wiki/editor-audience.component';
 import { DocAccessComponent } from '../wiki/doc-access.component';
 import { importErrorKey, importWarningKey } from '../wiki/doc-import.logic';
 import { WikiSectionsComponent } from '../wiki/wiki-sections.component';
@@ -35,6 +39,7 @@ interface MaterialDraft {
   summary: string;
   markdown: string;
   /** A wiki document's place and readers; unused for a project material. */
+  section?: string;
   rubricId: string;
   access: DocAccess;
   ownerUnitId: string;
@@ -55,7 +60,7 @@ interface MaterialDraft {
   selector: 'op-material-edit',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    FormsModule, TranslateModule, WikiSectionsComponent, DocAccessComponent,
+    FormsModule, TranslateModule, WikiSectionsComponent, DocAccessComponent, EditorAudienceComponent,
     ButtonComponent, CardComponent, InputComponent, PageComponent, SelectComponent, SegComponent,
     AutoGrowDirective, FieldHelpDirective, HelpTipComponent,
   ],
@@ -88,14 +93,24 @@ interface MaterialDraft {
         } @else {
           @if (previewing()) {
             <p class="me__muted">{{ 'common.loading' | translate }}</p>
+          } @else if (previewFailed()) {
+            <div role="alert">
+              <p>{{ 'wiki.editor.previewFailed' | translate }}</p>
+              <ds-button variant="secondary" (click)="setMode('preview')">{{ 'common.retry' | translate }}</ds-button>
+            </div>
           } @else {
+            @if (warnings().length) {
+              <ul role="status" class="me__warnings">
+                @for (warning of warnings(); track $index) { <li>{{ warning }}</li> }
+              </ul>
+            }
             <article class="me__preview">
               <h1 class="ds-h1 me__preview-title">{{ d.title || ('wiki.editor.untitled' | translate) }}</h1>
               @if (d.summary.trim()) {
                 <p class="me__preview-summary">{{ d.summary }}</p>
               }
               @if (preview().length) {
-                <op-wiki-sections [sections]="preview()" [collapsible]="true" />
+                <op-wiki-sections [sections]="preview()" [collapsible]="true" initialGroups="all" />
               } @else {
                 <p class="me__muted">{{ 'wiki.editor.noSections' | translate }}</p>
               }
@@ -108,16 +123,16 @@ interface MaterialDraft {
         <div class="ds-form__side">
           @if (mode() === 'edit') {
             <div class="me__props">
-              @if (!id && !wiki()) {
+              @if (!id() && !wiki()) {
                 <ds-select
                   [label]="'materials.project' | translate"
                   [help]="'fieldHelp.materials.project' | translate"
-                  [options]="projectOptions()"
+                  [options]="projectOptions()" [disabled]="busy()"
                   [placeholder]="'materials.pickProject' | translate"
                   [ngModel]="projectId()" (ngModelChange)="projectId.set($event)" />
               }
               @if (wiki() && rubricChoices().length) {
-                <ds-select
+                <ds-select class="me__rubric"
                   [label]="'wiki.import.metaRubric' | translate"
                   [help]="'fieldHelp.wikiDoc.rubric' | translate"
                   [options]="rubricChoices()"
@@ -129,17 +144,38 @@ interface MaterialDraft {
                 [help]="'fieldHelp.docImport.category' | translate"
                 [options]="categoryOptions()"
                 [ngModel]="d.category" (ngModelChange)="patch({ category: $event })" />
-              @if (wiki()) {
-                <op-doc-access
+              @if (wiki() && (id() || (rubricState() === 'ready' && validRubric()))) {
+                <op-doc-access [disabled]="!!d.section"
                   [options]="accessOptions()" [ownerOptions]="ownerOptions()" [audience]="audience()"
                   [access]="d.access" (accessChange)="setAccess($event)"
                   [ownerUnitId]="d.ownerUnitId" (ownerUnitIdChange)="touch({ ownerUnitId: $event })"
                   [readers]="d.readers" (readersChange)="touch({ readers: $event })" />
+                @if (d.section) {
+                  <p class="me__status">{{ 'wiki.import.accessBySection' | translate }}</p>
+                }
               }
             </div>
           }
           <div class="ds-form__bar">
-            <ds-button variant="ghost" (click)="cancel()">{{ 'common.cancel' | translate }}</ds-button>
+            @if (wiki()) {
+              @if (rubricState() === 'failed') {
+                <div role="alert" class="me__status">
+                  {{ 'wiki.catalog.rubricsFailed' | translate }}
+                  <button type="button" class="me__jump" (click)="loadRubrics()">{{ 'common.retry' | translate }}</button>
+                </div>
+              } @else if (!id() && rubricState() === 'pending') {
+                <span class="me__status" role="status">{{ 'common.loading' | translate }}</span>
+              } @else if (!id() && !validRubric()) {
+                @if (rubricChoices().length) {
+                  <button type="button" class="me__jump me__status" (click)="focusRubric()">{{ 'wiki.rubrics.required' | translate }}</button>
+                } @else {
+                  <span class="me__status" role="status">{{ 'wiki.rubrics.noOwnSections' | translate }}</span>
+                }
+              } @else {
+                <op-editor-audience [section]="d.section ?? ''" [access]="d.access" [owner]="d.ownerUnitId" [readers]="d.readers" />
+              }
+            }
+            <ds-button variant="ghost" [disabled]="busy()" (click)="cancel()">{{ 'common.cancel' | translate }}</ds-button>
             <ds-button variant="primary"
                        [disabled]="!canSave()" [disabledReason]="saveBlocker() | translate"
                        [loading]="busy()" (click)="save()">
@@ -159,6 +195,9 @@ interface MaterialDraft {
     </ds-page>
   `,
   styles: [`
+    .me__status { flex-basis: 100%; font-size: 0.8125rem; }
+    .me__jump { background: none; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer; min-height: 40px; }
+    .me__warnings { background: var(--priority-high-bg); padding: 0.75rem 1.75rem; border-radius: var(--radius-md); }
     .me__muted { margin: 0; color: var(--text-muted); }
 
     .me__props { display: flex; flex-direction: column; gap: 0.75rem; }
@@ -198,16 +237,23 @@ export class MaterialEditComponent {
   private readonly toast = inject(ToastService);
   private readonly dialogs = inject(ConfirmService);
 
-  protected readonly id = this.route.snapshot.paramMap.get('id') ?? '';
+  protected readonly id = signal(this.route.snapshot.paramMap.get('id') ?? '');
   protected readonly draft = signal<MaterialDraft | null>(null);
   protected readonly projectId = signal(this.route.snapshot.queryParamMap.get('project') ?? '');
   /** A wiki document rather than a project material: the /wiki routes say so
    *  for a new one; an existing one is when it serves no project. */
   protected readonly wiki = signal(this.route.snapshot.data['wiki'] === true);
   protected readonly titleKey = computed(() =>
-    this.wiki() ? (this.id ? 'wiki.editor.editTitle' : 'wiki.rubrics.newDocument') : (this.id ? 'materials.editTitle' : 'materials.newTitle'));
+    this.wiki() ? (this.id() ? 'wiki.editor.editTitle' : 'wiki.rubrics.newDocument') : (this.id() ? 'materials.editTitle' : 'materials.newTitle'));
   protected readonly mode = signal<Mode>('edit');
   protected readonly preview = signal<DocSection[]>([]);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private previewRequest?: Subscription;
+  protected readonly previewFailed = signal(false);
+  protected readonly warnings = signal<string[]>([]);
+  protected readonly rubricState = signal<'pending' | 'ready' | 'failed'>('pending');
   protected readonly previewing = signal(false);
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
@@ -215,9 +261,9 @@ export class MaterialEditComponent {
 
   constructor() {
     this.projects.load().subscribe({ error: () => undefined });
-    this.rubrics.load().subscribe({ error: () => undefined });
+    this.loadRubrics(false);
     this.org.ensureLoaded().subscribe({ error: () => undefined });
-    if (this.id) this.load();
+    if (this.id()) this.load();
     else this.start({
       title: '', category: '', summary: '', markdown: '',
       rubricId: this.wiki() ? this.route.snapshot.queryParamMap.get('rubric') ?? '' : '', access: '', ownerUnitId: '', readers: [],
@@ -226,12 +272,30 @@ export class MaterialEditComponent {
     effect(() => {
       const d = this.draft();
       const rb = this.rubrics.byId(d?.rubricId);
-      if (this.id || !this.wiki() || !d || this.accessTouched() || !rb) return;
+      if (this.id() || !this.wiki() || !d || this.accessTouched() || !rb) return;
       const next = { ...d, access: (rb.access ?? '') as DocAccess, ownerUnitId: rb.ownerUnitId ?? '', readers: rb.readers ?? [] };
       if (JSON.stringify(next) === JSON.stringify(d)) return;
-      this.loaded.set(JSON.stringify(next));
+      // Only the inherited access is pristine. Never accept text typed during loading.
+      const original = JSON.parse(this.loaded()) as MaterialDraft;
+      if (original.rubricId === d.rubricId) {
+        this.loaded.set(JSON.stringify({ ...original, access: next.access, ownerUnitId: next.ownerUnitId, readers: next.readers }));
+      }
       this.draft.set(next);
     });
+  }
+
+  protected loadRubrics(force = true): void {
+    this.rubricState.set('pending');
+    this.rubrics.load(force, ownFailure()).subscribe({
+      next: () => this.rubricState.set('ready'),
+      error: () => this.rubricState.set('failed'),
+    });
+  }
+
+  protected focusRubric(): void {
+    this.setMode('edit');
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLInputElement>('.me__rubric input')?.focus(),
+      { injector: this.injector });
   }
 
   private start(d: MaterialDraft): void {
@@ -240,13 +304,13 @@ export class MaterialEditComponent {
   }
 
   private load(): void {
-    this.docs.loadDoc(this.id).subscribe({
+    this.docs.loadDoc(this.id()).subscribe({
       next: (doc) => {
         this.wiki.set(!doc.projectIds?.length);
-        this.docs.markdown(this.id).subscribe({
+        this.docs.markdown(this.id()).subscribe({
           next: (markdown) => this.start({
             title: doc.title, category: doc.category ?? '', summary: doc.summary ?? '', markdown,
-            rubricId: doc.rubricId ?? '', access: doc.access ?? '', ownerUnitId: doc.ownerUnitId ?? '',
+            section: doc.section, rubricId: doc.rubricId ?? '', access: doc.access ?? '', ownerUnitId: doc.ownerUnitId ?? '',
             readers: doc.readers ?? [],
           }),
           error: () => this.failed.set(true),
@@ -295,7 +359,7 @@ export class MaterialEditComponent {
 
   protected readonly audience = computed(() => {
     const d = this.draft();
-    return d ? documentDraftAudience({ id: this.id, access: d.access, ownerUnitId: d.ownerUnitId, readers: d.readers }) : null;
+    return d ? documentDraftAudience({ id: this.id(), section: d.section, access: d.access, ownerUnitId: d.ownerUnitId, readers: d.readers }) : null;
   });
 
   protected readonly ownerOptions = computed<DsSelectOption[]>(() => {
@@ -307,11 +371,17 @@ export class MaterialEditComponent {
   });
 
   /** What keeps Save off, as an i18n key; '' when nothing does. */
+  protected readonly validRubric = computed(() => !!this.rubrics.byId(this.draft()?.rubricId));
   protected readonly saveBlocker = computed(() => {
     const d = this.draft();
+    if (!this.id() && this.wiki()) {
+      if (this.rubricState() === 'pending') return 'common.loading';
+      if (this.rubricState() === 'failed') return 'wiki.catalog.rubricsFailed';
+      if (d?.rubricId && !this.rubrics.byId(d.rubricId)) return 'wiki.rubrics.required';
+    }
     if (!d?.title.trim()) return 'disabledReason.titleRequired';
-    if (!this.id && !this.wiki() && !this.projectId()) return 'materials.projectRequired';
-    if (!this.id && this.wiki() && !d.rubricId) {
+    if (!this.id() && !this.wiki() && !this.projectId()) return 'materials.projectRequired';
+    if (!this.id() && this.wiki() && !d.rubricId) {
       return this.rubricChoices().length ? 'wiki.rubrics.required' : 'wiki.rubrics.noOwnSections';
     }
     if (this.wiki() && d.access === 'department' && !d.ownerUnitId) return 'wiki.import.errors.owner_required';
@@ -338,18 +408,26 @@ export class MaterialEditComponent {
   }
 
   protected setMode(m: Mode): void {
+    this.previewRequest?.unsubscribe();
+    this.preview.set([]);
+    this.warnings.set([]);
+    this.previewFailed.set(false);
     this.mode.set(m);
+    this.previewing.set(m === 'preview');
     if (m !== 'preview') return;
     const md = this.draft()?.markdown ?? '';
-    this.previewing.set(true);
-    this.docs.previewMarkdown(md).subscribe({
+    this.previewRequest = this.docs.previewMarkdown(md, ownFailure()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (res) => {
-        this.preview.set(res.sections);
+        this.preview.set(res.sections ?? []);
+        this.warnings.set((res.warnings ?? []).map(w => {
+          const key = importWarningKey(w);
+          return key ? this.i18n.t(key) : w;
+        }));
         this.previewing.set(false);
       },
       error: () => {
         this.previewing.set(false);
-        this.toast.danger(this.i18n.t('common.error'));
+        this.previewFailed.set(true);
       },
     });
   }
@@ -367,27 +445,35 @@ export class MaterialEditComponent {
       // Only what changed: the server checks every move of a section, unit or
       // audience against the author's rights.
       const was = JSON.parse(this.loaded() || '{}') as Partial<MaterialDraft>;
-      if (!this.id || d.rubricId !== was.rubricId) body['rubricId'] = d.rubricId;
-      if (!this.id || d.access !== was.access || d.ownerUnitId !== was.ownerUnitId ||
-          JSON.stringify(d.readers) !== JSON.stringify(was.readers)) {
+      if (!this.id() || d.rubricId !== was.rubricId) body['rubricId'] = d.rubricId;
+      // Omitting access on create lets the server apply the current rubric policy.
+      const writeAccess = this.id()
+        ? d.access !== was.access || d.ownerUnitId !== was.ownerUnitId || JSON.stringify(d.readers) !== JSON.stringify(was.readers)
+        : this.accessTouched();
+      if (writeAccess) {
         body['access'] = d.access || 'company';
-        body['ownerUnitId'] = d.access === 'department' ? d.ownerUnitId : (this.id ? was.ownerUnitId ?? '' : '');
+        body['ownerUnitId'] = d.access === 'department' ? d.ownerUnitId : (this.id() ? was.ownerUnitId ?? '' : '');
         if (d.access === 'people') body['readers'] = d.readers;
       }
-    } else if (!this.id) {
+    } else if (!this.id()) {
       body['projectIds'] = [this.projectId()];
     }
     this.busy.set(true);
-    const req = this.id ? this.docs.patch(this.id, body) : this.docs.create(body);
+    const req = this.id() ? this.docs.patch(this.id(), body) : this.docs.create(body);
     req.subscribe({
       next: (res) => {
         this.busy.set(false);
-        this.toast.success(this.i18n.t('wiki.import.committed'));
+        this.loaded.set(JSON.stringify(d));
+        if (!this.id()) this.id.set(res.document.id);
         for (const w of res.warnings ?? []) {
           const key = importWarningKey(w);
           this.toast.warning(key ? this.i18n.t(key) : w);
         }
-        this.loaded.set(JSON.stringify(d));
+        if (this.dirty()) {
+          this.toast.warning(this.i18n.t('wiki.editor.newerEdits'));
+          return;
+        }
+        this.toast.success(this.i18n.t('wiki.import.committed'));
         this.leave(res.document.id);
       },
       error: (e) => {
@@ -397,16 +483,27 @@ export class MaterialEditComponent {
     });
   }
 
-  protected async cancel(): Promise<void> {
+  async canLeave(): Promise<boolean> {
+    if (this.busy()) return false;
     if (this.dirty()) {
       const ok = await this.dialogs.ask({
         message: this.i18n.t('wiki.editor.discardConfirm'),
         confirmLabel: this.i18n.t('wiki.editor.discard'),
         danger: true,
       });
-      if (!ok) return;
+      return ok;
     }
-    this.leave(this.id);
+    return true;
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.busy() || this.dirty()) event.preventDefault();
+  }
+
+  protected cancel(): void {
+    if (this.busy()) return;
+    this.leave(this.id());
   }
 
   /** Back where the editor was opened from; with no page before it, to the

@@ -271,7 +271,14 @@ export function withSectionText(s: DocSection, text: string): DocSection {
   if (s.type === 'list') {
     const items = text.split('\n').map((l) => l.trim()).filter(Boolean);
     if (!s.checked?.length) return { ...s, items };
-    const checked = items.map((_, i) => s.checked?.[i] ?? false);
+    // Bulk edits can reorder rows. Match each occurrence once, including duplicates.
+    const ticks = new Map<string, boolean[]>();
+    (s.items ?? []).forEach((item, i) => {
+      const key = item.trim();
+      if (!ticks.has(key)) ticks.set(key, []);
+      ticks.get(key)!.push(s.checked?.[i] ?? false);
+    });
+    const checked = items.map(item => ticks.get(item)?.shift() ?? false);
     return { ...s, items, checked };
   }
   return { ...s, text };

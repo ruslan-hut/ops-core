@@ -230,12 +230,14 @@ export const routes: Routes = [
       },
       {
         path: 'projects/materials/new',
+        canDeactivate: [(page: import('./features/projects/material-edit.component').MaterialEditComponent) => page.canLeave()],
         data: { hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },
       {
         path: 'projects/materials/:id/edit',
+        canDeactivate: [(page: import('./features/projects/material-edit.component').MaterialEditComponent) => page.canLeave()],
         data: { hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
@@ -367,18 +369,21 @@ export const routes: Routes = [
       // only the caller's own sections.
       {
         path: 'wiki/new',
+        canDeactivate: [(page: import('./features/projects/material-edit.component').MaterialEditComponent) => page.canLeave()],
         data: { wiki: true, hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },
       {
         path: 'wiki/doc/:id/write',
+        canDeactivate: [(page: import('./features/projects/material-edit.component').MaterialEditComponent) => page.canLeave()],
         data: { wiki: true, hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },
       {
         path: 'wiki/doc/:id/edit',
+        canDeactivate: [(page: import('./features/wiki/doc-edit.component').DocEditComponent) => page.canLeave()],
         canActivate: [chiefOrAdminGuard],
         data: { hideFab: true },
         loadComponent: () =>

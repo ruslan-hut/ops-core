@@ -184,6 +184,8 @@ describe('doc-import.logic', () => {
 
   it('withSectionText keeps a checklist\'s ticks one per item', () => {
     const s: DocSection = { type: 'list', items: ['a', 'b'], checked: [true, false] };
+    expect(withSectionText(s, 'b').checked).toEqual([false]);
+    expect(withSectionText(s, 'b\na\na').checked).toEqual([false, true, false]);
     expect(withSectionText(s, 'a').checked).toEqual([true]);
     expect(withSectionText(s, 'a\nb\nc').checked).toEqual([true, false, false]);
     expect(withSectionText({ type: 'list', items: ['a'] }, 'a\nb').checked).toBeUndefined();

@@ -2982,7 +2982,7 @@
       "deleted": "Document deleted.",
       "statuses": {
         "imported": "Imported",
-        "manual": "Manual",
+        "manual": "Written manually",
         "link_only": "Link only",
         "none": "Not imported"
       },
@@ -3005,7 +3005,7 @@
         "review": "Review",
         "other": "Other"
       },
-      "sectionOpen": "Open to everyone",
+      "sectionOpen": "No section restrictions",
       "sectionClosed": "Only people with section access can read this",
       "access": {
         "company": "Whole company",
@@ -3085,7 +3085,7 @@
       "metaTitle": "Title",
       "metaSummary": "Summary",
       "metaLang": "Content language",
-      "metaStatus": "Status",
+      "metaStatus": "How it was added",
       "pasteLabel": "Paste the document text (Markdown supported)",
       "pasteRun": "Parse",
       "uploadLabel": "Upload a file: DOCX, PDF, Markdown, TXT or HTML",
@@ -3140,12 +3140,12 @@
       "moveUp": "Move section up",
       "moveDown": "Move section down",
       "metaCategory": "Category",
-      "metaSection": "Section",
+      "metaSection": "Section restriction",
       "metaOwner": "Owner unit",
       "ownerNone": "Not set",
       "metaAccess": "Who reads it",
       "accessBySection": "The restricted section decides who reads it.",
-      "metaRubric": "Wiki section",
+      "metaRubric": "Wiki category",
       "rubricAuto": "Automatic",
       "forProject": "What you import becomes a material of \"{name}\"."
     },
@@ -3210,6 +3210,16 @@
       "opensNewTab": "opens in a new tab"
     },
     "editor": {
+      "audience": "Content visible to:",
+      "newerEdits": "Earlier version saved. Save again to include your latest changes.",
+      "previewFailed": "Preview failed. Your text is still in the editor.",
+      "item": "Item {n}",
+      "removeItem": "Remove item {n}",
+      "addItem": "Add item",
+      "restore": "Restore section",
+      "deleted": "Section removed. You can restore it beside Save.",
+      "restored": "Section restored.",
+      "moved": "Section moved to position {n} of {count}.",
       "editTitle": "Edit document",
       "modeLabel": "Editor mode",
       "modeEdit": "Edit",
