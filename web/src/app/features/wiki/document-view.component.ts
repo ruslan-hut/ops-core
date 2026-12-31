@@ -1,9 +1,10 @@
-import { Component, Injector, afterNextRender, computed, effect, inject, signal, untracked } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked } from '@angular/core';
+import { DatePipe, Location } from '@angular/common';
+import { ActivatedRoute, NavigationStart, Params, Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { map } from 'rxjs';
+import { Subscription, filter, map } from 'rxjs';
+import { ownFailure } from '../../core/api-error.interceptor';
 
 import { DocumentsStore, PortalDocument, docIcon, isEmojiIcon } from '../../state/documents.store';
 import { normalizeDocUrl } from '../../state/doc-url';
@@ -16,6 +17,7 @@ import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { DsMenuAction, MoreMenuComponent } from '../../../ui/primitives/more-menu.component';
+import { ModalComponent } from '../../../ui/primitives/modal.component';
 import { PageComponent } from '../../../ui/primitives/page.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
@@ -43,12 +45,12 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
   standalone: true,
   imports: [
     DatePipe, RouterLink, TranslateModule,
-    BadgeComponent, CardComponent, IconComponent, ButtonComponent, MoreMenuComponent, PageComponent,
+    BadgeComponent, CardComponent, IconComponent, ButtonComponent, MoreMenuComponent, PageComponent, ModalComponent,
     WikiSectionsComponent, DocAccessBadgeComponent, AccessBlockComponent, WhoSeesComponent,
     DocReadsTableComponent, SegComponent, DocVersionsEditorComponent
   ],
   template: `
-    <ds-page [heading]="doc()?.title ?? ''" [back]="{ label: 'wiki.title' | translate, link: '/wiki' }">
+    <ds-page [heading]="doc()?.title ?? ''" [back]="{ label: 'wiki.title' | translate, link: '/wiki', query: catalogQuery }">
       @if (versions().length) {
         <ds-seg ngProjectAs="[ds-page-views]" [inline]="true" [manual]="true"
                 [options]="versions()" [value]="id()"
@@ -67,6 +69,12 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
         </div>
       }
 
+      @if (store.error()) {
+        <div class="wd__missing" role="alert">
+          {{ 'wiki.reader.versionsFailed' | translate }}
+          <ds-button size="sm" variant="secondary" (click)="loadVersions()">{{ 'common.retry' | translate }}</ds-button>
+        </div>
+      }
       @if (doc(); as d) {
         <div class="ds-record">
         <div class="ds-record__main">
@@ -75,14 +83,20 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
             <div class="dv__panel-head">
               <h2 id="dv-reads" class="ds-h3 dv__panel-title" tabindex="-1">{{ 'docReads.heading' | translate }}</h2>
               <ds-button variant="ghost" size="toolbar" [ariaLabel]="'common.close' | translate" [title]="'common.close' | translate"
-                         (click)="readsOpen.set(false)">
+                         (click)="closeReads()">
                 <ds-icon name="close" [size]="18" />
               </ds-button>
             </div>
-            @if (reads(); as rows) {
+            @let rows = reads();
+            @if (readsFailed()) {
+              <div class="wd__missing" role="alert">
+                {{ 'wiki.reader.readsFailed' | translate }}
+                <ds-button variant="secondary" size="sm" (click)="showReads(d)">{{ 'common.retry' | translate }}</ds-button>
+              </div>
+            } @else if (rows) {
               <op-doc-reads-table [rows]="rows" />
             } @else {
-              <p class="wd__loading">{{ 'common.loading' | translate }}</p>
+              <p class="wd__loading" role="status">{{ 'common.loading' | translate }}</p>
             }
           </ds-card>
         }
@@ -130,12 +144,14 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
             </div>
           </ds-card>
         } @else {
-          <op-wiki-sections [sections]="d.sections ?? []" [collapsible]="true" />
+          <op-wiki-sections [sections]="d.sections ?? []" [collapsible]="true"
+                            [initialGroups]="readingGroups.get(d.id) ?? 'all'"
+                            (groupsChanged)="readingGroups.set(d.id, $event)" />
         }
         </div>
         </div>
 
-        <aside class="ds-record__side">
+        <aside class="ds-record__side" [attr.aria-label]="'wiki.reader.properties' | translate">
           <ds-card padding="md">
             <dl class="ds-props">
               <dt>{{ 'wiki.docs.props.type' | translate }}</dt>
@@ -203,7 +219,7 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
           <p class="wd__missing" role="alert">
             <ds-icon name="error" [size]="20" />
             {{ 'wiki.errors.load_failed' | translate }}
-            <ds-button variant="secondary" size="sm" (click)="fetch(id())">
+            <ds-button variant="secondary" size="sm" (click)="retryLoad()">
               {{ 'common.retry' | translate }}
             </ds-button>
           </p>
@@ -213,9 +229,27 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
              document — "not found" there would be a lie. -->
         <p class="wd__loading">{{ 'common.loading' | translate }}</p>
       }
+      @if (manualCopy(); as text) {
+        <ds-modal [open]="true" [ariaLabel]="'wiki.reader.manual' | translate" (closed)="manualCopy.set('')">
+          <div class="ds-modal__body">
+            <label>{{ 'wiki.reader.manual' | translate }}
+              <textarea #source class="dv__copy" readonly [value]="text" (focus)="source.select()"></textarea>
+            </label>
+          </div>
+          <div class="ds-modal__footer">
+            <ds-button (click)="manualCopy.set('')">{{ 'common.close' | translate }}</ds-button>
+          </div>
+        </ds-modal>
+      }
     </ds-page>
   `,
   styles: [`
+    ds-page { --page-title-wrap: balance; }
+    .dv__copy { display: block; width: 100%; min-height: 7rem; margin-top: 0.75rem; background: var(--surface-sunken); color: var(--text-primary); }
+    @media (max-width: 767.98px) {
+      ds-seg { --seg-height: 40px; --seg-min-width: 40px; }
+      .ds-record__main .dv__text { gap: 0.75rem; }
+    }
     /* A readable line; the page itself keeps the full width. */
     .dv__text { display: flex; flex-direction: column; gap: 1.25rem; max-width: 48rem; min-width: 0; }
     .wd__loading { color: var(--text-muted); margin: 0; }
@@ -327,6 +361,19 @@ export class DocumentViewComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly api = inject(ApiService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  protected readonly catalogQuery: Params | undefined =
+    this.router.getCurrentNavigation()?.extras.state?.['wikiQuery'] ??
+    (inject(Location).getState() as { wikiQuery?: Params } | null)?.wikiQuery;
+  protected readonly readingGroups = new Map<string, ReadonlySet<number>>();
+  private readonly positions = new Map<string, number>();
+  private restoredId = '';
+  private readonly retry = signal(0);
+  private readsRequest?: Subscription;
+  private copyRequest?: Subscription;
+  private copyGeneration = 0;
+  private copyToast?: number;
+  protected readonly manualCopy = signal('');
   private readonly toast = inject(ToastService);
   private readonly translate = inject(TranslateService);
   private readonly dialogs = inject(ConfirmService);
@@ -375,14 +422,14 @@ export class DocumentViewComponent {
   }
 
   protected openVersion(id: string): void {
-    this.router.navigate(['/wiki/doc', id]);
+    this.router.navigate(['/wiki/doc', id], { state: { wikiQuery: this.catalogQuery } });
   }
 
   protected readonly confirming = signal(false);
   protected confirmTranslation(d: PortalDocument): void {
     if (this.confirming()) return;
     this.confirming.set(true);
-    this.store.confirmTranslation(d.id).subscribe({
+    this.store.confirmTranslation(d.id, ownFailure()).subscribe({
       next: () => {
         this.confirming.set(false);
         this.toast.success(this.translate.instant('wiki.versions.confirmed'));
@@ -391,7 +438,7 @@ export class DocumentViewComponent {
         this.confirming.set(false);
         // Someone else has dealt with it: the list shows how it stands.
         if (e?.error?.code === 'not_stale') this.store.reload();
-        else this.toast.danger(this.translate.instant('common.error'));
+        else this.toast.danger(this.translate.instant('wiki.reader.confirmFailed'));
       },
     });
   }
@@ -407,6 +454,7 @@ export class DocumentViewComponent {
   /** The read journal of a closed document, for whoever edits it: loaded on
    *  first open; undefined while loading. */
   protected readonly readsOpen = signal(false);
+  protected readonly readsFailed = signal(false);
   protected readonly reads = signal<DocRead[] | undefined>(undefined);
   /** Not open to the whole company: its reads are journaled. */
   protected closed(d: PortalDocument): boolean {
@@ -420,16 +468,20 @@ export class DocumentViewComponent {
   /** Opens the journal above the text and goes to it: the menu is in reach
    *  from anywhere down the document. */
   protected showReads(d: PortalDocument): void {
+    this.closeReads();
     this.readsOpen.set(true);
     afterNextRender(() => document.getElementById('dv-reads')?.focus(), { injector: this.injector });
-    this.reads.set(undefined);
-    this.api.get<DocRead[]>(`/documents/${d.id}/reads`).subscribe({
-      next: (rows) => this.reads.set(rows),
-      error: () => {
-        this.readsOpen.set(false);
-        this.toast.danger(this.translate.instant('common.error'));
-      }
+    this.readsRequest = this.api.get<DocRead[]>(`/documents/${d.id}/reads`, undefined, ownFailure()).subscribe({
+      next: rows => this.reads.set(rows),
+      error: () => this.readsFailed.set(true),
     });
+  }
+
+  protected closeReads(): void {
+    this.readsRequest?.unsubscribe();
+    this.readsOpen.set(false);
+    this.readsFailed.set(false);
+    this.reads.set(undefined);
   }
 
   protected audience(d: PortalDocument): string {
@@ -459,60 +511,101 @@ export class DocumentViewComponent {
     return markClass(this.projects.byId(id)?.color);
   }
 
+  private cancelCopy(): void {
+    this.copyGeneration++;
+    if (this.copyToast !== undefined) this.toast.dismiss(this.copyToast);
+    this.copyToast = undefined;
+    this.copyRequest?.unsubscribe();
+    this.copyingMd.set(false);
+    this.manualCopy.set('');
+  }
+
   protected copyLink(d: PortalDocument): void {
-    const url = `${location.origin}/wiki/doc/${d.id}`;
-    this.copy(url, 'materials.linkCopied');
+    this.cancelCopy();
+    this.copy(`${location.origin}/wiki/doc/${d.id}`, this.translate.instant('materials.linkCopied'));
   }
 
   protected copyMarkdown(d: PortalDocument): void {
+    this.cancelCopy();
     this.copyingMd.set(true);
-    this.store.markdown(d.id).subscribe({
-      next: (md) => {
+    const done = this.translate.instant('wiki.reader.copied', { title: d.title, lang: langLabel(this.lang(d)) });
+    this.copyRequest = this.store.markdown(d.id, ownFailure()).subscribe({
+      next: md => {
         this.copyingMd.set(false);
-        this.copy(`# ${d.title}\n\n${md}`, 'materials.markdownCopied');
+        this.copy(`# ${d.title}\n\n${md}`, done);
       },
       error: () => {
         this.copyingMd.set(false);
-        this.toast.danger(this.translate.instant('common.error'));
+        this.copyToast = this.toast.danger(this.translate.instant('wiki.reader.markdownFailed'));
       }
     });
   }
 
-  private copy(text: string, doneKey: string): void {
-    copyText(text).then((ok) => ok
-      ? this.toast.success(this.translate.instant(doneKey))
-      : this.toast.danger(this.translate.instant('common.error')));
+  private copy(text: string, done: string): void {
+    const generation = this.copyGeneration;
+    copyText(text).then(ok => {
+      if (generation !== this.copyGeneration) return;
+      if (ok) this.copyToast = this.toast.success(done);
+      else this.manualCopy.set(text);
+    });
+  }
+
+  protected loadVersions(force = true): void {
+    this.store.load(force, ownFailure()).subscribe({ error: () => undefined });
   }
 
   constructor() {
     // The meta list powers in-portal link resolution inside the body —
     // make sure it's there when the reader is opened by direct URL.
-    this.store.load().subscribe();
+    this.loadVersions(false);
     this.projects.load().subscribe({ error: () => undefined });
     inject(OrgStore).ensureLoaded().subscribe({ error: () => undefined });
+    // NavigationEnd resets the shell's scroll. Record the old position first.
+    this.router.events.pipe(filter(e => e instanceof NavigationStart), takeUntilDestroyed()).subscribe(() => {
+      const main = this.host.nativeElement.closest('main');
+      if (main && this.doc()) this.positions.set(this.id(), main.scrollTop);
+    });
     // Another version opens in this same page: what was open was the last one's.
     effect(() => {
       this.id();
       untracked(() => {
+        this.restoredId = '';
         this.accessOpen.set(false);
-        this.readsOpen.set(false);
-        this.reads.set(undefined);
+        this.closeReads();
+        this.cancelCopy();
         this.versionsOpen.set(false);
       });
     });
-    effect(() => {
+    effect((onCleanup) => {
       const id = this.id();
-      if (!id || this.store.doc(id) || this.removing()) return;
-      this.fetch(id);
+      if (!id || this.removing()) return;
+      if (!this.doc()) {
+        this.retry();
+        this.loadState.set('pending');
+        const request = this.store.loadDoc(id, ownFailure()).subscribe({
+          error: e => this.loadState.set(e?.status === 404 ? 'notFound' : 'error'),
+        });
+        onCleanup(() => request.unsubscribe());
+        return;
+      }
+      if (this.restoredId === id) return;
+      this.restoredId = id;
+      const top = this.positions.get(id);
+      if (top !== undefined) {
+        afterNextRender(() => {
+          if (this.id() === id) this.host.nativeElement.closest('main')?.scrollTo({ top, behavior: 'instant' });
+        }, { injector: this.injector });
+      }
     });
   }
 
-  protected fetch(id: string): void {
-    if (!id) return;
-    this.loadState.set('pending');
-    this.store.loadDoc(id).subscribe({
-      error: (e) => this.loadState.set(e?.status === 404 ? 'notFound' : 'error')
-    });
+  ngOnDestroy(): void {
+    this.closeReads();
+    this.cancelCopy();
+  }
+
+  protected retryLoad(): void {
+    this.retry.update(value => value + 1);
   }
 
   /** Material Symbol for the header. A Notion emoji icon is replaced by the
@@ -574,7 +667,7 @@ export class DocumentViewComponent {
     });
     if (!ok) return;
     this.reverting.set(true);
-    this.api.patch<{ document: PortalDocument; warnings: string[] }>(`/documents/${d.id}`, { status: 'link_only' })
+    this.api.patch<{ document: PortalDocument; warnings: string[] }>(`/documents/${d.id}`, { status: 'link_only' }, ownFailure())
       .subscribe({
         next: (res) => {
           this.reverting.set(false);
@@ -583,7 +676,7 @@ export class DocumentViewComponent {
         },
         error: () => {
           this.reverting.set(false);
-          this.toast.danger(this.translate.instant('common.error'));
+          this.toast.danger(this.translate.instant('wiki.reader.linkOnlyFailed'));
         }
       });
   }
@@ -596,7 +689,7 @@ export class DocumentViewComponent {
     });
     if (!ok || this.removing()) return;
     this.removing.set(true);
-    this.api.delete<void>(`/documents/${d.id}`).subscribe({
+    this.api.delete<void>(`/documents/${d.id}`, ownFailure()).subscribe({
       next: () => {
         // `removing` stays set: the page is leaving, and it stops the load
         // effect from re-fetching the id applyDeleted just evicted.
@@ -606,7 +699,7 @@ export class DocumentViewComponent {
       },
       error: () => {
         this.removing.set(false);
-        this.toast.danger(this.translate.instant('common.error'));
+        this.toast.danger(this.translate.instant('wiki.reader.deleteFailed'));
       }
     });
   }

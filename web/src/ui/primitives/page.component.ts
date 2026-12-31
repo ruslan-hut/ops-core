@@ -115,7 +115,7 @@ export function paneWidth(area: number): number {
     .ds-page__col > :not(.ds-page__head) :where(a, button, input, select, textarea, [tabindex], [data-record]) {
       scroll-margin-top: calc(var(--page-head, 0px) + var(--page-pin, 0.5rem));
     }
-    .ds-page__title { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+    .ds-page__title { text-wrap: var(--page-title-wrap, wrap); margin: 0; min-width: 0; overflow-wrap: anywhere; }
     .ds-page__title:focus { outline: none; }
     .ds-page__space { flex: 1 1 0; }
     .ds-page__slot { display: none; }

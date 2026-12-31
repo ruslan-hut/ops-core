@@ -260,8 +260,8 @@ export class DocumentsStore {
     return this.api.get<DocSearchHit[]>('/documents/search', { q }, context);
   }
 
-  loadDoc(id: string): Observable<PortalDocument> {
-    return this.api.get<PortalDocument>(`/documents/${id}`).pipe(
+  loadDoc(id: string, context?: HttpContext): Observable<PortalDocument> {
+    return this.api.get<PortalDocument>(`/documents/${id}`, undefined, context).pipe(
       tap((d) => this._docs.update((m) => new Map(m).set(id, d)))
     );
   }
@@ -291,8 +291,8 @@ export class DocumentsStore {
   }
 
   /** A document's content as Markdown (GET /documents/:id?format=markdown). */
-  markdown(id: string): Observable<string> {
-    return this.api.getBlob(`/documents/${id}?format=markdown`).pipe(switchMap((b) => from(b.text())));
+  markdown(id: string, context?: HttpContext): Observable<string> {
+    return this.api.getBlob(`/documents/${id}?format=markdown`, context).pipe(switchMap((b) => from(b.text())));
   }
 
   /** The sections a Markdown text would be saved as — the material editor's preview. */
@@ -315,8 +315,8 @@ export class DocumentsStore {
   }
 
   /** An editor's word that a translation is up to date with the Ukrainian text. */
-  confirmTranslation(id: string): Observable<DocumentMeta[]> {
-    return this.api.post<unknown>(`/documents/${id}/translation-confirmed`, {}).pipe(switchMap(() => this.load(true)));
+  confirmTranslation(id: string, context?: HttpContext): Observable<DocumentMeta[]> {
+    return this.api.post<unknown>(`/documents/${id}/translation-confirmed`, {}, context).pipe(switchMap(() => this.load(true, context)));
   }
 
   /** Binds a document to a project. */

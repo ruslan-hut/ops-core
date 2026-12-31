@@ -2929,6 +2929,19 @@
     }
   },
   "wiki": {
+    "reader": {
+      "properties": "Document details",
+      "checked": "Completed.",
+      "unchecked": "Incomplete.",
+      "readsFailed": "Could not load the read history.",
+      "versionsFailed": "Could not load language versions.",
+      "copied": "Copied Markdown for “{title}” ({lang}).",
+      "manual": "Automatic copying failed. Select and copy the contents of this field.",
+      "markdownFailed": "Could not load Markdown. Try copying again from the document menu.",
+      "confirmFailed": "Could not confirm the translation. Check its status and try again.",
+      "linkOnlyFailed": "Could not switch to link only. Refresh the document and try again.",
+      "deleteFailed": "Could not delete the document. Refresh the page and check your permissions."
+    },
     "title": "Wiki",
     "lede": "In-app handbook: how OpsCore’s rules connect to the methodology behind them. Each page links to the parts of the system it shapes.",
     "open": "Open",
@@ -2993,18 +3006,18 @@
         "other": "Other"
       },
       "sectionOpen": "Open to everyone",
-      "sectionClosed": "Closed: only people the section is open to see this document",
+      "sectionClosed": "Only people with section access can read this",
       "access": {
         "company": "Whole company",
         "department": "Owner department",
         "project": "Project people",
         "projectShort": "Project",
-        "departmentTitle": "Department document: only the department and its heads read it",
-        "projectTitle": "Project material: only the project's people and its department read it; a closed project's material, only its members",
+        "departmentTitle": "Department members and their managers can read this",
+        "projectTitle": "Project members and their department can read this. Closed projects limit access to members.",
         "chiefsShort": "Chiefs",
-        "chiefsTitle": "A document for chiefs: only unit heads and its author read it",
+        "chiefsTitle": "Unit heads and the author can read this",
         "peopleShort": "Chosen people",
-        "peopleTitle": "A document for chosen people: only they and its author read it",
+        "peopleTitle": "Selected people and the author can read this",
         "readers": "Who reads it",
         "addReader": "Add a person"
       },

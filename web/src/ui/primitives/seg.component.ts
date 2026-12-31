@@ -81,7 +81,7 @@ export interface DsSegOption<T = string> {
       align-items: center;
       justify-content: center;
       gap: 0.25rem;
-      min-width: 0; min-height: var(--seg-height, auto);
+      min-width: var(--seg-min-width, 0); min-height: var(--seg-height, auto);
       padding: 0.3125rem 0.5rem;
       background: transparent;
       border: none;

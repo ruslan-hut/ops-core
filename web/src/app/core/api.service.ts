@@ -61,8 +61,8 @@ export class ApiService {
 
   /** GET returning a binary blob — file downloads behind the JWT (an <a href>
    *  cannot carry the Authorization header). */
-  getBlob(path: string): Observable<Blob> {
-    return this.http.get(this.base + path, { responseType: 'blob' });
+  getBlob(path: string, context?: HttpContext): Observable<Blob> {
+    return this.http.get(this.base + path, { responseType: 'blob', context });
   }
 
   /** GET of a file the server names (Content-Disposition), for downloads

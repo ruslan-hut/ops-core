@@ -343,7 +343,7 @@ const CONTENT_DEBOUNCE_MS = 250;
               <a class="cat__row-title" [href]="r.primary.url" target="_blank" rel="noopener"
                  [attr.aria-label]="r.title + ' — ' + ('wiki.catalog.opensNewTab' | translate)">{{ r.title }}</a>
             } @else {
-              <a class="cat__row-title" [routerLink]="r.primary.link">{{ r.title }}</a>
+              <a class="cat__row-title" [routerLink]="r.primary.link" [state]="catalogState()">{{ r.title }}</a>
             }
             @for (v of r.variants; track v.id) {
               @if (v.external) {
@@ -351,7 +351,7 @@ const CONTENT_DEBOUNCE_MS = 250;
                    [attr.aria-label]="variantTitle(v) + ' — ' + ('wiki.catalog.opensNewTab' | translate)">{{ v.variant }}
                   @if (v.doc?.translationStaleSince) { <ds-icon class="cat__stale" name="update" [size]="14" /> }</a>
               } @else {
-                <a class="cat__variant" [routerLink]="v.link" [attr.title]="variantTitle(v)" [attr.aria-label]="variantTitle(v)">{{ v.variant }}
+                <a class="cat__variant" [routerLink]="v.link" [state]="catalogState()" [attr.title]="variantTitle(v)" [attr.aria-label]="variantTitle(v)">{{ v.variant }}
                   @if (v.doc?.translationStaleSince) { <ds-icon class="cat__stale" name="update" [size]="14" /> }</a>
               }
             }
@@ -532,6 +532,12 @@ export class WikiComponent {
   private readonly perms = inject(PermissionService);
   private readonly dialogs = inject(ConfirmService);
   private readonly toast = inject(ToastService);
+  protected readonly catalogState = computed(() => ({
+    wikiQuery: {
+      q: this.query() || null, shelf: this.shelf() || null, type: this.type() || null,
+      src: this.source() || null, content: this.contentOnly() ? '1' : null,
+    },
+  }));
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly translate = inject(TranslateService);
   /** Bumps once a language's dictionary is in, not when the switch starts —

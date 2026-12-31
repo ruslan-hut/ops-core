@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, TemplateRef, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, TemplateRef, computed, inject, input, linkedSignal, output } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
@@ -28,20 +28,24 @@ export type AnySection = WikiSection | DocSection;
   imports: [NgTemplateOutlet, RouterLink, TranslateModule, CardComponent, IconComponent, FileSrcDirective, MermaidComponent],
   template: `
     <article class="wd__body">
-      @if (collapsible() && groupCount() > 0) {
-        <button class="wd__expand-all" type="button" (click)="toggleAll()">
-          <ds-icon [name]="allOpen() ? 'unfold_less' : 'unfold_more'" [size]="16" />
-          <span>{{ (allOpen() ? 'wiki.docs.collapseAll' : 'wiki.docs.expandAll') | translate }}</span>
-        </button>
-      }
       @for (s of sections(); track $index; let i = $index) {
         @if (collapsible() && s.type === 'h2') {
-          <button class="wd__toggle" type="button"
+          <div class="wd__heading">
+            <h2 class="wd__group">
+              <button class="wd__toggle" type="button"
                   (click)="toggle(groupAt(i))"
                   [attr.aria-expanded]="isOpen(groupAt(i))">
-            <ds-icon [name]="isOpen(groupAt(i)) ? 'expand_more' : 'chevron_right'" [size]="18" />
-            <span class="ds-h3 wd__toggle-title">{{ s.text }}</span>
-          </button>
+                <ds-icon [name]="isOpen(groupAt(i)) ? 'expand_more' : 'chevron_right'" [size]="18" />
+                <span class="ds-h3 wd__toggle-title">{{ s.text }}</span>
+              </button>
+            </h2>
+            @if (groupAt(i) === 0) {
+              <button class="wd__expand-all" type="button" (click)="toggleAll()">
+                <ds-icon [name]="allOpen() ? 'unfold_less' : 'unfold_more'" [size]="16" />
+                <span>{{ (allOpen() ? 'wiki.docs.collapseAll' : 'wiki.docs.expandAll') | translate }}</span>
+              </button>
+            }
+          </div>
         } @else if (visible(i)) {
         <div class="wd__section" [class.wd__section--grouped]="collapsible() && groupAt(i) >= 0"
              [attr.id]="anchors()?.get(i) ?? null">
@@ -77,7 +81,7 @@ export type AnySection = WikiSection | DocSection;
                 @for (item of s.items ?? []; track $index; let ii = $index) {
                   <li>
                     <ds-icon [name]="ck[ii] ? 'check_box' : 'check_box_outline_blank'" [size]="18" />
-                    <span>{{ item }}</span>
+                    <span><span class="wd__check-state">{{ (ck[ii] ? 'wiki.reader.checked' : 'wiki.reader.unchecked') | translate }} </span>{{ item }}</span>
                   </li>
                 }
               </ul>
@@ -285,16 +289,18 @@ export type AnySection = WikiSection | DocSection;
       color: var(--text-muted);
     }
 
+    .wd__check-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .wd__heading { display: flex; align-items: center; gap: 0.5rem; border-bottom: 1px solid var(--border-subtle); }
+    .wd__group { flex: 1; min-width: 0; margin: 0; font: inherit; }
     .wd__toggle {
       display: flex;
       align-items: center;
       gap: 0.5rem;
       width: 100%;
-      margin-top: 0.5rem;
+      min-height: 40px;
       padding: 0.625rem 0.25rem;
       background: none;
       border: none;
-      border-bottom: 1px solid var(--border-subtle);
       border-radius: 0;
       cursor: pointer;
       text-align: left;
@@ -308,12 +314,12 @@ export type AnySection = WikiSection | DocSection;
       display: inline-flex;
       align-items: center;
       gap: 0.375rem;
-      align-self: flex-end;
+      min-height: 40px; max-width: 46%;
       padding: 0.25rem 0.375rem;
       background: none;
       border: none;
       cursor: pointer;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: 0.8125rem;
     }
     .wd__expand-all:hover { color: var(--accent); }
@@ -522,9 +528,8 @@ export class WikiSectionsComponent {
 
   readonly sections = input.required<AnySection[]>();
 
-  /** Notion-style reading mode: content under each h2 heading folds into a
-   *  toggle block, collapsed by default. Off for the static wiki and the
-   *  import wizard's preview. */
+  /** Each h2 controls the following sections until the next h1 or h2.
+   *  The static handbook and import preview use ordinary headings. */
   readonly collapsible = input(false);
 
   /** Per section index: the id it carries, so a link can land on it (the
@@ -563,14 +568,22 @@ export class WikiSectionsComponent {
     return idx.length ? Math.max(...idx) + 1 : 0;
   });
 
-  private readonly open = signal<ReadonlySet<number>>(new Set());
+  // The reader starts searchable. Previews keep their compact default.
+  readonly initialGroups = input<ReadonlySet<number> | 'all'>();
+  readonly groupsChanged = output<ReadonlySet<number>>();
+  private readonly open = linkedSignal<ReadonlySet<number>>(() => {
+    this.sections();
+    const initial = this.initialGroups();
+    return initial === 'all' ? this.everyGroup() : initial ?? new Set<number>();
+  });
 
-  constructor() {
-    // A different document = a different group layout: start folded again.
-    effect(() => {
-      this.sections();
-      this.open.set(new Set());
-    });
+  private everyGroup(): Set<number> {
+    return new Set(Array.from({ length: this.groupCount() }, (_, g) => g));
+  }
+
+  private updateGroups(groups: ReadonlySet<number>): void {
+    this.open.set(groups);
+    this.groupsChanged.emit(groups);
   }
 
   protected readonly allOpen = computed(
@@ -595,15 +608,11 @@ export class WikiSectionsComponent {
     const next = new Set(this.open());
     if (next.has(group)) next.delete(group);
     else next.add(group);
-    this.open.set(next);
+    this.updateGroups(next);
   }
 
   protected toggleAll(): void {
-    if (this.allOpen()) {
-      this.open.set(new Set());
-      return;
-    }
-    this.open.set(new Set(Array.from({ length: this.groupCount() }, (_, g) => g)));
+    this.updateGroups(this.allOpen() ? new Set() : this.everyGroup());
   }
 
   protected checks(s: AnySection): boolean[] | undefined {
