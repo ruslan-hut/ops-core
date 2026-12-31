@@ -13,7 +13,7 @@ export function stepRoleKey(s: Pick<PlaybookStep, 'ownerRole' | 'ownerUnitId'>):
 export interface PlaybookCreate {
   name: string;
   description?: string;
-  steps?: Omit<PlaybookStep, 'id' | 'order'>[];
+  steps?: (Omit<PlaybookStep, 'id' | 'order'> & { id?: string })[];
 }
 
 /** Patch payload for /playbooks/:id. Each field is optional — undefined =
@@ -52,6 +52,10 @@ export class PlaybooksStore {
     const params = includeArchived ? '?archived=true' : '';
     return this.api.get<Playbook[]>(`/playbooks${params}`)
       .pipe(tap((ps) => this._list.set(Array.isArray(ps) ? ps : [])));
+  }
+
+  loadTemplate(id: string): Observable<Playbook> {
+    return this.api.get<Playbook>(`/playbooks/${encodeURIComponent(id)}`);
   }
 
   create(payload: PlaybookCreate): Observable<Playbook> {

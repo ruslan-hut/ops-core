@@ -65,6 +65,12 @@ func validateSteps(steps []PlaybookStep) ([]PlaybookStep, *stepValidationError) 
 	out := make([]PlaybookStep, len(steps))
 	ids := make(map[string]struct{}, len(steps))
 	for i, s := range steps {
+		if strings.TrimSpace(s.Title) == "" {
+			return nil, &stepValidationError{code: "missing_step_title", msg: fmt.Sprintf("step %d needs a title", i+1)}
+		}
+		if s.OffsetDays < 0 || s.DurationDays < 0 {
+			return nil, &stepValidationError{code: "invalid_step_days", msg: fmt.Sprintf("step %d needs non-negative days", i+1)}
+		}
 		if s.ID == "" {
 			s.ID = "ps" + uuid.NewString()
 		}

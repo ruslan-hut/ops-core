@@ -3,6 +3,7 @@ package playbooks
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,7 +50,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if !httpx.ReadJSON(w, r, &req) {
 		return
 	}
-	if req.Name == "" {
+	if strings.TrimSpace(req.Name) == "" {
 		httpx.Error(w, http.StatusUnprocessableEntity, "missing_name", "name required", nil)
 		return
 	}
@@ -110,7 +111,7 @@ func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	set := bson.M{"updated_at": now}
 	if req.Name != nil {
-		if *req.Name == "" {
+		if strings.TrimSpace(*req.Name) == "" {
 			httpx.Error(w, http.StatusUnprocessableEntity, "missing_name", "name required", nil)
 			return
 		}

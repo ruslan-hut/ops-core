@@ -282,6 +282,7 @@ export const routes: Routes = [
       {
         path: 'playbooks/new',
         canActivate: [chiefOrAdminGuard],
+        canDeactivate: [(page: import('./features/playbooks/playbook-form.component').PlaybookFormComponent) => page.canLeave()],
         data: { hideFab: true },
         loadComponent: () =>
           import('./features/playbooks/playbook-form.component').then((m) => m.PlaybookFormComponent)
@@ -289,6 +290,7 @@ export const routes: Routes = [
       {
         path: 'playbooks/:id/edit',
         canActivate: [chiefOrAdminGuard],
+        canDeactivate: [(page: import('./features/playbooks/playbook-form.component').PlaybookFormComponent) => page.canLeave()],
         data: { hideFab: true },
         loadComponent: () =>
           import('./features/playbooks/playbook-form.component').then((m) => m.PlaybookFormComponent)

@@ -3362,7 +3362,7 @@
     "hints": {
       "name": "Template name as it shows up in the playbook library. Teammates search by it.",
       "description": "Briefly: when to launch this playbook and what it covers. Hint for first-time runners.",
-      "steps": "Tasks generated on launch. Offset — days from start, Duration — how long the task is sized for. Owner role + default assignee — who gets the task by default."
+      "steps": "Each step creates a task. Start is measured from the run date, duration from the step start. Zero days marks a milestone."
     },
     "fields": {
       "name": "Name",
@@ -3455,6 +3455,36 @@
       "not_active": "This run is no longer active. Refresh the list.",
       "forbidden": "Only the creator or an administrator can do this.",
       "other": "Could not confirm changes. Check the runs list before retrying."
+    },
+    "editor": {
+      "general": "Playbook details",
+      "nameRequired": "Enter a playbook name.",
+      "description": "When to run this playbook",
+      "titleRequired": "Name this step or remove it.",
+      "invalidDays": "Enter a whole number of 0 or more.",
+      "loadFailed": "Could not load the playbook.",
+      "peopleLoading": "Loading assignees…",
+      "positionsLoading": "Loading positions…",
+      "peopleFailed": "Could not load assignees. Existing assignments will be kept.",
+      "positionsFailed": "Could not load positions. Existing positions will be kept.",
+      "person": "Assignee",
+      "noPerson": "Use run settings",
+      "unavailable": "Not in directory",
+      "clearRole": "Clear legacy role",
+      "details": "Instructions and dependencies",
+      "instruction": "Instructions for the assignee",
+      "another": "Add another step to set up a dependency.",
+      "cycle": "Already depends on this step",
+      "empty": "Add your first step. You can save an empty template, but it needs a step before it can run.",
+      "discard": "Leave the editor? Unsaved changes will be lost.",
+      "leave": "Leave without saving",
+      "remove": "Remove step “{step}”?",
+      "removeLinked": "Remove step “{step}”? These steps will no longer wait for it — {affected}.",
+      "forbidden": "Only the creator or an administrator can edit this playbook. Contact them to make changes.",
+      "missing": "This playbook is no longer available. Copy your changes before leaving.",
+      "invalidLinks": "Check the dependencies. All steps must exist and must not form a cycle.",
+      "invalid": "Check the step names, timing and priorities, then try again.",
+      "saveFailed": "Could not confirm the save. Check the connection and library before retrying."
     }
   },
   "runs": {
@@ -4158,7 +4188,7 @@
         "offset": "How many days after the run's start date the step begins. 0 means on the start day.",
         "duration": "How many days the step takes. Task deadline = run start date + step start + duration. 0 makes it a milestone, a single date.",
         "role": "A position from the 1C staffing structure. The launched task is filed under that position's department, and at launch all steps with the same position can be assigned to one person in one go.",
-        "defaultResponsible": "Who usually does this step. At launch a per-role assignment wins, then this person, then the run's default assignee. Empty means the task has no assignee."
+        "defaultResponsible": "A role override at launch takes priority, followed by the step assignee and then the run default."
       },
       "instantiate": {
         "runName": "The name of this particular run, to tell it apart from other runs of the same playbook, e.g. \"New product Q1 2026\".",
