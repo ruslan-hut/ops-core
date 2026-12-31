@@ -1,3 +1,4 @@
+import { HttpContext } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
@@ -78,6 +79,7 @@ export class NotificationsStore {
   private readonly _unread = signal<number>(0);
   private readonly _loading = signal<boolean>(false);
   private depth = 0;
+  private loadGeneration = 0;
 
   readonly rows = this._rows.asReadonly();
   readonly unread = this._unread.asReadonly();
@@ -101,6 +103,7 @@ export class NotificationsStore {
     return this.api.get<InboxResponse>(`/notifications${q}`).pipe(
       tap({
         next: (r) => {
+          this.loadGeneration++;
           this._rows.set(Array.isArray(r?.rows) ? r.rows : []);
           this._unread.set(typeof r?.unread === 'number' ? r.unread : 0);
           this._loading.set(false);
@@ -110,36 +113,42 @@ export class NotificationsStore {
     );
   }
 
-  /** Mark a single row read. Optimistic — flips read_at locally before
-   *  the round-trip resolves; if the server rejects, we reload from
-   *  scratch. */
-  markRead(id: string): Observable<void> {
-    const before = this._rows();
-    this._rows.update((cur) =>
-      cur.map((n) => (n.id === id && !n.readAt ? { ...n, readAt: new Date().toISOString() } : n))
-    );
-    this._unread.update((n) => {
-      const wasUnread = before.some((x) => x.id === id && !x.readAt);
-      return wasUnread ? Math.max(0, n - 1) : n;
-    });
-    return this.api.post<void>(`/notifications/${id}/read`, {}).pipe(
-      tap({ error: () => this.load(false, 50).subscribe() })
-    );
+  /** Restore only the objects changed by this request. A newer refresh or
+   *  a realtime arrival must survive a failed write, even while offline. */
+  private optimisticRead(ids?: readonly string[]): () => void {
+    const named = ids ? new Set(ids) : null;
+    const originals = new Map<InboxNotification, InboxNotification>();
+    const now = new Date().toISOString();
+    this._rows.update((rows) => rows.map((row) => {
+      if (row.readAt || (named && !named.has(row.id))) return row;
+      const marked = { ...row, readAt: now };
+      originals.set(marked, row);
+      return marked;
+    }));
+    const hidden = named ? 0 : Math.max(0, this._unread() - originals.size);
+    this._unread.update((n) => Math.max(0, n - originals.size - hidden));
+    const generation = this.loadGeneration;
+    return () => {
+      if (generation !== this.loadGeneration) return;
+      let restored = hidden;
+      this._rows.update((rows) => rows.map((row) => {
+        const original = originals.get(row);
+        if (original) restored++;
+        return original ?? row;
+      }));
+      this._unread.update((n) => n + restored);
+    };
   }
 
-  /** Mark every unread row read, or only the named ones. Same optimistic
-   *  pattern. */
-  markAllRead(ids?: readonly string[]): Observable<{ updated: number }> {
-    const named = ids ? new Set(ids) : null;
-    const hit = (n: InboxNotification) => !n.readAt && (!named || named.has(n.id));
-    const count = this._rows().filter(hit).length;
-    this._rows.update((cur) =>
-      cur.map((n) => (hit(n) ? { ...n, readAt: new Date().toISOString() } : n))
-    );
-    this._unread.update((x) => (named ? Math.max(0, x - count) : 0));
-    return this.api.post<{ updated: number }>('/notifications/read-all', ids ? { ids } : {}).pipe(
-      tap({ error: () => this.load(false, 50).subscribe() })
-    );
+  markRead(id: string, context?: HttpContext): Observable<void> {
+    const rollback = this.optimisticRead([id]);
+    return this.api.post<void>(`/notifications/${id}/read`, {}, context).pipe(tap({ error: rollback }));
+  }
+
+  markAllRead(ids?: readonly string[], context?: HttpContext): Observable<{ updated: number }> {
+    const rollback = this.optimisticRead(ids);
+    return this.api.post<{ updated: number }>('/notifications/read-all', ids ? { ids } : {}, context)
+      .pipe(tap({ error: rollback }));
   }
 
   /** Drop every row about the given tasks. The server has already erased

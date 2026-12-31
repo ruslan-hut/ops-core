@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { Observable } from 'rxjs';
 
+import { ownFailure } from '../../core/api-error.interceptor';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { bindQueryParams } from '../../core/list-query';
@@ -19,6 +21,7 @@ import { PageComponent } from '../../../ui/primitives/page.component';
 import { DsSegOption, SegComponent } from '../../../ui/primitives/seg.component';
 
 type Section = NotificationCategory | 'all';
+type ReadAction = { kind: 'one'; id: string } | { kind: 'bulk'; section: Section; ids?: string[] };
 type ReadFilter = 'all' | 'unread';
 
 /** The most rows the server answers with. */
@@ -42,7 +45,7 @@ const LIMIT = 200;
     <ds-button ngProjectAs="[ds-page-actions]" variant="secondary" size="toolbar" (click)="markAllRead()"
                [ariaLabel]="markLabel() | translate">
       <ds-icon ds-button-leading name="done_all" [size]="18" />
-      <span class="ds-label-wide">{{ markLabel() | translate }}</span>
+      {{ markLabel() | translate }}
     </ds-button>
   }
 
@@ -63,6 +66,20 @@ const LIMIT = 200;
       </nav>
 
       <div class="notif__main">
+        @if (failedRead(); as action) {
+          <div class="notif__stale notif__failure" role="alert">
+            <span>
+              @if (action.kind === 'one') {
+                {{ 'notifications.readFailed' | translate }}
+              } @else if (action.section === 'all') {
+                {{ 'notifications.readAllFailed' | translate }}
+              } @else {
+                {{ 'notifications.readSectionFailed' | translate: { section: ('notifications.category.' + action.section | translate) } }}
+              }
+            </span>
+            <ds-button variant="secondary" size="sm" (click)="sendRead(action)">{{ 'common.retry' | translate }}</ds-button>
+          </div>
+        }
         @if (visible().length === 0) {
           <ds-card padding="lg">
             @switch (loadState()) {
@@ -180,6 +197,11 @@ const LIMIT = 200;
       margin: 0; padding: 2rem 1rem; color: var(--text-muted); font-size: 0.875rem;
     }
     .notif__stale { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; font-size: 0.875rem; color: var(--text-secondary); }
+    .notif__failure {
+      padding: 0.75rem; background: var(--status-review-bg); color: var(--status-review-fg);
+      border-radius: var(--radius-md); justify-content: space-between;
+    }
+    .notif__failure ds-button { flex: none; }
     .notif__limit { margin: 0.75rem 0 0; }
 
     .notif__list {
@@ -376,14 +398,35 @@ export class NotificationsPageComponent implements OnInit, TaskPaneHost {
     return NOTIFICATION_CATEGORIES.find((c) => c === v) ?? 'all';
   }
 
-  /** In a section, only what the section shows. */
+  protected readonly failedRead = signal<ReadAction | null>(null);
+
   protected markAllRead(): void {
-    const ids = this.section() === 'all' ? undefined : this.inSection().filter((n) => !n.readAt).map((n) => n.id);
-    this.store.markAllRead(ids).subscribe();
+    const section = this.section();
+    // Only the global action includes unread items outside the loaded history.
+    const ids = section === 'all' ? undefined : this.inSection().filter((n) => !n.readAt).map((n) => n.id);
+    if (ids && !ids.length) return;
+    this.sendRead({ kind: 'bulk', section, ids });
   }
 
-  /** Triage verb: clear the row without opening the task. */
-  protected markRead(n: InboxNotification): void { this.store.markRead(n.id).subscribe(); }
+  protected markRead(n: InboxNotification): void {
+    this.sendRead({ kind: 'one', id: n.id });
+  }
+
+  protected sendRead(action: ReadAction): void {
+    // Capture the original selection: changing the filter must never retarget a retry.
+    const failed = this.failedRead();
+    if (failed && this.retries(action, failed)) this.failedRead.set(null);
+    const request: Observable<unknown> = action.kind === 'one'
+      ? this.store.markRead(action.id, ownFailure())
+      : this.store.markAllRead(action.ids, ownFailure());
+    request.subscribe({ error: () => this.failedRead.set(action) });
+  }
+
+  private retries(action: ReadAction, failed: ReadAction): boolean {
+    if (action.kind === 'one') return failed.kind === 'one' && failed.id === action.id;
+    if (!action.ids) return true;
+    return failed.kind === 'one' ? action.ids.includes(failed.id) : failed.section === action.section;
+  }
 
   private show(n: InboxNotification | undefined): void {
     this.shown.set(n?.id ?? null);
