@@ -458,6 +458,9 @@ function readProjectsScope(): 'mine' | 'all' {
       display: grid; grid-template-columns: 1fr 4ch; align-items: center; gap: 0.75rem;
       text-align: right; font-weight: 600; color: var(--text-primary);
     }
+    .pj__progress ds-progress {
+      --accent: color-mix(in srgb, var(--text-muted) 80%, var(--surface-sunken));
+    }
     .pj__card-head {
       display: flex; align-items: flex-start; justify-content: space-between;
       gap: 0.5rem; margin-bottom: 0.375rem;
