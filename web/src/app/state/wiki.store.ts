@@ -1,13 +1,14 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
-import { Observable, catchError, forkJoin, map, tap } from 'rxjs';
+import { Observable, catchError, map, of, shareReplay } from 'rxjs';
 
+import { ownFailure } from '../core/api-error.interceptor';
 import { TranslationService } from '../core/i18n/translation.service';
 import { Language } from '../core/i18n/language';
 
 export type WikiSectionType = 'h1' | 'h2' | 'p' | 'list' | 'note' | 'callout' | 'example' | 'quote' | 'image';
 
-export interface WikiNoteLink { route: string; label: string; }
+export interface WikiNoteLink { route: string; label: string; fragment?: string; }
 
 export interface WikiSection {
   type: WikiSectionType;
@@ -18,6 +19,7 @@ export interface WikiSection {
   title?: string;
   body?: string;
   link?: WikiNoteLink;
+  restriction?: string;
   /** Callout tone */
   tone?: 'info' | 'danger' | 'warning';
   /** Image: a static asset under assets/wiki/img, with its caption */
@@ -48,65 +50,69 @@ export interface WikiIndexEntry {
 
 const DOC_SLUGS = ['ops-guide', 'people-management', 'task-standard', 'three-layers', 'working-bp', 'recurring', 'task-stages', 'graph', 'wiki-editor'];
 
+export interface ArticleResult {
+  doc?: WikiDoc;
+  language: Language;
+  failed?: boolean;
+}
+
+/** A direct article route does not need the catalogue. Both consumers share
+ * successful requests, including a Ukrainian original used as a fallback. */
+@Injectable({ providedIn: 'root' })
+export class WikiArticles {
+  private readonly http = inject(HttpClient);
+  private readonly files = new Map<string, Observable<WikiDoc>>();
+
+  read(slug: string, language: Language): Observable<ArticleResult> {
+    if (!DOC_SLUGS.includes(slug)) return of({ language });
+    const load = (lang: Language) => this.file(slug, lang).pipe(map(doc => ({ doc, language: lang })));
+    const requested = load(language);
+    const localized = language === 'uk' ? requested : requested.pipe(catchError(() => load('uk')));
+    return localized.pipe(catchError(() => of({ language, failed: true })));
+  }
+
+  private file(slug: string, lang: Language): Observable<WikiDoc> {
+    const path = `assets/wiki/${lang}/${slug}.json`;
+    let request = this.files.get(path);
+    if (!request) {
+      // shareReplay resets after errors and aborts unfinished requests when
+      // the last consumer switches language or leaves the article.
+      request = this.http.get<WikiDoc>(path, { context: ownFailure() }).pipe(
+        shareReplay({ bufferSize: 1, refCount: true }),
+      );
+      this.files.set(path, request);
+    }
+    return request;
+  }
+}
+
 @Injectable({ providedIn: 'root' })
 export class WikiStore {
-  private readonly http = inject(HttpClient);
+  private readonly articles = inject(WikiArticles);
   private readonly i18n = inject(TranslationService);
+  private readonly version = signal(0);
+  private readonly results = signal<ArticleResult[]>([]);
 
-  private readonly _docs = signal<WikiDoc[]>([]);
-  private readonly _loading = signal(false);
-  private readonly _error = signal<string | null>(null);
-  private readonly _loadedLang = signal<Language | null>(null);
-
-  readonly docs = this._docs.asReadonly();
-  readonly loading = this._loading.asReadonly();
-  readonly error = this._error.asReadonly();
-
-  readonly index = computed<WikiIndexEntry[]>(() =>
-    [...this._docs()]
-      .sort((a, b) => a.order - b.order)
-      .map((d) => ({
-        slug: d.slug, order: d.order, icon: d.icon,
-        title: d.title, subtitle: d.subtitle, summary: d.summary
-      }))
-  );
+  readonly loading = computed(() => this.results().length < DOC_SLUGS.length);
+  readonly error = computed(() => this.results().some(r => r.failed || r.language !== this.i18n.lang()));
+  readonly index = computed<WikiIndexEntry[]>(() => this.results()
+    .flatMap(r => r.doc ? [r.doc] : [])
+    .sort((a, b) => a.order - b.order)
+    .map(({ slug, order, icon, title, subtitle, summary }) => ({ slug, order, icon, title, subtitle, summary })));
 
   constructor() {
-    // Reload when language changes.
-    effect(() => {
-      const lang = this.i18n.lang();
-      if (this._loadedLang() !== lang) this.loadAll(lang).subscribe();
+    effect(onCleanup => {
+      const language = this.i18n.lang();
+      this.version();
+      this.results.set([]);
+      const requests = DOC_SLUGS.map(slug => this.articles.read(slug, language).subscribe(result => {
+        this.results.update(current => [...current, result]);
+      }));
+      onCleanup(() => requests.forEach(request => request.unsubscribe()));
     });
   }
 
-  bySlug(slug: string): WikiDoc | undefined {
-    return this._docs().find((d) => d.slug === slug);
-  }
-
-  private loadAll(lang: Language): Observable<WikiDoc[]> {
-    this._loading.set(true);
-    this._error.set(null);
-    const requests = DOC_SLUGS.map((slug) =>
-      this.http.get<WikiDoc>(`assets/wiki/${lang}/${slug}.json`).pipe(
-        catchError(() =>
-          // Fall back to UK if the localised file is missing.
-          this.http.get<WikiDoc>(`assets/wiki/uk/${slug}.json`)
-        )
-      )
-    );
-    return forkJoin(requests).pipe(
-      tap({
-        next: (docs) => {
-          this._docs.set(docs);
-          this._loadedLang.set(lang);
-          this._loading.set(false);
-        },
-        error: () => {
-          this._loading.set(false);
-          this._error.set('load_failed');
-        }
-      }),
-      map((d) => d)
-    );
+  retry(): void {
+    this.version.update(v => v + 1);
   }
 }

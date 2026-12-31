@@ -6,7 +6,7 @@
   "title": "Knowledge graph",
   "subtitle": "How the graph is built, what it holds and who may change it",
   "summary": "The knowledge graph stitches processes, tasks, positions, documents and concepts into one map. It enters the portal from a graph.json build, then lives here and is edited by graph editors.",
-  "audience": "Everyone looking for an owner or a document; graph editors; administrators",
+  "audience": "People with access to the knowledge graph",
   "sections": [
     { "type": "h1", "text": "Why a graph" },
     { "type": "p", "text": "The guide bot and the Knowledge graph screen answer from one map: nodes are the portal's real records (catalog processes and subprocesses, responsibility-matrix rows, documents, 1C positions, employees) and edges are the links between them. Nothing is invented: if a link is not in the graph, it is not in the answer." },
@@ -23,7 +23,7 @@
     { "type": "h2", "text": "Where the graph comes from" },
     { "type": "p", "text": "The system architect builds graph.json and hands it in through the Graph import screen (as a file or from a Google Drive folder). The import shows what is new, what changed and where the portal edited since the last import — and writes only after review. Afterwards the portal holds the truth: the next build comes in as a reviewed diff again, local edits are never overwritten silently." },
     { "type": "h2", "text": "Who may change it" },
-    { "type": "p", "text": "Everyone may explore the graph. Links, classes, concepts, defects and document cards are changed by system administrators and by users with the 'Knowledge-graph editor' grant, which an administrator switches on in the user's card. Every change is recorded in the node's history." },
+    { "type": "p", "text": "System administrators and people with access to the knowledge graph section can explore it. Ask an administrator for access. Links, classes, concepts, defects and document cards are changed by system administrators and by users with the 'Knowledge-graph editor' grant, which an administrator switches on in the user's card. Every change is recorded in the node's history." },
     { "type": "note", "icon": "hub", "title": "Open the graph", "body": "Find a process, document or concept by name in either language and look at its neighborhood.", "link": { "route": "/graph", "label": "Knowledge graph" } }
   ]
 }

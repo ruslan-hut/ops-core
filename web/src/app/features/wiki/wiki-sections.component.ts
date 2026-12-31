@@ -51,10 +51,10 @@ export type AnySection = WikiSection | DocSection;
              [attr.id]="anchors()?.get(i) ?? null">
         @switch (s.type) {
           @case ('h1') {
-            <h2 class="ds-h2 wd__h1">{{ s.text }}</h2>
+            <h2 class="ds-h2 wd__h1" [attr.tabindex]="anchors()?.has(i) ? -1 : null">{{ s.text }}</h2>
           }
           @case ('h2') {
-            <h3 class="ds-h3 wd__h2">{{ s.text }}</h3>
+            <h3 class="ds-h3 wd__h2" [attr.tabindex]="anchors()?.has(i) ? -1 : null">{{ s.text }}</h3>
           }
           @case ('h3') {
             <h4 class="wd__h3">{{ s.text }}</h4>
@@ -119,8 +119,11 @@ export type AnySection = WikiSection | DocSection;
                 <div class="wd__note-title">{{ s.title }}</div>
               </div>
               <p class="wd__note-body">{{ s.body }}</p>
-              @if (noteLink(s); as link) {
-                <a class="wd__note-link" [routerLink]="link.route">
+              @let link = noteLink(s);
+              @if (restriction(s); as reason) {
+                <p class="wd__note-body"><ds-icon name="lock" [size]="14" /> {{ reason | translate }}</p>
+              } @else if (link) {
+                <a class="wd__note-link" [routerLink]="link.route" [fragment]="link.fragment">
                   <span>{{ link.label }}</span>
                   <ds-icon name="arrow_forward" [size]="14" />
                 </a>
@@ -265,6 +268,7 @@ export type AnySection = WikiSection | DocSection;
       font-size: 0.9375rem;
       line-height: 1.55;
     }
+    .wd__p, .wd__list li { text-wrap: pretty; }
     .wd__list li::marker { color: var(--accent); }
     .wd__list--ordered {
       padding-left: 1.625rem;
@@ -658,7 +662,10 @@ export class WikiSectionsComponent {
 
   // The template is typed against the union — these narrowing helpers keep
   // it free of `$any` casts for fields only one branch carries.
-  protected noteLink(s: AnySection): { route: string; label: string } | undefined {
+  protected restriction(s: AnySection): string | undefined {
+    return (s as WikiSection).restriction;
+  }
+  protected noteLink(s: AnySection): WikiSection['link'] {
     return (s as WikiSection).link;
   }
   protected fileId(s: AnySection): string {

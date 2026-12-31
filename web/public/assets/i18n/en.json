@@ -2929,6 +2929,18 @@
     }
   },
   "wiki": {
+    "guide": {
+      "contents": "Contents",
+      "shareSection": "Copy section link",
+      "sectionLink": "Section link",
+      "copyFailed": "Could not copy the link. Copy it from the field below.",
+      "url": "Link",
+      "partial": "Some guides could not be loaded in your language.",
+      "fallback": "The English version is unavailable. Showing the Ukrainian article.",
+      "chiefOnly": "Only department heads and administrators can open this section.",
+      "teamOnly": "Only department heads, team leads and administrators can open this section.",
+      "graphOnly": "Ask an administrator for access to the knowledge graph."
+    },
     "reader": {
       "properties": "Document details",
       "checked": "Completed.",

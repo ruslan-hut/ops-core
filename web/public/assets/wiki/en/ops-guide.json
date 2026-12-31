@@ -33,7 +33,7 @@
     },
     {
       "type": "p",
-      "text": "Press “+” at the bottom right (on a computer, the C key). Quick create opens."
+      "text": "In Work, press “+” (on a computer, the C key). Quick create opens."
     },
     {
       "type": "list",
@@ -115,9 +115,10 @@
     {
       "type": "list",
       "items": [
-        "Draft → the assignee or chief releases it (Awaiting start).",
+        "Draft → the author hands the task over. If acceptance is not required, it goes straight to Awaiting start.",
+        "Awaiting acceptance → each assignee accepts the task or returns it to the author with a reason. The author can recall it. Once everyone accepts, the task awaits start.",
         "Awaiting start → the assignee presses Start work (In progress).",
-        "In progress → the assignee works the checklist and sends it for review.",
+        "In progress → the assignee works through the checklist and submits the task for review if a reviewer is assigned. Otherwise the assignee can finish it directly.",
         "Blocked — when work is stuck; a reason is required.",
         "Awaiting review → the reviewer accepts and closes, or sends it back with a comment — it then waits in Awaiting start until the assignee starts it again. With no reviewer, the assignee closes it."
       ]
@@ -148,15 +149,16 @@
     },
     {
       "type": "p",
-      "text": "The bottom menu has Today, Work, My tasks, Projects and More. The “+” button creates a task. Add the site to your home screen to use it like an app."
+      "text": "The bottom menu has Today, Work, My tasks, Projects and More. In Work, the “+” button creates a task. Add the site to your home screen to use it like an app."
     },
     {
       "type": "note",
       "icon": "notifications",
       "title": "Telegram notifications",
-      "body": "The @dark_ops_bot bot reminds you about tasks and shows them in Telegram. Connect it in your profile.",
+      "body": "Connect Telegram in your profile to receive task reminders.",
       "link": {
         "route": "/me",
+        "fragment": "telegram",
         "label": "Open profile"
       }
     }

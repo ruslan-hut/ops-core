@@ -111,8 +111,14 @@ const CONTENT_DEBOUNCE_MS = 250;
       @if (loadingCatalog()) {
         <p class="cat__muted" role="status">{{ 'common.loading' | translate }}</p>
       }
-      @if (documents.error() || rubricsFailed() || searchFailed()) {
+      @if (documents.error() || rubricsFailed() || searchFailed() || wiki.error()) {
         <ds-card padding="md">
+          @if (wiki.error()) {
+            <div class="cat__error" role="alert">
+              {{ 'wiki.guide.partial' | translate }}
+              <ds-button size="sm" variant="secondary" (click)="wiki.retry()">{{ 'common.retry' | translate }}</ds-button>
+            </div>
+          }
           @if (documents.error()) {
             <div class="cat__error" role="alert">
               {{ 'wiki.catalog.documentsFailed' | translate }}

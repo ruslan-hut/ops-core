@@ -397,6 +397,7 @@ export const routes: Routes = [
       },
       {
         path: 'wiki/:slug',
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/wiki/wiki-doc.component').then((m) => m.WikiDocComponent)
       },

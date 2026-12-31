@@ -33,6 +33,7 @@ describe('Wiki catalog', () => {
       { provide: WikiRubricsStore, useValue: rubrics },
       { provide: DocumentsStore, useValue: documents },
       { provide: WikiStore, useValue: {
+        error: () => false,
         loading: () => false,
         index: () => [{ slug: 'test', title: 'Testing', summary: '', subtitle: '', icon: '', order: 1 }],
       } },

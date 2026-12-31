@@ -20,32 +20,50 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const spec = JSON.parse(readFileSync(join(root, 'public/assets/stages.json'), 'utf8'));
 
-const STAGE_ORDER = ['draft', 'awaiting_start', 'in_progress', 'blocked', 'awaiting_review', 'closed', 'archived'];
-
-// Per-language chrome strings. Content strings come from the i18n
-// bundles; only the page scaffolding lives here.
 const CHROME = {
   uk: {
-    eyebrow: 'OPSCORE · Довідник',
+    eyebrow: 'OpsCore · Довідник',
     title: 'Як працюють етапи задачі',
-    subtitle: 'Згенеровано зі специфікації етапів — завжди відповідає поведінці системи',
-    summary: 'Сім етапів життя задачі: що означає кожен, хто і що може зробити далі.',
-    intro:
-      'Цю сторінку згенеровано автоматично з тієї самої специфікації, яка показує підказку «наступний хід» у картці задачі. Якщо поведінка системи зміниться — сторінка оновиться разом з нею.',
-    actionsHeading: 'Доступні дії',
-    noActions: 'Термінальний етап — дій немає.',
-    flowNote: 'Підказка в картці задачі показує те саме, але відфільтроване під вашу роль у конкретній задачі.',
+    subtitle: 'Від чернетки до архіву',
+    summary: 'Знайдіть поточний етап задачі й перевірте, хто може зробити наступний крок.',
+    noActions: 'Далі дій немає.',
+    gates: {
+      manage: 'Хто керує задачею', unpack: 'Хто керує задачею',
+      accept: 'Виконавець, від якого чекають відповіді',
+      start: 'Хто веде або виконує задачу', progress: 'Хто веде або виконує задачу',
+      returnToPrep: 'Адміністратор або керівник підрозділу в межах своїх прав',
+      finalClose: 'Перевіряючий або адміністратор, а без перевіряючого — хто керує задачею',
+      recall: 'Виконавець, власник або автор задачі агента',
+    },
+    conditions: {
+      hasReviewer: 'є перевіряючий', noReviewer: 'немає перевіряючого',
+      notUnpacked: 'задача ще не розпакована',
+      needsAcceptance: 'потрібне прийняття виконавцями', noAcceptance: 'прийняття не потрібне',
+    },
+    accepted: 'коли всі виконавці приймуть задачу',
+    reviewReturn: 'Хто веде чи виконує задачу або має право закрити її після перевірки',
   },
   en: {
-    eyebrow: 'OPSCORE · Reference',
+    eyebrow: 'OpsCore · Reference',
     title: 'How task stages work',
-    subtitle: 'Generated from the stage spec — always matches what the system does',
-    summary: 'The seven stages of a task: what each means, and who can do what next.',
-    intro:
-      'This page is generated from the same specification that powers the "next move" hint in the task panel. When the behaviour changes, this page changes with it.',
-    actionsHeading: 'Available actions',
-    noActions: 'Terminal stage — no actions.',
-    flowNote: 'The in-panel hint shows the same information, filtered to your role on the specific task.',
+    subtitle: 'From draft to archive',
+    summary: 'Find the current stage of a task and check who can take the next step.',
+    noActions: 'No further actions.',
+    gates: {
+      manage: 'Task manager', unpack: 'Task manager',
+      accept: 'Assignee whose response is pending',
+      start: 'Person managing or doing the work', progress: 'Person managing or doing the work',
+      returnToPrep: 'Administrator or department head with permission',
+      finalClose: 'Reviewer or administrator, or the task manager if no reviewer is assigned',
+      recall: 'Assignee, owner or author of an agent task',
+    },
+    conditions: {
+      hasReviewer: 'reviewer assigned', noReviewer: 'no reviewer assigned',
+      notUnpacked: 'task has not been unpacked',
+      needsAcceptance: 'assignee acceptance required', noAcceptance: 'no acceptance required',
+    },
+    accepted: 'once all assignees have accepted',
+    reviewReturn: 'Person doing, managing or signing off the work',
   },
 };
 
@@ -60,22 +78,24 @@ for (const lang of ['uk', 'en']) {
   };
   const chrome = CHROME[lang];
 
-  const sections = [
-    { type: 'p', text: chrome.intro },
-    { type: 'callout', tone: 'info', text: chrome.flowNote },
-  ];
-
-  for (const status of STAGE_ORDER) {
-    const stage = spec.stages[status];
-    if (!stage) throw new Error(`stages.json missing stage ${status}`);
-    sections.push({ type: 'h2', text: t(`task.status.${status}`) });
+  const sections = [];
+  for (const [status, stage] of Object.entries(spec.stages)) {
+    sections.push({ type: 'h1', text: t(`task.status.${status}`) });
     sections.push({ type: 'p', text: t(stage.meaningKey) });
     if (stage.actions.length > 0) {
       sections.push({
         type: 'list',
         items: stage.actions.map((a) => {
           const label = t(a.labelKey);
-          return a.kind === 'move' && a.to ? `${label} → ${t(`task.status.${a.to}`)}` : label;
+          const role = status === 'awaiting_review' && a.to === 'awaiting_start'
+            ? chrome.reviewReturn : chrome.gates[a.gate];
+          const condition = chrome.conditions[a.when];
+          if (!role || (a.when && !condition)) throw new Error(`Unknown rule: ${a.gate}/${a.when}`);
+          const to = a.to ?? ({ accept: 'awaiting_start', return: 'draft' })[a.kind];
+          const target = to ? ' → ' + t('task.status.' + to) : '';
+          const timing = a.kind === 'accept' ? ' (' + chrome.accepted + ')' : '';
+          const action = lang === 'uk' ? '«' + label + '»' : '“' + label + '”';
+          return [role, condition].filter(Boolean).join(' · ') + ' — ' + action + target + timing;
         }),
       });
     } else {
