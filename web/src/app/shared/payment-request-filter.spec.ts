@@ -1,6 +1,18 @@
-import { filterQuery, isFiltered, withFilterParam } from './payment-request-filter';
+import { filterQuery, isFiltered, recheckPeriod, validPeriod, withFilterParam } from './payment-request-filter';
 
 describe('payment request filter in the URL', () => {
+  it('includes today in Kyiv and counts calendar days across DST', () => {
+    expect(recheckPeriod(new Date('2026-03-29T21:15:00Z'))).toEqual({ since: '2026-03-17', through: '2026-03-30' });
+  });
+
+  it('validates calendar dates and inclusive bounds', () => {
+    expect(validPeriod({ from: '2026-02-29' })).toBe(false);
+    expect(validPeriod({ to: '2026-04' })).toBe(false);
+    expect(validPeriod({ from: '2026-04-02', to: '2026-04-01' })).toBe(false);
+    expect(validPeriod({ from: '2026-04-02', to: '2026-04-02' })).toBe(true);
+    expect(validPeriod({ to: '2024-02-29' })).toBe(true);
+  });
+
   it('writes only what narrows the list', () => {
     expect(filterQuery({})).toEqual({});
     expect(filterQuery({ q: ' 879 ', remarks: true, mine: false, from: '2026-12-01' }))

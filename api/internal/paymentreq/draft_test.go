@@ -517,9 +517,39 @@ func TestDraftRepoLifecycle(t *testing.T) {
 	if err := r.Delete(ctx, "d1"); !errors.Is(err, ErrDraftLocked) {
 		t.Fatalf("sent draft deleted: %v", err)
 	}
-	ds, err := r.ListByAuthor(ctx, "u1", 10)
+	ds, err := r.ListByAuthor(ctx, "u1", false, draftCursor{}, 10)
 	if err != nil || len(ds) != 1 {
 		t.Fatalf("list: %v, %v", ds, err)
+	}
+}
+
+func TestOpenDraftPages(t *testing.T) {
+	_, db := testRepo(t)
+	r := NewDraftRepo(db)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for _, d := range []Draft{
+		{ID: "a", AuthorID: "u", Status: DraftEditing, UpdatedAt: now},
+		{ID: "b", AuthorID: "u", Status: DraftQueued, UpdatedAt: now},
+		{ID: "c", AuthorID: "u", Status: DraftSent, UpdatedAt: now.Add(time.Hour)},
+		{ID: "d", AuthorID: "another", Status: DraftEditing, UpdatedAt: now},
+	} {
+		if err := r.Insert(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var after draftCursor
+	for i, want := range []string{"b", "a"} {
+		ds, err := r.ListByAuthor(ctx, "u", true, after, 1)
+		if err != nil || len(ds) != 1 || ds[0].ID != want {
+			t.Fatalf("page %d: %+v, %v", i, ds, err)
+		}
+		after = draftCursor{at: ds[0].UpdatedAt, id: ds[0].ID}
+		if i == 0 {
+			if _, err := r.coll.UpdateOne(ctx, bson.M{"_id": "b"}, bson.M{"$set": bson.M{"status": DraftSent}}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

@@ -372,7 +372,7 @@ func NewDraftRepo(db *mongo.Database) *DraftRepo {
 // EnsureIndexes creates the author and sender indexes.
 func (r *DraftRepo) EnsureIndexes(ctx context.Context) error {
 	_, err := r.coll.Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{Keys: bson.D{{Key: "author_id", Value: 1}, {Key: "updated_at", Value: -1}}},
+		{Keys: bson.D{{Key: "author_id", Value: 1}, {Key: "updated_at", Value: -1}, {Key: "_id", Value: -1}}},
 		{Keys: bson.D{{Key: "status", Value: 1}, {Key: "next_attempt_at", Value: 1}}},
 		{Keys: bson.D{{Key: "doc_key.number", Value: 1}, {Key: "doc_key.date", Value: 1}}},
 	})
@@ -395,11 +395,26 @@ func (r *DraftRepo) Get(ctx context.Context, id string) (Draft, error) {
 	return d, err
 }
 
-// ListByAuthor returns the author's drafts, newest first. Sent ones stay
-// listed for a while so the author sees where their request went.
-func (r *DraftRepo) ListByAuthor(ctx context.Context, authorID string, limit int64) ([]Draft, error) {
-	cur, err := r.coll.Find(ctx, bson.M{"author_id": authorID},
-		options.Find().SetSort(bson.D{{Key: "updated_at", Value: -1}}).SetLimit(limit))
+type draftCursor struct {
+	at time.Time
+	id string
+}
+
+// ListByAuthor pages through the author's drafts, newest first.
+func (r *DraftRepo) ListByAuthor(ctx context.Context, authorID string, openOnly bool, after draftCursor, limit int64) ([]Draft, error) {
+	filter := bson.M{"author_id": authorID}
+	if openOnly {
+		filter["status"] = bson.M{"$ne": DraftSent}
+	}
+	if after.id != "" {
+		filter["$or"] = bson.A{
+			bson.M{"updated_at": bson.M{"$lt": after.at}},
+			bson.M{"updated_at": after.at, "_id": bson.M{"$lt": after.id}},
+		}
+	}
+	cur, err := r.coll.Find(ctx, filter, options.Find().
+		SetSort(bson.D{{Key: "updated_at", Value: -1}, {Key: "_id", Value: -1}}).
+		SetLimit(limit))
 	if err != nil {
 		return nil, err
 	}

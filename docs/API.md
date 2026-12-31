@@ -4347,6 +4347,13 @@ request's cash desk (`cashIban` against its payment accounts, read live, kept
 10 min): `connected` | `not_connected`. Absent for a cash desk with no account,
 and when the bank gateway is off or does not answer within 2 s; lists don't have it.
 
+### `GET /payment-request-drafts[?open=1]`
+
+Returns the caller's drafts as `{items, hasMore}`, up to 50 at a time, newest first.
+With `open=1` the server excludes sent drafts before pagination. Omit it to include
+sent drafts. For the next page pass the last item's `id` and `updatedAt` unchanged
+as `afterId` and `afterAt` (RFC 3339). An incomplete or malformed cursor returns 400.
+
 ### `GET /payment-request-drafts/{id}/archive[?currency=]`
 
 The draft's author. 200:
@@ -4856,7 +4863,11 @@ are untouched. One request → 200 with its flow; 404 `not_found`; 503
 body `{"since": "YYYY-MM-DD"}` (at most 90 days back): every live request
 dated from then that the check has seen or that is in `ПринятоКОплате`,
 one by one in the background → 202 `{"requests": N}`; 409 `recheck_running`;
-400 `bad_since`.
+400 `bad_since`. Optional `through` is the last included calendar day in 1C
+(YYYY-MM-DD, on or after `since`). An invalid end date returns 400 `bad_through`.
+Without `through` there is no upper bound. An admin can poll
+`GET /admin/payment-requests/recheck` for `{running: boolean}` and refresh the
+list when the run stops. A stopped run does not imply every check succeeded.
 
 ### `GET /payment-requests/{ref}/files`
 

@@ -1723,6 +1723,7 @@ func main() {
 				r.Post("/users", userH.Create)
 				r.Patch("/users/{id}", userH.Patch)
 				if paymentOneC.Enabled() {
+					r.Get("/admin/payment-requests/recheck", paymentRecheckH.Status)
 					r.Post("/admin/payment-requests/recheck", paymentRecheckH.Bulk)
 					r.Post("/admin/payment-requests/{ref}/recheck", paymentRecheckH.One)
 				}

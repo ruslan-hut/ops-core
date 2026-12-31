@@ -32,19 +32,20 @@ export class PaymentRequestDraftsStore {
   readonly access = this._access.asReadonly();
 
   /**
-   * The caller's drafts, newest first, sent ones included. The section's
+   * The caller's open drafts, newest first. The section's
    * access call answers only "may open"; writing is the payment-request
    * right, and this list is the call that checks exactly that, so its 403
    * also tells the list whether to offer "New request".
    */
-  list(): Observable<Draft[]> {
-    return this.api.get<{ items: Draft[] }>('/payment-request-drafts', undefined, ownOneCState()).pipe(
-      map((r) => r.items ?? []),
+  list(after?: Draft): Observable<{ items: Draft[]; hasMore: boolean }> {
+    return this.api.get<{ items: Draft[]; hasMore?: boolean }>('/payment-request-drafts',
+      { open: '1', afterId: after?.id, afterAt: after?.updatedAt }, ownOneCState()).pipe(
+      map(r => ({ items: r.items ?? [], hasMore: !!r.hasMore })),
       tap(() => this._access.set('write')),
       catchError((err: HttpErrorResponse) => {
         if (err.status !== 403) throw err;
         this._access.set(err.error?.code === 'no_employee' ? 'noEmployee' : 'none');
-        return of([]);
+        return of({ items: [], hasMore: false });
       }),
     );
   }

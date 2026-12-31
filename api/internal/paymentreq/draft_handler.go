@@ -18,7 +18,7 @@ import (
 type draftStore interface {
 	Insert(ctx context.Context, d Draft) error
 	Get(ctx context.Context, id string) (Draft, error)
-	ListByAuthor(ctx context.Context, authorID string, limit int64) ([]Draft, error)
+	ListByAuthor(ctx context.Context, authorID string, openOnly bool, after draftCursor, limit int64) ([]Draft, error)
 	SaveFields(ctx context.Context, id string, f DraftFields) (Draft, error)
 	Delete(ctx context.Context, id string) error
 	Queue(ctx context.Context, id, unitRef string) (Draft, error)
@@ -167,18 +167,32 @@ func (h *DraftHandler) relay(w http.ResponseWriter, raw json.RawMessage, err err
 	}
 }
 
-// ListDrafts returns the caller's drafts, sent ones included.
+// ListDrafts returns the caller's drafts, including sent ones unless open=1.
 func (h *DraftHandler) ListDrafts(w http.ResponseWriter, r *http.Request) {
 	c, _, ok := h.writer(w, r)
 	if !ok {
 		return
 	}
-	ds, err := h.store.ListByAuthor(r.Context(), c.UserID, draftListLimit)
+	q := r.URL.Query()
+	after := draftCursor{id: q.Get("afterId")}
+	if after.id != "" || q.Get("afterAt") != "" {
+		at, err := time.Parse(time.RFC3339Nano, q.Get("afterAt"))
+		if err != nil || after.id == "" {
+			httpx.Error(w, http.StatusBadRequest, "bad_cursor", "expected afterId and afterAt", nil)
+			return
+		}
+		after.at = at
+	}
+	ds, err := h.store.ListByAuthor(r.Context(), c.UserID, q.Get("open") == "1", after, draftListLimit+1)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "read failed", nil)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": ds})
+	more := len(ds) > draftListLimit
+	if more {
+		ds = ds[:draftListLimit]
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": ds, "hasMore": more})
 }
 
 // connected answers 503 when no 1C is configured: a draft could never leave.

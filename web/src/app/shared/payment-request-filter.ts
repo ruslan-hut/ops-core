@@ -1,4 +1,22 @@
+import { ONEC_TIME_ZONE } from './payment-request-format';
 import { PaymentRequestFilter } from './models';
+
+export const RECHECK_DAYS = 14;
+
+export function recheckPeriod(now: Date): { since: string; through: string } {
+  const through = new Intl.DateTimeFormat('sv-SE', { timeZone: ONEC_TIME_ZONE }).format(now);
+  const start = new Date(through + 'T00:00:00Z');
+  start.setUTCDate(start.getUTCDate() - RECHECK_DAYS + 1);
+  return { since: start.toISOString().slice(0, 10), through };
+}
+
+export function validPeriod({ from, to }: PaymentRequestFilter): boolean {
+  const valid = (day: string) => {
+    const date = new Date(day + 'T00:00:00Z');
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(date.getTime()) && date.toISOString().startsWith(day);
+  };
+  return (!from || valid(from)) && (!to || valid(to)) && (!from || !to || from <= to);
+}
 
 /** The list's filter fields, each as it is spelled in the query string. */
 export const FILTER_KEYS = ['q', 'applicant', 'cash', 'status', 'from', 'to', 'mine', 'remarks', 'deleted'] as const;

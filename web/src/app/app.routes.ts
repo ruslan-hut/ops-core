@@ -448,6 +448,7 @@ export const routes: Routes = [
       {
         path: 'payment-requests',
         canActivate: [paymentRequestsGuard],
+        data: { hideFab: true },
         loadComponent: () =>
           import('./features/payment-requests/payment-requests.component').then((m) => m.PaymentRequestsComponent)
       },

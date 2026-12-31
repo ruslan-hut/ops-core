@@ -57,11 +57,17 @@ const recheckTimeout = 5 * time.Minute
 // recheckWindow caps how far back a bulk run reaches.
 const recheckWindow = 90 * 24 * time.Hour
 
+// Status reports whether the background recheck is still running.
+func (h *RecheckHandler) Status(w http.ResponseWriter, r *http.Request) {
+	httpx.JSON(w, http.StatusOK, map[string]bool{"running": h.running.Load()})
+}
+
 // Bulk re-checks, in the background, every request dated from `since` that
 // the check has seen or that is in ПринятоКОплате now. 202 with the count.
 func (h *RecheckHandler) Bulk(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Since string `json:"since"`
+		Since   string `json:"since"`
+		Through string `json:"through"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "bad_json", "invalid body", nil)
@@ -72,7 +78,16 @@ func (h *RecheckHandler) Bulk(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "bad_since", "since must be YYYY-MM-DD within 90 days", nil)
 		return
 	}
-	refs, err := h.refs(r.Context(), since)
+	var until time.Time
+	if body.Through != "" {
+		last, err := time.Parse(dateLayout, body.Through)
+		if err != nil || last.Before(since) {
+			httpx.Error(w, http.StatusBadRequest, "bad_through", "through must be YYYY-MM-DD on or after since", nil)
+			return
+		}
+		until = last.AddDate(0, 0, 1)
+	}
+	refs, err := h.refs(r.Context(), since, until)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "read failed", nil)
 		return
@@ -111,14 +126,18 @@ func (h *RecheckHandler) Bulk(w http.ResponseWriter, r *http.Request) {
 
 // refs are the live requests dated from since that have a flow or sit in
 // ПринятоКОплате.
-func (h *RecheckHandler) refs(ctx context.Context, since time.Time) ([]string, error) {
+func (h *RecheckHandler) refs(ctx context.Context, since, until time.Time) ([]string, error) {
 	flowRefs, err := h.flows.refsWhere(ctx, bson.M{})
 	if err != nil {
 		return nil, err
 	}
+	dates := bson.M{"$gte": since}
+	if !until.IsZero() {
+		dates["$lt"] = until
+	}
 	cur, err := h.mirror.requests.Find(ctx, bson.M{
 		"active": true,
-		"date":   bson.M{"$gte": since},
+		"date":   dates,
 		"$or":    bson.A{bson.M{"_id": bson.M{"$in": flowRefs}}, bson.M{"status": StatusAccepted}},
 	}, options.Find().SetProjection(bson.M{"_id": 1}).SetSort(bson.D{{Key: "date", Value: 1}}))
 	if err != nil {

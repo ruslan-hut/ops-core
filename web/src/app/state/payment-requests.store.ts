@@ -27,6 +27,7 @@ import {
 export class PaymentRequestsStore {
   private readonly api = inject(ApiService);
 
+  readonly rechecking = signal(false);
   private readonly _canOpen = signal(false);
   readonly canOpen = this._canOpen.asReadonly();
 
@@ -70,8 +71,12 @@ export class PaymentRequestsStore {
   }
 
   /** Admin: re-checks every request dated from `since` (YYYY-MM-DD) in the background. */
-  recheckSince(since: string): Observable<{ requests: number }> {
-    return this.api.post<{ requests: number }>('/admin/payment-requests/recheck', { since });
+  recheckSince(since: string, through: string): Observable<{ requests: number }> {
+    return this.api.post<{ requests: number }>('/admin/payment-requests/recheck', { since, through });
+  }
+
+  recheckStatus(): Observable<{ running: boolean }> {
+    return this.api.get<{ running: boolean }>('/admin/payment-requests/recheck');
   }
 
   applicants(): Observable<PaymentRequestApplicant[]> {
