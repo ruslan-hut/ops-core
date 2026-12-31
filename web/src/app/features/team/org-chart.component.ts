@@ -170,7 +170,7 @@ function distinctPeople(groups: readonly PostGroup[]): Set<string> {
 </ng-template>
   `,
   styles: [`
-    .org__card-in { display: flex; flex-direction: column; gap: 0.75rem; }
+    .org__card-in { container-type: inline-size; display: flex; flex-direction: column; gap: 0.75rem; }
     .org__head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
     .org__title { margin: 0; }
     .org__count { color: var(--text-muted); }
@@ -181,11 +181,11 @@ function distinctPeople(groups: readonly PostGroup[]): Set<string> {
     }
     .org__none { margin: 0; padding: 1rem 0; color: var(--text-muted); font-size: 0.875rem; }
 
-    /* Toolbar: search, department picker, fold-all — one row from 768px. */
+    /* Keep the query readable when the sidebar or a long department name takes space. */
     .org__tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; }
-    .org__search { flex: 1 1 auto; min-width: 0; }
+    .org__search { grid-column: 1 / -1; min-width: 0; }
     .org__dept-pick { min-width: 0; }
-    @media (min-width: 768px) {
+    @container (min-width: 40rem) {
       .org__tools { grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem) auto; }
       .org__search { grid-column: auto; }
     }
@@ -278,9 +278,7 @@ export class OrgChartComponent implements OnInit {
   /** Silent on error: a caller without permission simply gets no chart
    *  rather than an error surface on a page whose main content loaded. */
   ngOnInit(): void {
-    if (this.users.users().length === 0) {
-      this.users.load().subscribe({ error: () => {} });
-    }
+    this.users.load().subscribe({ error: () => {} });
     if (this.users.orgUnits().length === 0) {
       this.users.loadOrgUnits().subscribe({ error: () => {} });
     }

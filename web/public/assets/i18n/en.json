@@ -1888,6 +1888,11 @@
     "unknownUnit": "Unit not in 1C"
   },
   "team": {
+    "jump": {
+      "people": "People",
+      "time": "Time",
+      "chart": "Structure"
+    },
     "title": "Team",
     "myTeam": {
       "title": "My reports",
@@ -1896,7 +1901,10 @@
       "hint": "The people you head, by unit, and what they are carrying right now.",
       "titleLead": "My team",
       "hintLead": "The people of the units you lead, and what they are carrying right now.",
-      "count": "{count} people",
+      "count": "People: {count}",
+      "actions": "Actions",
+      "peopleError": "Could not load team members.",
+      "workloadError": "Workload data is unavailable.",
       "empty": "You do not head anyone yet. Reporting lines come from 1C.",
       "onBoard": "On the board",
       "openPerson": "Open profile",

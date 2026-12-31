@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component } from '@angular/core';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { taskPanelUrlState } from '../../core/task-panel-url';
@@ -8,7 +8,7 @@ import { TimeReportComponent } from '../time-report/time-report.component';
 import { PageComponent } from '../../../ui/primitives/page.component';
 import { MyTeamComponent } from './my-team.component';
 import { OrgChartComponent } from './org-chart.component';
-import { UsersStore } from '../../state/users.store';
+import { scrollIntoView } from '../../../ui/scroll';
 
 /**
  * The management view of people.
@@ -29,26 +29,37 @@ import { UsersStore } from '../../state/users.store';
   imports: [TranslateModule, PageComponent, MyTeamComponent, OrgChartComponent, TimeReportComponent, TaskPanelComponent],
   template: `
     <ds-page [heading]="'team.title' | translate">
-      <op-my-team />
-
-      <op-time-report mode="team" />
-
-      <op-org-chart />
+      <nav ds-page-views class="team-nav" [attr.aria-label]="'team.title' | translate">
+        <button type="button" (click)="jump(people)">{{ 'team.jump.people' | translate }}</button>
+        <button type="button" (click)="jump(time)">{{ 'team.jump.time' | translate }}</button>
+        <button type="button" (click)="jump(chart)">{{ 'team.jump.chart' | translate }}</button>
+      </nav>
+      <section #people tabindex="-1"><op-my-team /></section>
+      <section #time tabindex="-1"><op-time-report mode="team" /></section>
+      <section #chart tabindex="-1"><op-org-chart /></section>
     </ds-page>
 
     @if (panel.openTaskId(); as id) {
       <op-task-panel [taskId]="id" (close)="panel.close()" />
     }
   `,
+  styles: [`
+    .team-nav { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+    .team-nav button {
+      background: transparent; color: var(--accent-soft-fg); border: none; cursor: pointer;
+      font: 500 0.875rem var(--font-compact); min-height: 40px;
+      padding-inline: 0.625rem; border-radius: var(--radius-md);
+    }
+    .team-nav button:hover { background: var(--accent-soft); }
+    section { scroll-margin-top: calc(var(--page-head, 0px) + 0.75rem); }
+  `],
 })
-export class TeamComponent implements OnInit {
-  private readonly users = inject(UsersStore);
+export class TeamComponent {
   /** A task opened from the time report's drill-down (?open=). */
   protected readonly panel = taskPanelUrlState();
 
-  ngOnInit(): void {
-    // The org chart renders from the user directory; My Team loads its own
-    // data. Non-fatal either way.
-    this.users.load().subscribe({ error: () => {} });
+  protected jump(section: HTMLElement): void {
+    section.focus({ preventScroll: true });
+    scrollIntoView(section, 'start');
   }
 }

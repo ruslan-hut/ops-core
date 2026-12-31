@@ -1,3 +1,4 @@
+import { HttpContext } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
@@ -94,8 +95,8 @@ export class UsersStore {
   /** The people the caller heads, derived server-side from the 1C tree. Kept
    *  separate from `users` because it is scoped to the caller, not the whole
    *  directory, and every chief can read it — not only admins. */
-  loadMyTeam(): Observable<AuthUser[]> {
-    return this.api.get<AuthUser[]>('/team/my')
+  loadMyTeam(context?: HttpContext): Observable<AuthUser[]> {
+    return this.api.get<AuthUser[]>('/team/my', undefined, context)
       .pipe(tap((u) => this._myTeam.set(Array.isArray(u) ? u : [])));
   }
 

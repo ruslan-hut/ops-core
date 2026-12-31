@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
+import { ownFailure } from '../../core/api-error.interceptor';
 import { AnalyticsStore, PersonWorkload } from '../../state/analytics.store';
 import { UsersStore } from '../../state/users.store';
 import { OrgStore } from '../../state/org.store';
@@ -12,6 +14,8 @@ import { CardComponent } from '../../../ui/primitives/card.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
+
+type LoadState = 'loading' | 'ready' | 'error';
 
 /** One worker row: who they are, plus what is currently on them. */
 interface WorkerRow {
@@ -24,9 +28,9 @@ interface WorkerRow {
   /** Absent when the workload endpoint has nothing for this person — which is
    *  the interesting case, not an error: it means zero open tasks. */
   load?: PersonWorkload;
-  open: number;
-  overdue: number;
-  blocked: number;
+  open: number | null;
+  overdue: number | null;
+  blocked: number | null;
 }
 
 /** One subdivision (or the department itself) and its people. */
@@ -58,8 +62,20 @@ interface TeamGroup {
 @Component({
   selector: 'op-my-team',
   standalone: true,
-  imports: [RouterLink, TranslateModule, CardComponent, ChipComponent, IconComponent, ButtonComponent],
+  imports: [NgTemplateOutlet, RouterLink, TranslateModule, CardComponent, ChipComponent, IconComponent, ButtonComponent],
   template: `
+    <ng-template #actions let-r>
+      <a class="mt__link" [routerLink]="['/work', 'board']" [queryParams]="{ responsible: r.email }"
+         [attr.aria-label]="('team.myTeam.onBoard' | translate) + ' · ' + r.name" [title]="'team.myTeam.onBoard' | translate">
+        <ds-icon name="view_kanban" [size]="16" />
+        <span class="ds-table__p3">{{ 'team.myTeam.onBoard' | translate }}</span>
+      </a>
+      <a class="mt__link mt__link--profile" [routerLink]="['/people', r.email]" [queryParams]="{ from: 'team' }"
+         [attr.aria-label]="('team.myTeam.openPerson' | translate) + ' · ' + r.name" [title]="'team.myTeam.openPerson' | translate">
+        <ds-icon name="person" [size]="16" />
+        <span class="ds-table__p3">{{ 'team.myTeam.openPerson' | translate }}</span>
+      </a>
+    </ng-template>
     <section class="mt">
       <header class="mt__head">
         <div>
@@ -73,7 +89,12 @@ interface TeamGroup {
         }
       </header>
 
-      @if (loading()) {
+      @if (peopleState() === 'error') {
+        <div class="mt__notice" role="alert">
+          <span>{{ 'team.myTeam.peopleError' | translate }}</span>
+          <ds-button size="sm" variant="secondary" (click)="loadPeople()">{{ 'common.retry' | translate }}</ds-button>
+        </div>
+      } @else if (peopleState() === 'loading') {
         <p class="mt__empty">{{ 'common.loading' | translate }}</p>
       } @else if (rows().length === 0) {
         <ds-card padding="lg">
@@ -83,6 +104,14 @@ interface TeamGroup {
           </p>
         </ds-card>
       } @else {
+        @if (workloadState() === 'error') {
+          <div class="mt__notice" role="alert">
+            <span>{{ 'team.myTeam.workloadError' | translate }}</span>
+            <ds-button size="sm" variant="secondary" (click)="loadWorkload()">{{ 'common.retry' | translate }}</ds-button>
+          </div>
+        } @else if (workloadState() === 'loading') {
+          <span class="ds-hint" role="status">{{ 'common.loading' | translate }}</span>
+        }
         <!-- Desktop: one table, scannable by load. -->
         <div class="ds-table-wrap ds-table-wrap--fit mt__desktop">
           <table class="ds-table">
@@ -92,7 +121,7 @@ interface TeamGroup {
                 <th class="ds-table__num">{{ 'team.myTeam.col.open' | translate }}</th>
                 <th class="ds-table__num">{{ 'team.myTeam.col.overdue' | translate }}</th>
                 <th class="ds-table__num">{{ 'team.myTeam.col.blocked' | translate }}</th>
-                <th></th>
+                <th class="mt__actions-title" scope="col">{{ 'team.myTeam.actions' | translate }}</th>
               </tr>
             </thead>
             @for (g of groups(); track g.id) {
@@ -119,29 +148,20 @@ interface TeamGroup {
                       </div>
                     </div>
                   </td>
-                  <td class="ds-table__num">{{ r.open }}</td>
+                  <td class="ds-table__num">{{ r.open ?? '—' }}</td>
                   <td class="ds-table__num">
-                    @if (r.overdue > 0) {
+                    @if (r.overdue === null) { — } @else if (r.overdue > 0) {
                       <ds-chip variant="status" token="blocked" size="sm">{{ r.overdue }}</ds-chip>
                     } @else { <span class="mt__dim">0</span> }
                   </td>
                   <td class="ds-table__num">
-                    @if (r.blocked > 0) {
+                    @if (r.blocked === null) { — } @else if (r.blocked > 0) {
                       <span class="mt__warn">{{ r.blocked }}</span>
                     } @else { <span class="mt__dim">0</span> }
                   </td>
                   <td>
                     <div class="mt__actions-in">
-                    <ds-button variant="ghost" size="sm" [ariaLabel]="'team.myTeam.onBoard' | translate" [title]="'team.myTeam.onBoard' | translate"
-                               [routerLink]="['/work', 'board']" [queryParams]="{ responsible: r.email }">
-                      <ds-icon ds-button-leading name="view_kanban" [size]="16" />
-                      <span class="ds-table__p3">{{ 'team.myTeam.onBoard' | translate }}</span>
-                    </ds-button>
-                    <ds-button variant="secondary" size="sm" [ariaLabel]="'team.myTeam.openPerson' | translate" [title]="'team.myTeam.openPerson' | translate"
-                               [routerLink]="['/people', r.email]" [queryParams]="{ from: 'team' }">
-                      <ds-icon ds-button-leading name="person" [size]="16" />
-                      <span class="ds-table__p3">{{ 'team.myTeam.openPerson' | translate }}</span>
-                    </ds-button>
+                      <ng-container *ngTemplateOutlet="actions; context: { $implicit: r }" />
                     </div>
                   </td>
                 </tr>
@@ -173,20 +193,14 @@ interface TeamGroup {
               </div>
               <dl class="mt__card-grid">
                 <dt>{{ 'team.myTeam.col.open' | translate }}</dt>
-                <dd class="ds-tabular">{{ r.open }}</dd>
+                <dd class="ds-tabular">{{ r.open ?? '—' }}</dd>
                 <dt>{{ 'team.myTeam.col.overdue' | translate }}</dt>
-                <dd class="ds-tabular" [class.mt__warn]="r.overdue > 0">{{ r.overdue }}</dd>
+                <dd class="ds-tabular" [class.mt__warn]="(r.overdue ?? 0) > 0">{{ r.overdue ?? '—' }}</dd>
                 <dt>{{ 'team.myTeam.col.blocked' | translate }}</dt>
-                <dd class="ds-tabular" [class.mt__warn]="r.blocked > 0">{{ r.blocked }}</dd>
+                <dd class="ds-tabular" [class.mt__warn]="(r.blocked ?? 0) > 0">{{ r.blocked ?? '—' }}</dd>
               </dl>
               <div class="mt__card-actions">
-                <ds-button variant="ghost" size="sm"
-                           [routerLink]="['/work', 'board']" [queryParams]="{ responsible: r.email }">
-                  {{ 'team.myTeam.onBoard' | translate }}
-                </ds-button>
-                <ds-button variant="secondary" size="sm" [routerLink]="['/people', r.email]" [queryParams]="{ from: 'team' }">
-                  {{ 'team.myTeam.openPerson' | translate }}
-                </ds-button>
+                <ng-container *ngTemplateOutlet="actions; context: { $implicit: r }" />
               </div>
             </ds-card>
           }
@@ -225,6 +239,24 @@ interface TeamGroup {
       margin: 0.5rem 0 0; color: var(--text-primary);
     }
     .mt__group-head:first-child { margin-top: 0; }
+    .mt__notice {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 0.75rem; padding: 0.75rem; border-radius: var(--radius-md);
+      background: var(--status-review-bg); color: var(--text-primary); font-size: 0.875rem;
+    }
+    .mt__actions-title { text-align: right; }
+    .mt__link {
+      display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem;
+      min-height: 32px; min-width: 32px; padding-inline: 0.5rem;
+      color: var(--text-primary); text-decoration: none; border-radius: var(--radius-md);
+      font: 500 0.875rem var(--font-compact);
+    }
+    .mt__link--profile { border: 1px solid var(--border-strong); }
+    .mt__link:hover { background: var(--surface-sunken); }
+    .mt__card-actions .mt__link { min-height: 40px; }
+    @media (max-width: 359.98px) {
+      .mt__card-actions ds-icon { display: none; }
+    }
     .mt__actions-in {
       display: flex; justify-content: flex-end; gap: 0.375rem;
     }
@@ -234,7 +266,7 @@ interface TeamGroup {
       width: 30px; height: 30px; flex-shrink: 0;
       display: flex; align-items: center; justify-content: center;
       border-radius: var(--radius-pill);
-      background: var(--accent-soft); color: var(--accent);
+      background: var(--accent-soft); color: var(--accent-soft-fg);
       font-family: var(--font-compact-narrow);
       font-weight: 600; font-size: 0.75rem; text-transform: uppercase;
     }
@@ -272,7 +304,8 @@ export class MyTeamComponent implements OnInit {
   private readonly org = inject(OrgStore);
   private readonly session = inject(SessionStore);
 
-  protected readonly loading = signal(true);
+  protected readonly peopleState = signal<LoadState>('loading');
+  protected readonly workloadState = signal<LoadState>('loading');
 
   /** A chief heads these people; a team lead manages the work of their unit
    *  without heading anyone in it, so "my reports" would claim an authority
@@ -283,8 +316,10 @@ export class MyTeamComponent implements OnInit {
 
   /** The tree's people joined with their current load, heaviest first. */
   protected readonly rows = computed<WorkerRow[]>(() => {
+    if (this.peopleState() !== 'ready') return [];
+    const ready = this.workloadState() === 'ready';
     const load = new Map<string, PersonWorkload>();
-    for (const w of this.analytics.workload()?.rows ?? []) {
+    for (const w of ready ? this.analytics.workload()?.rows ?? [] : []) {
       load.set(w.email.toLowerCase(), w);
     }
     return this.users
@@ -298,9 +333,9 @@ export class MyTeamComponent implements OnInit {
           unitId: u.departmentId ?? '',
           department: u.departmentName ?? '',
           load: w,
-          open: w?.openCount ?? 0,
-          overdue: w?.overdueCount ?? 0,
-          blocked: w?.blockedOpen ?? 0,
+          open: ready ? w?.openCount ?? 0 : null,
+          overdue: ready ? w?.overdueCount ?? 0 : null,
+          blocked: ready ? w?.blockedOpen ?? 0 : null,
         };
       })
       // Heaviest first so the person who needs attention is at the top;
@@ -339,14 +374,25 @@ export class MyTeamComponent implements OnInit {
   protected readonly grouped = computed(() => this.groups().length > 1);
 
   ngOnInit(): void {
-    // All best-effort: a chief with no workload data still gets their people,
-    // without the unit labels they are still listed (one group per unit name),
-    // and a failure on any side must not blank the screen.
-    let pending = 2;
-    const done = () => { if (--pending === 0) this.loading.set(false); };
-    this.users.loadMyTeam().subscribe({ next: done, error: done });
-    this.analytics.loadWorkload().subscribe({ next: done, error: done });
+    this.loadPeople();
+    this.loadWorkload();
     this.org.ensureLoaded().subscribe({ error: () => {} });
+  }
+
+  protected loadPeople(): void {
+    this.peopleState.set('loading');
+    this.users.loadMyTeam(ownFailure()).subscribe({
+      next: () => this.peopleState.set('ready'),
+      error: () => this.peopleState.set('error'),
+    });
+  }
+
+  protected loadWorkload(): void {
+    this.workloadState.set('loading');
+    this.analytics.loadWorkload(ownFailure()).subscribe({
+      next: () => this.workloadState.set('ready'),
+      error: () => this.workloadState.set('error'),
+    });
   }
 
   protected initials(name: string): string {

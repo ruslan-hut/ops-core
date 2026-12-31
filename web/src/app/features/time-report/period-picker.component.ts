@@ -11,13 +11,6 @@ import {
   PERIOD_PRESETS, PeriodPreset, TimePeriod, presetOf, presetPeriod, validPeriod,
 } from '../../shared/time-period';
 
-const PRESET_ICONS: Record<PeriodPreset, string> = {
-  month: 'calendar_month',
-  lastMonth: 'history',
-  week: 'date_range',
-  custom: 'edit_calendar',
-};
-
 /**
  * The time report's period: three presets and "custom", which opens two date
  * fields. Emits a period only once it is one the server takes.
@@ -29,7 +22,7 @@ const PRESET_ICONS: Record<PeriodPreset, string> = {
   template: `
     <div class="tp">
       <ds-seg class="tp__seg" [options]="options()" [value]="preset()"
-              iconOnly="mobile" [ariaLabel]="'timeReport.periodLabel' | translate" (change)="pick($event)" />
+              [ariaLabel]="'timeReport.periodLabel' | translate" (change)="pick($event)" />
       @if (preset() === 'custom') {
         <form class="tp__custom" (ngSubmit)="apply()">
           <ds-input type="date" size="sm" name="from" [label]="'timeReport.from' | translate" [(ngModel)]="draftFrom" />
@@ -42,8 +35,11 @@ const PRESET_ICONS: Record<PeriodPreset, string> = {
     </div>
   `,
   styles: [`
-    .tp { display: flex; flex-direction: column; gap: 0.5rem; }
-    .tp__seg { max-width: 34rem; }
+    .tp { container-type: inline-size; display: flex; flex-direction: column; gap: 0.5rem; }
+    .tp__seg { max-width: 36rem; --seg-height: 40px; }
+    @container (max-width: 34rem) {
+      .tp__seg { --seg-columns: repeat(2, minmax(0, 1fr)); }
+    }
     .tp__custom { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; align-items: end; }
     .tp__custom ds-button { grid-column: 1 / -1; justify-self: start; }
     @media (min-width: 768px) {
@@ -68,7 +64,7 @@ export class TimePeriodComponent {
 
   protected readonly options = computed<DsSegOption<PeriodPreset>[]>(() => {
     this.i18n.lang(); // re-translate on language switch
-    return PERIOD_PRESETS.map((p) => ({ value: p, icon: PRESET_ICONS[p], label: this.translate.instant(`timeReport.presets.${p}`) }));
+    return PERIOD_PRESETS.map((p) => ({ value: p, label: this.translate.instant(`timeReport.presets.${p}`) }));
   });
 
   protected draftValid(): boolean {

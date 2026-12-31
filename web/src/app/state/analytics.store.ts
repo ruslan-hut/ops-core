@@ -1,3 +1,4 @@
+import { HttpContext } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
@@ -323,8 +324,8 @@ export class AnalyticsStore {
   /** Cockpit: per-person current workload, sorted by load score desc.
    *  Server filters rows by auth.CanViewPerson — managers see only
    *  their zone, top execs see everyone. */
-  loadWorkload(): Observable<WorkloadResponse> {
-    return this.api.get<WorkloadResponse>('/analytics/workload').pipe(
+  loadWorkload(context?: HttpContext): Observable<WorkloadResponse> {
+    return this.api.get<WorkloadResponse>('/analytics/workload', undefined, context).pipe(
       tap({ next: (d) => this._workload.set(d) })
     );
   }

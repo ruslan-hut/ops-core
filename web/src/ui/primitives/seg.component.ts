@@ -55,7 +55,7 @@ export interface DsSegOption<T = string> {
   styles: [`
     .ds-seg {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+      grid-template-columns: var(--seg-columns, repeat(auto-fit, minmax(0, 1fr)));
       gap: 0.25rem;
       padding: 0.1875rem;
       /* --seg-track lets a consumer sit the control on a page that is not the
@@ -81,7 +81,7 @@ export interface DsSegOption<T = string> {
       align-items: center;
       justify-content: center;
       gap: 0.25rem;
-      min-width: 0;
+      min-width: 0; min-height: var(--seg-height, auto);
       padding: 0.3125rem 0.5rem;
       background: transparent;
       border: none;
@@ -111,7 +111,7 @@ export interface DsSegOption<T = string> {
     }
     /* A finger needs 32px; the 26px desktop density stays for a mouse. */
     @media (pointer: coarse) {
-      .ds-seg__btn { min-height: 32px; }
+      .ds-seg__btn { min-height: var(--seg-height, 32px); }
     }
     .ds-seg__btn > ds-icon { flex-shrink: 0; }
     .ds-seg__label {
