@@ -1273,6 +1273,8 @@ Step shape:
 `offsetDays` and `durationDays` default to 0 (milestone). `priority` defaults to `medium` and must be one of `low | medium | high | critical`. Steps without an `id` get one auto-assigned. `order` is set from the array index.
 
 Step validation (422 on failure):
+- `missing_step_title` — the title is empty or whitespace.
+- `invalid_step_days` — a start offset or duration is negative. The wire format accepts integers only.
 - `duplicate_step_id` — two steps share the same `id`.
 - `invalid_priority` — `priority` is not in the allowed enum.
 - `dangling_dependency` — `dependsOn` references an `id` not present in the step list.
@@ -1313,13 +1315,13 @@ Request:
 - `defaultResponsible` — optional `{email, name}` applied to every step that has no role-specific override. Useful for playbooks where steps have no owner position populated.
 - `assignments` — optional `roleKey → {email, name}` map. A step's role key is its `ownerUnitId` when set, else its legacy `ownerRole` code. If the key appears in `assignments`, the corresponding person becomes that step's sole `responsible[0]`.
 
-Resolution order per step: per-role assignment → step `defaultResponsible` → run-wide `defaultResponsible` → empty (task created without a responsible — the launcher edits it post-hoc on the kanban). Each task's deadline = `startDate + step.offsetDays + step.durationDays` days. Tasks are created in `backlog` status with `linkedRunId` and `stepId` set for traceability.
+Resolution order per step: per-role assignment → step `defaultResponsible` → run-wide `defaultResponsible` → empty (task created without a responsible — the launcher edits it post-hoc on the kanban). Each task's deadline = `startDate + step.offsetDays + step.durationDays` days. Tasks start in `draft` status with `linkedRunId` and `stepId`. Each step dependency becomes a Finish-to-Start dependency on the corresponding new task ID, including references to later rows. Runs capture the ordered step definitions when launched. Editing or deleting the template leaves that snapshot intact.
 
 **Atomicity**: best-effort rollback. If any per-step task insert fails, every previously inserted task and the run document are deleted before the 500 is returned. (Upgrade path: swap the rollback for a `session.WithTransaction` once a Mongo replica set is mandated.)
 
 **Realtime**: a single `run.created` event is broadcast on success. Per-task `task.created` events are intentionally suppressed — the client refetches tasks on `run.created`.
 
-Errors: 422 `archived` (cannot instantiate an archived playbook), 422 `missing_name`, 422 `missing_start_date`, 422 `invalid_assignment` (any supplied person has empty `email`), 403 `forbidden`.
+Errors: 422 `empty_playbook` (add at least one step), 422 `archived` (cannot instantiate an archived playbook), 422 `missing_name`, 422 `missing_start_date`, 422 `invalid_assignment` (any supplied person has empty `email`), 403 `forbidden`.
 Response: 201 with the created `PlaybookRun`.
 
 ---
@@ -1361,7 +1363,7 @@ Returns a `RunDetail` payload — the run plus a playbook reference, an aggregat
   "playbook": { "id": "pb...", "name": "New product start" },
   "summary": {
     "total": 23,
-    "byStatus": { "backlog": 5, "in_progress": 12, "blocked": 1, "done": 5 },
+    "byStatus": { "draft": 5, "in_progress": 12, "blocked": 1, "closed": 5 },
     "overdueCount": 1,
     "blockedCount": 1,
     "completionPct": 21.7,
@@ -1376,20 +1378,26 @@ Returns a `RunDetail` payload — the run plus a playbook reference, an aggregat
       "ownerUnitId": "<1C position id>",
       "task": {
         "id": "T...",
-        "status": "done",
+        "status": "closed",
+        "mine": true,
+        "responsible": [{ "email": "alex@example.com", "name": "Alex" }],
         "responsibleEmail": "alex@example.com",
         "deadline": "2026-01-17T00:00:00Z"
       },
-      "dependsOn": [{ "stepId": "ps...", "taskStatus": "done" }]
+      "dependsOn": [{ "stepId": "ps...", "taskStatus": "closed" }]
     }
   ]
 }
 ```
 
-Steps are derived from the playbook's current step list; if the playbook has been deleted the response falls back to one entry per task. `summary.completionPct` counts both `done` and `archived` as complete. `summary.overdueCount` only counts non-done/non-archived tasks whose deadline is in the past.
+The run retains its original playbook name, step order, titles, roles, offsets, durations and dependency graph. A step without a readable task has no `task` field. The response omits unavailable dependency statuses. Runs predating snapshots return `legacy: true` and show only accessible linked tasks with their actual in-run dependencies. The original template cannot be recovered reliably. Existing tasks receive no new dependencies retroactively.
+
+`task.mine` follows the shared `Task.IsMine` rule for the caller, including reviewers and all assignees. `responsible` lists assignees. `responsibleEmail` retains the first address for compatibility.
+
+Only visible, non-deleted tasks contribute to the summary. `completionPct` is the percentage in `closed` status, or zero for an empty set. Archived tasks count separately in `byStatus.archived`. Cancelled runs show counts without a progress bar. Overdue and nearest deadline follow the doer deadline rule, excluding closed, archived and awaiting-review tasks. The UI displays midnight UTC deadlines as calendar dates and other timestamps in local time.
 
 ### `PATCH /runs/:id/reschedule` — admin / manager AND (creator OR system admin)
-Shift all non-`done`, non-`archived` run-task deadlines by the whole-day difference between old and new start dates, then update the run's `startDate`. Only allowed for `active` runs. A no-op (newStart equals current start) returns 200 with the unchanged run.
+Shift all non-`closed`, non-`archived` run-task deadlines by the whole-day difference between old and new start dates, then update the run's `startDate`. Only allowed for `active` runs. A no-op (newStart equals current start) returns 200 with the unchanged run.
 
 Done and archived tasks are intentionally not touched.
 
@@ -1399,7 +1407,7 @@ Errors: 422 `not_active`, 422 `missing_start_date`, 403 `forbidden`.
 Response: 200 with the updated run. Broadcasts `run.rescheduled`.
 
 ### `POST /runs/:id/cancel` — admin / manager AND (creator OR system admin)
-Cancel an active run. All tasks not already in `done` or `archived` are moved to `archived` and receive a history entry (`from: <prior status>, to: archived, by: <caller email>, reason: run_cancelled`). Only allowed for `active` runs.
+Cancel an active run. All tasks not already in `closed` or `archived` are moved to `archived` and receive a history entry (`from: <prior status>, to: archived, by: <caller email>, reason: run_cancelled`). Only allowed for `active` runs.
 
 Broadcasts `run.cancelled` plus `tasks.reload` so any open task views refresh.
 

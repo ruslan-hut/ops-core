@@ -44,16 +44,18 @@ type PlaybookStep struct {
 
 // PlaybookRun is an active execution of a Playbook. One run → N tasks (one per step).
 type PlaybookRun struct {
-	ID           string    `bson:"_id"           json:"id"`
-	PlaybookID   string    `bson:"playbook_id"   json:"playbookId"`
-	PlaybookName string    `bson:"playbook_name" json:"playbookName"` // snapshot at instantiate
-	Name         string    `bson:"name"          json:"name"`
-	StartDate    time.Time `bson:"start_date"    json:"startDate"`
-	Status       string    `bson:"status"        json:"status"`
-	TaskCount    int       `bson:"task_count"    json:"taskCount"`
-	CreatedBy    string    `bson:"created_by"    json:"createdBy"`
-	CreatedAt    time.Time `bson:"created_at"    json:"createdAt"`
-	UpdatedAt    time.Time `bson:"updated_at"    json:"updatedAt"`
+	// Internal launch definition, never include it in list or broadcast payloads.
+	LaunchSteps  []LaunchStep `bson:"launch_steps,omitempty" json:"-"`
+	ID           string       `bson:"_id"           json:"id"`
+	PlaybookID   string       `bson:"playbook_id"   json:"playbookId"`
+	PlaybookName string       `bson:"playbook_name" json:"playbookName"` // snapshot at instantiate
+	Name         string       `bson:"name"          json:"name"`
+	StartDate    time.Time    `bson:"start_date"    json:"startDate"`
+	Status       string       `bson:"status"        json:"status"`
+	TaskCount    int          `bson:"task_count"    json:"taskCount"`
+	CreatedBy    string       `bson:"created_by"    json:"createdBy"`
+	CreatedAt    time.Time    `bson:"created_at"    json:"createdAt"`
+	UpdatedAt    time.Time    `bson:"updated_at"    json:"updatedAt"`
 }
 
 const (
@@ -61,3 +63,15 @@ const (
 	RunStatusCompleted = "completed"
 	RunStatusCancelled = "cancelled"
 )
+
+// LaunchStep stores only the template fields needed for the run, without
+// descriptions or default assignees. Live task data still requires CanView.
+type LaunchStep struct {
+	ID           string   `bson:"id"`
+	Title        string   `bson:"title"`
+	OffsetDays   int      `bson:"offset_days"`
+	DurationDays int      `bson:"duration_days"`
+	OwnerRole    string   `bson:"owner_role,omitempty"`
+	OwnerUnitID  string   `bson:"owner_unit_id,omitempty"`
+	DependsOn    []string `bson:"depends_on,omitempty"`
+}

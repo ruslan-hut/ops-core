@@ -96,6 +96,7 @@ func (r *RunRepo) List(ctx context.Context, q RunQuery) ([]PlaybookRun, error) {
 		limit = runListMax
 	}
 	opts := options.Find().
+		SetProjection(bson.M{"launch_steps": 0}).
 		SetSort(bson.D{{Key: "created_at", Value: -1}}).
 		SetLimit(int64(limit)).
 		SetSkip(int64(q.Offset))

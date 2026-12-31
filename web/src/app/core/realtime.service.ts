@@ -96,7 +96,10 @@ export class RealtimeService {
 
     this.ws.onopen = () => {
       // A reconnect may have missed events: refetch the (scoped) task list.
-      if (this.reconnected) this.tasksStore.load().subscribe({ error: () => undefined });
+      if (this.reconnected) {
+        this.pbStore.runChanged.next(null);
+        this.tasksStore.load().subscribe({ error: () => undefined });
+      }
       this.reconnected = false;
       this.attempts = 0;
       this.connected.set(true);
@@ -156,8 +159,10 @@ export class RealtimeService {
         // surface a toast / pulse when the system auto-creates an escalation.
         this.tasksStore.applyUpdated(payload as Task); break;
       case 'tasks.reload':
+        this.pbStore.runChanged.next(null);
         this.tasksStore.load().subscribe(); break;
       case 'tasks.purged':
+        this.pbStore.runChanged.next(null);
         // Admin hard delete: the tasks and their inbox rows are gone server-side.
         this.tasksStore.load().subscribe();
         this.notifStore.dropTasks((payload as { ids?: string[] }).ids ?? []);

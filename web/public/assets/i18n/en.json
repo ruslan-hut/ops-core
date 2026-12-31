@@ -3493,7 +3493,10 @@
       "total": "Total tasks",
       "overdue": "Overdue",
       "blocked": "Blocked",
-      "nearestDeadline": "Nearest deadline"
+      "nearestDeadline": "Nearest deadline",
+      "title": "Run summary",
+      "closed": "Completed",
+      "archived": "Archived"
     },
     "filter": {
       "all": "All",
@@ -3505,7 +3508,18 @@
     "steps": {
       "empty": "No steps to show.",
       "dependsOn": "Depends on"
-    }
+    },
+    "title": "Playbook run",
+    "stale": "Refresh failed. Showing previous data. Refresh before making another change.",
+    "legacy": "The original template version is unavailable. Showing accessible tasks and their links.",
+    "noMatches": "No steps match this filter.",
+    "reset": "Show all steps",
+    "unavailable": "Task unavailable",
+    "unassigned": "Unassigned",
+    "late": "Overdue",
+    "shiftHint": "Deadlines will shift for unfinished tasks. Closed and archived tasks will keep their dates.",
+    "shifted": "Start date saved",
+    "cancelled": "Run cancelled"
   },
   "me": {
     "manager": "Manager",

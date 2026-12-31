@@ -111,7 +111,18 @@ func (h *Handler) Instantiate(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	startDate := req.StartDate.UTC().Truncate(24 * time.Hour)
 
+	// Reserve all IDs before resolving edges, including forward references.
+	stepIDs := make(map[string]string, len(p.Steps))
+	for _, step := range p.Steps {
+		stepIDs[step.ID] = h.tasks.NewID(ctx)
+	}
+	snapshot, links, valid := launchPlan(p.Steps, stepIDs)
+	if !valid {
+		httpx.Error(w, http.StatusUnprocessableEntity, "dangling_dependency", "invalid step references", nil)
+		return
+	}
 	run := PlaybookRun{
+		LaunchSteps:  snapshot,
 		ID:           "run" + uuid.NewString(),
 		PlaybookID:   p.ID,
 		PlaybookName: p.Name,
@@ -142,7 +153,8 @@ func (h *Handler) Instantiate(w http.ResponseWriter, r *http.Request) {
 		}
 		responsible := resolveResponsible(step, req.Assignments, req.DefaultResponsible)
 		t := tasks.Task{
-			ID:              h.tasks.NewID(ctx),
+			ID:              stepIDs[step.ID],
+			DependsOn:       links[step.ID],
 			Title:           step.Title,
 			Why:             why,
 			SuccessCriteria: "Step completed as defined in playbook",
@@ -226,10 +238,12 @@ func (h *Handler) ListRuns(w http.ResponseWriter, r *http.Request) {
 
 // runTaskRef is the per-task snapshot inside RunDetail.
 type runTaskRef struct {
-	ID               string  `json:"id"`
-	Status           string  `json:"status"`
-	ResponsibleEmail string  `json:"responsibleEmail,omitempty"`
-	Deadline         *string `json:"deadline,omitempty"`
+	Mine             bool           `json:"mine"`
+	Responsible      []tasks.Person `json:"responsible,omitempty"`
+	ID               string         `json:"id"`
+	Status           string         `json:"status"`
+	ResponsibleEmail string         `json:"responsibleEmail,omitempty"`
+	Deadline         *string        `json:"deadline,omitempty"`
 }
 
 type runDepInfo struct {
@@ -258,6 +272,7 @@ type runSummary struct {
 }
 
 type runDetail struct {
+	Legacy   bool          `json:"legacy,omitempty"`
 	Run      PlaybookRun   `json:"run"`
 	Playbook playbookRef   `json:"playbook"`
 	Summary  runSummary    `json:"summary"`
@@ -281,12 +296,6 @@ func (h *Handler) GetRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pb, pbErr := h.repo.Get(r.Context(), run.PlaybookID)
-	pbRef := playbookRef{ID: run.PlaybookID, Name: run.PlaybookName}
-	if pbErr == nil {
-		pbRef.Name = pb.Name
-	}
-
 	runTasks, err := h.tasks.ListByRunID(r.Context(), id)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "list tasks failed", nil)
@@ -297,103 +306,12 @@ func (h *Handler) GetRun(w http.ResponseWriter, r *http.Request) {
 	claims, _ := httpx.FromContext(r.Context())
 	taskList := make([]tasks.Task, 0, len(runTasks))
 	for _, t := range runTasks {
-		if tasks.CanView(claims, t) {
+		if t.DeletedAt == nil && tasks.CanView(claims, t) {
 			taskList = append(taskList, t)
 		}
 	}
 
-	// stepID → task map
-	stepTask := map[string]*runTaskRef{}
-	now := time.Now().UTC()
-	summary := runSummary{ByStatus: map[string]int{}}
-	summary.Total = len(taskList)
-	var nearest *time.Time
-
-	for i := range taskList {
-		t := &taskList[i]
-		summary.ByStatus[t.Status]++
-		if t.Status == tasks.StatusBlocked {
-			summary.BlockedCount++
-		}
-		isDone := t.Status == tasks.StatusClosed || t.Status == tasks.StatusArchived
-		if isDone {
-			summary.CompletionPct++
-		}
-		if t.OverdueForDoer(now) {
-			summary.OverdueCount++
-		}
-		if t.DeadlineOnDoer() && t.Deadline != nil {
-			if nearest == nil || t.Deadline.Before(*nearest) {
-				d := *t.Deadline
-				nearest = &d
-			}
-		}
-
-		ref := &runTaskRef{ID: t.ID, Status: t.Status}
-		if len(t.Responsible) > 0 {
-			ref.ResponsibleEmail = t.Responsible[0].Email
-		}
-		if t.Deadline != nil {
-			ds := t.Deadline.Format(time.RFC3339)
-			ref.Deadline = &ds
-		}
-		if t.StepID != "" {
-			stepTask[t.StepID] = ref
-		}
-	}
-
-	summary.NearestDeadline = nearest
-	if summary.Total > 0 {
-		summary.CompletionPct = summary.CompletionPct / float64(summary.Total) * 100
-	}
-
-	// Build steps using the playbook definition (or raw task data if playbook gone)
-	var steps []runStepInfo
-	if pbErr == nil {
-		for _, s := range pb.Steps {
-			deps := make([]runDepInfo, 0, len(s.DependsOn))
-			for _, depID := range s.DependsOn {
-				di := runDepInfo{StepID: depID}
-				if dt, ok := stepTask[depID]; ok {
-					di.TaskStatus = dt.Status
-				}
-				deps = append(deps, di)
-			}
-			steps = append(steps, runStepInfo{
-				StepID:       s.ID,
-				StepTitle:    s.Title,
-				OffsetDays:   s.OffsetDays,
-				DurationDays: s.DurationDays,
-				OwnerRole:    s.OwnerRole,
-				OwnerUnitID:  s.OwnerUnitID,
-				Task:         stepTask[s.ID],
-				DependsOn:    deps,
-			})
-		}
-	} else {
-		// Fallback: one entry per task. No OwnerRole here — it belongs to the
-		// playbook step definition, which is exactly what's missing on this
-		// branch. The task used to carry a copy of it; that copy is gone.
-		for i := range taskList {
-			t := &taskList[i]
-			steps = append(steps, runStepInfo{
-				StepID:    t.StepID,
-				StepTitle: t.Title,
-				Task:      stepTask[t.StepID],
-				DependsOn: []runDepInfo{},
-			})
-		}
-	}
-	if steps == nil {
-		steps = []runStepInfo{}
-	}
-
-	httpx.JSON(w, http.StatusOK, runDetail{
-		Run:      run,
-		Playbook: pbRef,
-		Summary:  summary,
-		Steps:    steps,
-	})
+	httpx.JSON(w, http.StatusOK, buildRunDetail(run, taskList, claims.Email, time.Now().UTC()))
 }
 
 type rescheduleReq struct {

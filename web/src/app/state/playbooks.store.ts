@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, defer, of, switchMap, tap } from 'rxjs';
+import { Observable, Subject, defer, of, switchMap, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { Person, Playbook, PlaybookRun, PlaybookStep, RunDetail } from '../shared/models';
 
@@ -47,6 +47,12 @@ export class PlaybooksStore {
   readonly list      = this._list.asReadonly();
   readonly runs       = this._runs.asReadonly();
   readonly runDetail  = this._runDetail.asReadonly();
+  /** null invalidates any open run after a reconnect or bulk task change. */
+  readonly runChanged = new Subject<string | null>();
+
+  clearRunDetail(): void {
+    this._runDetail.set(null);
+  }
 
   load(includeArchived = false): Observable<Playbook[]> {
     const params = includeArchived ? '?archived=true' : '';
@@ -155,16 +161,19 @@ export class PlaybooksStore {
   }
 
   applyRunUpdated(run: PlaybookRun): void {
+    this.runChanged.next(run.id);
     this._runs.update((cur) => cur.map((x) => x.id === run.id ? run : x));
   }
 
   applyRunCancelled(id: string): void {
+    this.runChanged.next(id);
     this._runs.update((cur) =>
       cur.map((x) => x.id === id ? { ...x, status: 'cancelled' as const } : x)
     );
   }
 
   applyRunDeleted(id: string): void {
+    this.runChanged.next(id);
     this._runs.update((cur) => cur.filter((x) => x.id !== id));
     if (this._runDetail()?.run.id === id) this._runDetail.set(null);
   }

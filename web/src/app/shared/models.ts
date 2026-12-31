@@ -708,6 +708,8 @@ export interface PlaybookRun {
 }
 
 export interface RunTaskRef {
+  mine?: boolean;
+  responsible?: Person[];
   id: string;
   status: TaskStatus;
   responsibleEmail?: string;
@@ -745,6 +747,7 @@ export interface PlaybookRef {
 }
 
 export interface RunDetail {
+  legacy?: boolean;
   run: PlaybookRun;
   playbook: PlaybookRef;
   summary: RunSummary;

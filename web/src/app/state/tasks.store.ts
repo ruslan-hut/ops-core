@@ -126,6 +126,8 @@ export class TasksStore {
   private readonly pinned = new Set<string>();
 
   readonly tasks = this._tasks.asReadonly();
+  /** Run summaries are server-scoped, so a changed task needs a fresh aggregate. */
+  readonly linkedRunChanged = new Subject<string>();
   readonly loading = this._loading.asReadonly();
   /** True when the last load came back full: the server has more tasks than
    *  this list holds. Screens that count the list — the Overview tiles —
@@ -727,6 +729,7 @@ export class TasksStore {
 
   /** A write's answer: the whole task, so the body is kept as well as the row. */
   private replace(t: Task): void {
+    if (t.linkedRunId) this.linkedRunChanged.next(t.linkedRunId);
     this.setBody(t);
     this.replaceRow(toSummary(t));
     // Outside the update() on purpose: the task may not be in the list (the
@@ -772,6 +775,7 @@ export class TasksStore {
   // ── Realtime apply helpers — called by RealtimeService ──────────────
 
   applyCreated(t: Task): void {
+    if (t.linkedRunId) this.linkedRunChanged.next(t.linkedRunId);
     const row = toSummary(t);
     // Avoid dupes if the originating client also got this via HTTP response.
     this._tasks.update((cur) => {
@@ -785,6 +789,7 @@ export class TasksStore {
   }
 
   applyUpdated(t: Task): void {
+    if (t.linkedRunId) this.linkedRunChanged.next(t.linkedRunId);
     const row = toSummary(t);
     this._tasks.update((cur) => {
       if (!cur.some((x) => x.id === t.id)) return [row, ...cur];

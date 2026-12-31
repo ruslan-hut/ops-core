@@ -5,7 +5,7 @@ import { Component, Input } from '@angular/core';
   standalone: true,
   template: `
     <div class="dsp"
-         role="progressbar"
+         role="progressbar" [attr.aria-label]="ariaLabel || null"
          [attr.aria-valuenow]="value"
          [attr.aria-valuemin]="0"
          [attr.aria-valuemax]="max">
@@ -28,6 +28,7 @@ import { Component, Input } from '@angular/core';
   `]
 })
 export class ProgressComponent {
+  @Input() ariaLabel?: string;
   @Input() value = 0;
   @Input() max = 100;
 
