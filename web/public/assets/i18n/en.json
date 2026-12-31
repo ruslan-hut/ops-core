@@ -1733,10 +1733,13 @@
     }
   },
   "dashboard": {
+    "tasksFailed": "Could not load tasks or calculate metrics.",
+    "summaryFailed": "Could not load the summary for the selected group.",
+    "processMissing": "This process was deleted or is unavailable to you.",
     "title": "Overview",
     "metrics": {
       "total": "Total",
-      "completionRate": "Completion rate",
+      "of": "of {count}",
       "open": "Open",
       "done": "Done",
       "overdue": "Overdue",

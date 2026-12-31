@@ -787,7 +787,8 @@ const IS_MAC = typeof navigator !== 'undefined'
     }
     .shell__bottom-item--active { color: var(--accent-soft-fg); }
     .shell__bottom-label {
-      font-size: 0.625rem;
+      font-family: var(--font-compact);
+      font-size: 0.75rem; white-space: nowrap;
       font-weight: 500;
       letter-spacing: 0.02em;
     }
@@ -999,7 +1000,7 @@ export class ShellComponent {
     });
   }
   private readonly pagePath = signal(routePath(this.router.url));
-  protected readonly createInHeader = computed(() => this.pagePath() === '/my-tasks' || this.pagePath() === '/notifications');
+  protected readonly createInHeader = computed(() => ['/my-tasks', '/notifications', '/dashboard'].includes(this.pagePath()));
   private readonly main = viewChild<ElementRef<HTMLElement>>('main');
   /** The page shown asks for no FAB on a phone (route data `hideFab`). */
   protected readonly fabHidden = toSignal(

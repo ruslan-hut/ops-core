@@ -55,7 +55,16 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
     <ds-page [heading]="'dashboard.title' | translate">
 
       <!-- ===== Needs you now — the workflow guide ("what's next") ===== -->
-      @if (tasks.tasks().length > 0) {
+      @if (tasks.loading()) {
+        <p role="status" class="ds-body-sm dash__loading">{{ 'common.loading' | translate }}</p>
+      } @else if (tasks.loadFailed()) {
+        <ds-card padding="md">
+          <div class="dash__error" role="alert">
+            <span>{{ 'dashboard.tasksFailed' | translate }}</span>
+            <ds-button variant="secondary" size="sm" (click)="reloadTasks()">{{ 'common.retry' | translate }}</ds-button>
+          </div>
+        </ds-card>
+      } @else if (tasks.tasks().length > 0) {
         <ds-section [heading]="'dashboard.next.title' | translate">
           @if (nextActions().length === 0) {
             <p class="dash__next-clear">
@@ -77,14 +86,22 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
                       <span class="dash__next-sub">{{ a.tasks[0].title }}</span>
                     </span>
                     <span class="dash__next-go">
-                      @if (a.tasks.length > 1) {
-                        <span class="dash__next-more ds-tabular">
-                          {{ 'dashboard.next.more' | translate: { count: a.tasks.length - 1 } }}
-                        </span>
-                      }
                       <ds-icon name="arrow_forward" [size]="18" />
                     </span>
                   </button>
+                  @if (a.tasks.length > 1) {
+                    <details class="dash__more">
+                      <summary class="dash__next-more ds-tabular">
+                        {{ 'dashboard.next.more' | translate: { count: a.tasks.length - 1 } }}
+                      </summary>
+                      @for (task of a.tasks.slice(1); track task.id) {
+                        <button type="button" class="dash__list-row" (click)="open(task.id)">
+                          <span class="dash__list-title">{{ task.title }}</span>
+                          <ds-icon name="arrow_forward" [size]="16" />
+                        </button>
+                      }
+                    </details>
+                  }
                 </li>
               }
             </ul>
@@ -95,44 +112,23 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
       <!-- Below the personal queue on purpose: the lens drives what follows. -->
       <ds-seg class="dash__scope"
               [inline]="true"
-              iconOnly="mobile"
+              iconOnly="mobile-rest"
               [options]="scopeOptions()"
               [value]="scope()"
               [ariaLabel]="'kanban.scope.label' | translate"
               (change)="setScope($event)" />
 
       <!-- Who keeps moving deadlines, in the lens above. -->
-      @if (slippers().length > 0) {
+      @if (tasksReady() && slippers().length > 0) {
         <ds-section [heading]="'dashboard.slippers.title' | translate">
           <op-slippers [rows]="slippers()" (openTask)="open($event)" />
         </ds-section>
       }
 
-      @if (store.loading() && !store.data()) {
-        <p class="ds-body-sm dash__loading">{{ 'common.loading' | translate }}</p>
-      } @else if (store.error() && !store.data()) {
-        <ds-card padding="md">
-          <div class="dash__error" role="alert">
-            <ds-icon name="error" [size]="32" />
-            <span>{{ 'common.error' | translate }}</span>
-            <ds-button variant="secondary" size="sm" (click)="reload()">
-              <ds-icon ds-button-leading name="refresh" [size]="16" />
-              {{ 'common.retry' | translate }}
-            </ds-button>
-          </div>
-        </ds-card>
-      }
-
-      @if (store.data(); as d) {
-        <!-- Metric tiles: each opens into the tasks behind it. Counted from
-             the loaded tasks in the lens (dashboard-drill.ts), so the number
-             and the list can't disagree. -->
+      @if (tasksReady()) {
         @let c = counts();
         <div class="ds-stats">
           @for (tile of tiles; track tile.key) {
-            <!-- The surface is <ds-card interactive>; the button is what gets
-                 pressed. Two tiles open the same list (the rate and done), so
-                 what is open is the tile's key, not its drill kind. -->
             <ds-card padding="none" [interactive]="true">
               <button type="button" class="dash__tile" [class.dash__tile--on]="openTile() === tile.key"
                       [attr.aria-expanded]="openTile() === tile.key" (click)="toggleTile(tile.key)">
@@ -142,7 +138,10 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
                       [class.dash__metric-value--bad]="tile.tone === 'bad' && c[tile.drill] > 0"
                       [class.dash__metric-value--warn]="tile.tone === 'warn' && c[tile.drill] > 0"
                       [class.dash__metric-value--muted]="tile.tone !== 'good' && tile.tone !== 'plain' && c[tile.drill] === 0">
-                  @if (tile.key === 'completionRate') { {{ completion() | percent:'1.0-0' }} } @else { {{ c[tile.drill] }} }
+                  {{ c[tile.drill] }}
+                  @if (tile.key === 'done') {
+                    <span class="dash__ratio">{{ 'dashboard.metrics.of' | translate: { count: c.total } }} · {{ completion() | percent:'1.0-0' }}</span>
+                  }
                 </span>
                 <ds-icon class="dash__tile-caret" [name]="openTile() === tile.key ? 'expand_less' : 'expand_more'" [size]="16" />
               </button>
@@ -154,9 +153,26 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
         }
         @if (drill(); as k) {
           <op-dashboard-drill [kind]="k" [tasks]="drillList()" [scope]="scope()"
-                              (openTask)="open($event)" (closed)="openTile.set(null)" />
+                              (openTask)="open($event)" (closed)="closeDrill()" />
         }
+      }
 
+      @if (store.loading()) {
+        <p role="status" class="ds-body-sm dash__loading">{{ 'common.loading' | translate }}</p>
+      } @else if (store.error()) {
+        <ds-card padding="md">
+          <div class="dash__error" role="alert">
+            <ds-icon name="error" [size]="32" />
+            <span>{{ 'dashboard.summaryFailed' | translate }}</span>
+            <ds-button variant="secondary" size="sm" (click)="reload()">
+              <ds-icon ds-button-leading name="refresh" [size]="16" />
+              {{ 'common.retry' | translate }}
+            </ds-button>
+          </div>
+        </ds-card>
+      }
+
+      @if (store.data(); as d) {
         <div class="ds-blocks">
           <!-- Upcoming deadlines -->
           <ds-section [heading]="'dashboard.sections.upcomingDeadlines' | translate">
@@ -204,7 +220,7 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
                 <ul class="dash__list">
                   @for (b of d.bpsNeedingReview; track b.id) {
                     <li>
-                      <a [routerLink]="['/bp']" class="dash__list-row">
+                      <a [routerLink]="['/bp']" [queryParams]="{ open: b.id, status: b.status }" class="dash__list-row">
                         <ds-icon name="event_upcoming" [size]="20" class="dash__bp-icon" />
                         <div class="dash__list-main">
                           <div class="dash__list-title">{{ b.title }}</div>
@@ -372,6 +388,13 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
       display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 0.5rem 0.75rem;
     }
     .dash__next-list > li { min-width: 0; }
+    .dash__more {
+      margin-top: 0.25rem; padding-inline: 0.75rem; background: var(--surface-raised);
+      border-radius: var(--radius-md);
+    }
+    .dash__more summary { cursor: pointer; padding-block: 0.625rem; color: var(--accent); }
+    .dash__more .dash__list-row { border-top: 1px solid var(--border-subtle); justify-content: space-between; }
+    .dash__more .dash__list-title { white-space: normal; overflow-wrap: anywhere; }
     .dash__next-row {
       display: flex; align-items: center; gap: 0.75rem;
       width: 100%;
@@ -413,7 +436,7 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .dash__next-go { display: inline-flex; align-items: center; gap: 0.5rem; flex-shrink: 0; color: var(--text-muted); }
-    .dash__next-more { font-size: 0.6875rem; color: var(--text-muted); }
+    .dash__next-more { font: 500 0.8125rem var(--font-compact); }
 
     .dash__scope { align-self: flex-start; max-width: 100%; }
 
@@ -431,10 +454,17 @@ const CHECKIN_STALE_MS = 3 * 86_400_000;
     @media (min-width: 768px) { .dash__tile { padding: 1rem; } }
     .dash__tile--on { box-shadow: inset 0 0 0 2px var(--accent); }
     /* Room for the caret, so a two-word label can't run under it. */
-    .dash__tile-label { padding-right: 1.25rem; }
+    @media (max-width: 359.98px) {
+      .ds-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+      .dash__tile { padding: 0.625rem 0.5rem; }
+      .dash__tile .dash__tile-label { font-family: var(--font-compact); letter-spacing: 0.025em; }
+    }
+    .dash__tile-label { padding-right: 1.25rem; flex: 1; overflow-wrap: anywhere; }
+    .dash__ratio { font: 500 0.8125rem var(--font-compact); letter-spacing: normal; }
     .dash__tile-caret { position: absolute; top: 0.75rem; right: 0.75rem; color: var(--text-muted); }
     .dash__tile--on .dash__tile-caret { color: var(--accent); }
     .dash__metric-value {
+      display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.25rem;
       margin-top: 0.5rem;
       color: var(--text-primary);
     }
@@ -627,10 +657,9 @@ export class DashboardComponent implements OnInit {
     ] as NextAction[]).filter((a) => a.tasks.length > 0);
   });
 
-  /** The tiles, in reading order. Completion rate opens the done list. */
+  /** One tile per drill, in reading order. */
   protected readonly tiles: { key: string; label: string; drill: DrillKind; tone: 'plain' | 'good' | 'bad' | 'warn' }[] = [
     { key: 'total', label: 'dashboard.metrics.total', drill: 'total', tone: 'plain' },
-    { key: 'completionRate', label: 'dashboard.metrics.completionRate', drill: 'done', tone: 'good' },
     { key: 'done', label: 'dashboard.metrics.done', drill: 'done', tone: 'good' },
     { key: 'overdue', label: 'dashboard.metrics.overdue', drill: 'overdue', tone: 'bad' },
     { key: 'blocked', label: 'dashboard.metrics.blocked', drill: 'blocked', tone: 'bad' },
@@ -651,8 +680,7 @@ export class DashboardComponent implements OnInit {
     return c.total ? c.done / c.total : 0;
   });
 
-  /** The open tile's key, or none — the key rather than the drill kind,
-   *  because the rate and done tiles open the same list. */
+  protected readonly tasksReady = computed(() => !this.tasks.loading() && !this.tasks.loadFailed());
   protected readonly openTile = signal<string | null>(null);
   protected readonly drill = computed<DrillKind | null>(() =>
     this.tiles.find((t) => t.key === this.openTile())?.drill ?? null);
@@ -660,16 +688,23 @@ export class DashboardComponent implements OnInit {
     const k = this.drill();
     return k ? drillTasks(this.lensTasks(), k, Date.now()) : [];
   });
-  private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   protected toggleTile(key: string): void {
     const next = this.openTile() === key ? null : key;
     this.openTile.set(next);
-    // On a phone the list opens below seven stacked tiles: bring it into view.
     if (next) {
       setTimeout(() => {
-        scrollIntoView((this.host.nativeElement as HTMLElement).querySelector('op-dashboard-drill'));
+        if (this.openTile() !== next) return;
+        const drill = this.host.nativeElement.querySelector('op-dashboard-drill');
+        drill?.querySelector('h2')?.focus({ preventScroll: true });
+        scrollIntoView(drill);
       });
     }
+  }
+
+  protected closeDrill(): void {
+    this.host.nativeElement.querySelector<HTMLButtonElement>('.dash__tile--on')?.focus();
+    this.openTile.set(null);
   }
 
   /** The caller's own unit and its people — the "My team" lens. */
@@ -700,7 +735,7 @@ export class DashboardComponent implements OnInit {
 
   ngOnInit(): void {
     this.org.ensureLoaded().subscribe();
-    if (this.tasks.tasks().length === 0) this.tasks.load().subscribe();
+    if (!this.tasks.loading() && (!this.tasks.tasks().length || this.tasks.loadFailed())) this.reloadTasks();
     if (this.users.myTeam().length === 0) {
       this.users.loadMyTeam().subscribe({ error: () => {/* no team lens */} });
     }
@@ -731,7 +766,9 @@ export class DashboardComponent implements OnInit {
     });
   }
 
-  reload(): void { this.store.load().subscribe({ error: () => {} }); }
+  protected reloadTasks(): void { this.tasks.load().subscribe({ error: () => {} }); }
+
+  reload(): void { this.store.load(this.scope()).subscribe({ error: () => {} }); }
 
   isOverdue(t: TaskSummary): boolean {
     return overdueForDoer(t);

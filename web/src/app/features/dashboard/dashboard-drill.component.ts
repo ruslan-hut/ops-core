@@ -30,7 +30,7 @@ import { overdueForDoer } from '../../shared/task-overdue';
   template: `
     <ds-card padding="none">
       <header class="dd__head">
-        <h2 class="ds-h3 dd__title">
+        <h2 class="ds-h3 dd__title" tabindex="-1">
           {{ ('dashboard.drill.title.' + kind()) | translate }}
           <span class="dd__count ds-tabular">{{ tasks().length }}</span>
         </h2>

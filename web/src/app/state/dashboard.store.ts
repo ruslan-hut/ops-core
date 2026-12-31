@@ -18,16 +18,27 @@ export class DashboardStore {
   readonly error = this._error.asReadonly();
 
   /** The last lens asked for, so a reload stays on it. */
+  private request = 0;
   private scope: WorkScope = 'mine';
 
   load(scope: WorkScope = this.scope): Observable<Dashboard> {
+    const request = ++this.request;
     this.scope = scope;
+    this._data.set(null);
     this._loading.set(true);
     this._error.set(false);
     return this.api.get<Dashboard>(`/dashboard?scope=${scope}`).pipe(
       tap({
-        next: (d) => { this._data.set(d); this._loading.set(false); },
-        error: () => { this._loading.set(false); this._error.set(true); }
+        next: (d) => {
+          if (request !== this.request) return;
+          this._data.set(d);
+          this._loading.set(false);
+        },
+        error: () => {
+          if (request !== this.request) return;
+          this._loading.set(false);
+          this._error.set(true);
+        }
       })
     );
   }
@@ -38,6 +49,6 @@ export class DashboardStore {
    *  reload is cheaper than maintaining a derived signal. */
   dismissCandidate(id: string): Observable<void> {
     return this.api.post<void>(`/bp-candidates/${id}/dismiss`, {})
-      .pipe(tap(() => this.load().subscribe()));
+      .pipe(tap(() => this.load().subscribe({ error: () => {} })));
   }
 }

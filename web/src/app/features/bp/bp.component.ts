@@ -37,6 +37,9 @@ import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
         <span class="ds-label-wide">{{ 'bp.createNew' | translate }}</span>
       </ds-button>
 
+      @if (missingProcess()) {
+        <p role="alert" class="ds-hint">{{ 'dashboard.processMissing' | translate }}</p>
+      }
       <ds-toolbar>
         <ds-seg ngProjectAs="[ds-toolbar-scope]" class="bp__scope" [inline]="true" iconOnly="mobile"
                 [options]="statusOptions()" [value]="activeStatus()"
@@ -185,6 +188,7 @@ export class BpComponent implements OnInit {
     icon: s.icon,
     label: `${this.translate.instant(s.labelKey)} · ${this.store.byStatus()[s.key].length}`,
   })));
+  protected readonly missingProcess = signal(false);
   readonly editing = signal<BusinessProcess | null>(null);
 
   /** bpId → task count, derived from the global tasks signal so it stays
@@ -208,7 +212,19 @@ export class BpComponent implements OnInit {
   protected load(): void {
     this.loadState.set('loading');
     this.store.load().subscribe({
-      next: () => this.loadState.set('ready'),
+      next: () => {
+        this.loadState.set('ready');
+        const id = this.route.snapshot.queryParamMap.get('open');
+        if (!id) return;
+        const bp = this.store.list().find(b => b.id === id);
+        if (bp) {
+          this.activeStatus.set(bp.status);
+          this.open(bp);
+        } else {
+          this.missingProcess.set(true);
+        }
+        void this.router.navigate([], { queryParams: { open: null }, queryParamsHandling: 'merge', replaceUrl: true });
+      },
       error: () => this.loadState.set('error'),
     });
   }
