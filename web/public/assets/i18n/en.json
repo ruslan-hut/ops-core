@@ -2911,9 +2911,9 @@
       "unattached": "Unattached entries",
       "relink": {
         "title": "Apply to similar rows?",
-        "position": "{count} more rows carry the same position (\"{value}\") as their main or an extra role. Apply the pick to them too?",
+        "position": "Replace “{value}” with “{next}” in {count} more rows across the entire matrix? This affects primary and additional positions, including rows hidden by filters.",
         "onlyThis": "Only this row",
-        "alsoOthers": "Also update others",
+        "alsoOthers": "Replace in {count} more rows",
         "backToEdit": "Back to editing",
         "updated": "Rows updated: {count}"
       },
@@ -2929,6 +2929,18 @@
         "invalid_kind": "Unknown entry kind",
         "db_error": "Server error — try again"
       }
+    },
+    "ui": {
+      "needSub": "Select a subprocess.",
+      "stale": "Refresh failed. Showing previously loaded data.",
+      "group": "Matching rows without other filters · {count}",
+      "back": "Back to previous results",
+      "search": "Name or owner",
+      "matrix": "Task, process, position, person",
+      "actions": "Actions",
+      "rename": "Rename",
+      "links": "Owner and links",
+      "unlinked": "Unlinked"
     }
   },
   "wiki": {

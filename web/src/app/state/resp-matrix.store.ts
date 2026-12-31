@@ -140,10 +140,10 @@ const NO_SUBPROCESS_KEY = normTask('[підпроцес не вказано]');
 /** Duplicate identity mirrors the server's merge key: process + subprocess +
  *  task. The same task under different processes is the expected fan-out of
  *  a multi-process subprocess, not a duplicate. */
-function dupKey(r: MatrixRow): string {
+export function dupKey(r: MatrixRow): string {
   let sub = normTask(r.subprocessName ?? '');
   if (sub === NO_SUBPROCESS_KEY) sub = '';
-  return `${normTask(r.processName ?? '')}|${sub}|${normTask(r.task)}`;
+  return JSON.stringify([normTask(r.processName ?? ''), sub, normTask(r.task)]);
 }
 
 @Injectable({ providedIn: 'root' })
