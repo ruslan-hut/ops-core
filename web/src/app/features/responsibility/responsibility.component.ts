@@ -2588,7 +2588,7 @@ export class ResponsibilityComponent implements OnInit {
 
 // Keep the preview consistent with the server's normName for imported positions.
 function positionKey(value: string): string {
-  return normTask(value.normalize('NFC').replace(/\uFEFF/g, '').replace(/[’ʼ‘`]/g, "'")).replace(/ё/g, 'е');
+  return normTask(value.normalize('NFC').replace(/\uFEFF/g, '').replace(/[’ʼ‘`]/g, "'")).replace(/\u0451/g, '\u0435');
 }
 
 function splitLines(s: string): string[] {

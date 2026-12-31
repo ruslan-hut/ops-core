@@ -129,7 +129,7 @@ import { statusToken, tooLong, waitsForOwner } from './audit-view';
                     @for (s of stages; track s) {
                       <span class="au__stage ds-tabular" role="img" [class.au__stage--done]="r.stagesDone.includes(s)"
                             [attr.aria-label]="stageLabel(r, s)" [title]="stageLabel(r, s)">
-                        {{ s }}{{ r.stagesDone.includes(s) ? '✓' : '–' }}
+                        {{ s }}<ds-icon [name]="r.stagesDone.includes(s) ? 'check' : 'remove'" [size]="12" />
                       </span>
                     }
                   </span>
@@ -195,7 +195,7 @@ import { statusToken, tooLong, waitsForOwner } from './audit-view';
     .au__row--wait td:first-child { box-shadow: inset 3px 0 0 var(--status-review-fg); }
     .au__stages { display: inline-flex; gap: 0.25rem; }
     .au__stage {
-      display: inline-grid; place-items: center; min-width: 1.625rem; height: 1.25rem; border-radius: var(--radius-sm);
+      display: inline-flex; align-items: center; justify-content: center; min-width: 1.625rem; height: 1.25rem; border-radius: var(--radius-sm);
       font-family: var(--font-compact-narrow); font-size: 0.75rem;
       background: var(--surface-sunken); color: var(--text-muted);
     }

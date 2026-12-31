@@ -533,13 +533,14 @@ func TestOpenDraftPages(t *testing.T) {
 		{ID: "b", AuthorID: "u", Status: DraftQueued, UpdatedAt: now},
 		{ID: "c", AuthorID: "u", Status: DraftSent, UpdatedAt: now.Add(time.Hour)},
 		{ID: "d", AuthorID: "another", Status: DraftEditing, UpdatedAt: now},
+		{ID: "e", AuthorID: "u", Status: DraftEditing, UpdatedAt: now.Add(-time.Hour)},
 	} {
 		if err := r.Insert(ctx, d); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var after draftCursor
-	for i, want := range []string{"b", "a"} {
+	for i, want := range []string{"b", "a", "e"} {
 		ds, err := r.ListByAuthor(ctx, "u", true, after, 1)
 		if err != nil || len(ds) != 1 || ds[0].ID != want {
 			t.Fatalf("page %d: %+v, %v", i, ds, err)

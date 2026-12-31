@@ -99,8 +99,8 @@ describe('1C audit decisions', () => {
     expect(page['prio'](check)).toBe(2);
     expect(page['prio']({ ...check, ownerPriority: 3 })).toBe(3);
     expect(page['objectPriorities'].map(o => Number(o.value))).toEqual(Array.from({ length: 99 }, (_, i) => i + 1));
-    expect(tooLong('а'.repeat(2500))).toBeFalse();
-    expect(tooLong('а'.repeat(2501))).toBeTrue();
+    expect(tooLong('\u0430'.repeat(2500))).toBeFalse();
+    expect(tooLong('\u0430'.repeat(2501))).toBeTrue();
   });
 
   it('saves only selected tasks, preserving concurrent additions', () => {
