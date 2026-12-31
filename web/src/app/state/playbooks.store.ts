@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, tap } from 'rxjs';
+import { Observable, defer, of, switchMap, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { Person, Playbook, PlaybookRun, PlaybookStep, RunDetail } from '../shared/models';
 
@@ -81,10 +81,22 @@ export class PlaybooksStore {
         cur.some((x) => x.id === run.id) ? cur : [run, ...cur])));
   }
 
+  private runsRequest = 0;
+
   loadRuns(playbookId = ''): Observable<PlaybookRun[]> {
     const params = playbookId ? `?playbookId=${encodeURIComponent(playbookId)}` : '';
-    return this.api.get<PlaybookRun[]>(`/runs${params}`)
-      .pipe(tap((rs) => this._runs.set(Array.isArray(rs) ? rs : [])));
+    return defer(() => {
+      const request = ++this.runsRequest;
+      const snapshot = this._runs();
+      return this.api.get<PlaybookRun[]>(`/runs${params}`).pipe(switchMap(rows => {
+        if (request !== this.runsRequest) return of(this._runs());
+        // A write or realtime event overtook the read. Fetch a fresh full
+        // list so that an initial load still includes older runs.
+        if (snapshot !== this._runs()) return this.loadRuns(playbookId);
+        this._runs.set(Array.isArray(rows) ? rows : []);
+        return of(this._runs());
+      }));
+    });
   }
 
   reschedule(id: string, startDate: string): Observable<PlaybookRun> {

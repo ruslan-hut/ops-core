@@ -223,7 +223,7 @@ import { overdueForDoer } from '../../shared/task-overdue';
           <dt>{{ 'playbooks.runs.fields.playbook' | translate }}</dt>
           <dd>{{ d.playbook.name }}</dd>
           <dt>{{ 'playbooks.runs.fields.startDate' | translate }}</dt>
-          <dd class="ds-tabular">{{ d.run.startDate | date:'d MMM yyyy' }}</dd>
+          <dd class="ds-tabular">{{ d.run.startDate | date:'d MMM yyyy':'UTC' }}</dd>
           @if (d.summary.nearestDeadline) {
             <dt>{{ 'runs.summary.nearestDeadline' | translate }}</dt>
             <dd class="ds-tabular">{{ d.summary.nearestDeadline | date:'d MMM yyyy' }}</dd>

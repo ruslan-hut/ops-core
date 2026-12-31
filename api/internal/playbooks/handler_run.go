@@ -24,12 +24,7 @@ import (
 // with an empty `responsible[]` (legacy M1.2 behaviour preserved for
 // callers that don't yet send assignments).
 //
-// Resolution order per step:
-//  1. assignments[step.roleKey()] — when the step names a 1C position (or a
-//     legacy role code) and the launcher picked someone for it.
-//  2. defaultResponsible — fallback that applies to every otherwise-unmapped
-//     step. Useful for playbooks where steps have no role set.
-//  3. nothing — task is created without a responsible (current behaviour).
+// See resolveResponsible for role, step and run defaults.
 type instantiateReq struct {
 	Name               string                  `json:"name"`
 	StartDate          time.Time               `json:"startDate"`
@@ -61,6 +56,11 @@ func (h *Handler) Instantiate(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Archived {
 		httpx.Error(w, http.StatusUnprocessableEntity, "archived", "cannot instantiate an archived playbook", nil)
+		return
+	}
+
+	if len(p.Steps) == 0 {
+		httpx.Error(w, http.StatusUnprocessableEntity, "empty_playbook", "add a step before launching", nil)
 		return
 	}
 

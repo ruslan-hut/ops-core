@@ -3353,8 +3353,8 @@
     "library": "Template library",
     "empty": "No playbooks yet.",
     "run": "Launch",
-    "archiveConfirm": "Archive this playbook?",
-    "deleteConfirm": "Delete this playbook? This cannot be undone.",
+    "archiveConfirm": "Archive “{name}”?",
+    "deleteConfirm": "Delete “{name}”? This cannot be undone.",
     "toast": {
       "created": "Playbook created",
       "updated": "Playbook updated"
@@ -3396,15 +3396,15 @@
       "startDate": "Start date",
       "launch": "Launch",
       "assignments": "Assignments",
-      "taskCount": "{count} tasks will be created",
+      "taskCount": "Tasks — {count}",
       "defaultResponsible": "Default assignee",
-      "defaultHint": "Assigned to every task without a role-specific override. You can override per role below.",
+      "defaultHint": "Role overrides take priority, followed by the assignee saved in each step. The run default applies to the remaining steps.",
       "noResponsible": "— no assignee —",
       "perRole": "Per-role overrides",
-      "useDefault": "— use default —"
+      "useDefault": "No override"
     },
     "runs": {
-      "title": "Active runs",
+      "title": "Runs",
       "empty": "No active runs.",
       "reschedule": "Reschedule",
       "cancel": "Cancel",
@@ -3432,6 +3432,29 @@
       "deleteFailed": "Couldn't delete the playbook",
       "cancelRunFailed": "Couldn't cancel the run",
       "deleteRunFailed": "Couldn't delete the run"
+    },
+    "actions": "Actions",
+    "stale": "Refresh failed. Showing previously loaded data.",
+    "allStatuses": "All statuses",
+    "noMatches": "No runs with this status.",
+    "nameRequired": "Enter a run name.",
+    "dateRequired": "Choose a start date.",
+    "directoryFailed": "Could not load assignees.",
+    "fromRole": "role override",
+    "fromStep": "template",
+    "fromRun": "run default",
+    "saving": "Saving changes…",
+    "launched": "Started “{name}”. Tasks created — {count}.",
+    "openRun": "Open run",
+    "failure": {
+      "assign_forbidden": "You cannot assign one of these people. Check the roles and template assignments.",
+      "invalid_assignment": "An assignee is unavailable. Choose someone else.",
+      "archived": "This playbook is archived. Choose another template.",
+      "empty_playbook": "Add a step before launching.",
+      "not_found": "Record not found. Refresh the list.",
+      "not_active": "This run is no longer active. Refresh the list.",
+      "forbidden": "Only the creator or an administrator can do this.",
+      "other": "Could not confirm changes. Check the runs list before retrying."
     }
   },
   "runs": {
