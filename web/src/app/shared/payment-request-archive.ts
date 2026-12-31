@@ -128,10 +128,20 @@ export interface FilePick {
  * .p7s is kept there unpacked, under another hash and without its extension.
  */
 export function pickedIndex(files: readonly PaymentRequestFile[], pick: FilePick): number {
-  const bySha = files.findIndex((f) => f.sha256 === pick.sha256);
+  const bySha = pick.sha256 ? files.findIndex((f) => f.sha256 === pick.sha256) : -1;
   if (bySha >= 0 || !pick.name) return bySha;
   const name = pick.name.replace(/\.p7s$/i, '');
-  return files.findIndex((f) => (f.origin === 'auto') === (pick.origin !== 'manual') && (f.name === pick.name || f.name === name));
+  let match = -1;
+  for (const [index, file] of files.entries()) {
+    if ((file.origin === 'auto') !== (pick.origin !== 'manual')) continue;
+    if (file.name !== name && file.name !== pick.name) continue;
+    if (match !== -1) return -1;
+    match = index;
+  }
+  if (match === -1) return -1;
+  const candidate = files[match];
+  if (pick.sha256 && candidate.sha256 && (name === pick.name || candidate.name !== name)) return -1;
+  return match;
 }
 
 /** Whether the form should keep asking: a file still being read, or an archive not seen yet. */

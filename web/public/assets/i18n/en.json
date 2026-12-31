@@ -4978,6 +4978,21 @@
     "noProject": "No project"
   },
   "paymentRequests": {
+    "card": {
+      "status": "1C status",
+      "payment": "Recipient and purpose",
+      "people": "Participants",
+      "method": "Payment method",
+      "hide": "Hide details",
+      "revealed": "Full details shown.",
+      "hidden": "Details masked.",
+      "archiveFailed": "Could not load the document archive.",
+      "zone": "Kyiv time",
+      "fileMissing": "Selected file unavailable. Reload the list or choose another file.",
+      "checkFailed": "Could not load the check result.",
+      "notChecked": "Not checked yet",
+      "retryRead": "Retry loading"
+    },
     "hideDrafts": "Hide drafts",
     "expandDrafts": "Show drafts ({count})",
     "moreDrafts": "Load more drafts",

@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy,Component, computed, input, output, signal } from '@angular/core';
-import { TranslateModule } from '@ngx-translate/core';
+import { ChangeDetectionStrategy,Component, computed, inject, input, output, signal } from '@angular/core';
+import { formatAmount } from '../../shared/payment-request-format';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
@@ -167,7 +168,7 @@ const MARK_ICON: Record<FileMark, string> = {
                     <span class="pra__src">{{ sources(it) }}</span>
                   </td>
                   <td class="pra__num ds-tabular">{{ it.quantity || '' }}</td>
-                  <td class="pra__num ds-tabular">{{ it.amount }}</td>
+                  <td class="pra__num ds-tabular">{{ amount(it.amount) }}</td>
                   <td>{{ it.currency }}</td>
                 </tr>
               }
@@ -176,7 +177,7 @@ const MARK_ICON: Record<FileMark, string> = {
               @for (t of v.totals; track t.currency) {
                 <tr>
                   <th colspan="2">{{ 'paymentRequests.archive.total' | translate }}</th>
-                  <th class="pra__num ds-tabular">{{ t.amount }}</th>
+                  <th class="pra__num ds-tabular">{{ amount(t.amount) }}</th>
                   <th>{{ t.currency }}</th>
                 </tr>
               }
@@ -190,7 +191,7 @@ const MARK_ICON: Record<FileMark, string> = {
               <ng-container [ngTemplateOutlet]="itemName" [ngTemplateOutletContext]="{ $implicit: it }" />
               <span class="pra__card-sum ds-tabular">
                 @if (it.quantity) { <span class="pra__muted">{{ it.quantity }} ×</span> }
-                {{ it.amount }} {{ it.currency }}
+                {{ amount(it.amount) }} {{ it.currency }}
               </span>
               <span class="pra__src">{{ sources(it) }}</span>
             </li>
@@ -198,7 +199,7 @@ const MARK_ICON: Record<FileMark, string> = {
           @for (t of v.totals; track t.currency) {
             <li class="pra__card pra__card--total">
               <span class="pra__item-name">{{ 'paymentRequests.archive.total' | translate }}</span>
-              <span class="pra__card-sum ds-tabular">{{ t.amount }} {{ t.currency }}</span>
+              <span class="pra__card-sum ds-tabular">{{ amount(t.amount) }} {{ t.currency }}</span>
             </li>
           }
         </ul>
@@ -240,7 +241,7 @@ const MARK_ICON: Record<FileMark, string> = {
     .pra__file { display: flex; gap: 0.5rem; align-items: flex-start; }
     .pra__file-body { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
     .pra__name {
-      all: unset; cursor: pointer; color: var(--accent); font-size: 0.875rem; overflow-wrap: anywhere;
+      all: unset; cursor: pointer; color: var(--text-primary); text-decoration: underline; text-underline-offset: .15em; font-size: 0.875rem; overflow-wrap: anywhere;
     }
     .pra__name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
     .pra__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; font-size: 0.8125rem; color: var(--text-secondary); }
@@ -250,7 +251,7 @@ const MARK_ICON: Record<FileMark, string> = {
     .pra__mark--check, .pra__mark--duplicate, .pra__mark--notDocument { color: var(--priority-high-fg); }
     .pra__skip { display: flex; flex-direction: column; gap: 0.125rem; font-size: 0.875rem; }
     .pra__skip-name { overflow-wrap: anywhere; }
-    .pra__items { display: flex; flex-direction: column; gap: 0.5rem; }
+    .pra__items { container-type: inline-size; display: flex; flex-direction: column; gap: 0.5rem; }
     .pra__num { text-align: right; white-space: nowrap; }
     .pra__row { cursor: pointer; }
     .pra__pick { all: unset; cursor: pointer; }
@@ -268,7 +269,11 @@ const MARK_ICON: Record<FileMark, string> = {
     .pra__card .pra__src { grid-column: 1 / -1; }
     .pra__card-sum { white-space: nowrap; text-align: right; }
     .pra__card--total { font-weight: 600; }
-    @media (min-width: 768px) {
+    @container (max-width: 26rem) {
+      .pra__card { grid-template-columns: minmax(0, 1fr); gap: .375rem; }
+      .pra__card-sum { text-align: start; white-space: normal; overflow-wrap: anywhere; }
+    }
+    @container (min-width: 36rem) {
       .pra__desktop { display: block; }
       .pra__mobile { display: none; }
     }
@@ -323,6 +328,16 @@ export class PaymentRequestArchiveComponent {
     return sourceNames(this.view(), it).join(', ');
   }
 
+  private readonly translate = inject(TranslateService);
+
+  protected amount(value: string): string {
+    return formatAmount(value, this.translate.currentLang || 'uk');
+  }
+
+  clearSelection(): void {
+    this.picked.set(null);
+  }
+
   protected pick(it: ArchiveItem): void {
     const sha = it.files[0];
     if (!sha) return;
@@ -341,6 +356,7 @@ export class PaymentRequestArchiveComponent {
   }
 
   protected open(f: ArchiveFile): void {
+    this.clearSelection();
     if (this.onPage(f)) {
       this.itemSelected.emit(f.sha256);
       return;

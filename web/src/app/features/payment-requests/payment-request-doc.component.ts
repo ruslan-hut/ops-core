@@ -35,11 +35,11 @@ const SEG_NAME_MAX = 22;
  */
 @Component({
   selector: 'op-payment-request-doc',
-  standalone: true,
   imports: [TranslateModule, ButtonComponent, FileFrameComponent, FileViewerComponent, IconComponent, ImageViewerComponent, SegComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'prdd' },
+  host: { class: 'prdd', '[class.prdd--empty]': 'empty()' },
   template: `
+    @if (context()) { <strong class="prdd__context ds-tabular">{{ context() }}</strong> }
     <header class="prdd__head">
       <span class="prdd__title">{{ 'paymentRequests.doc.title' | translate }}</span>
       @if (current(); as f) {
@@ -61,8 +61,8 @@ const SEG_NAME_MAX = 22;
       }
     </header>
 
-    @if (files().length > 1) {
-      <ds-seg class="prdd__seg" [inline]="true" [options]="options()" [value]="at()" (change)="at.set($any($event))"
+    @if (files().length > 1 || (at() === -1 && files().length > 0)) {
+      <ds-seg class="prdd__seg" [inline]="true" [options]="options()" [value]="at()" (change)="switchFile($any($event))"
               [ariaLabel]="'paymentRequests.doc.files' | translate" />
     }
 
@@ -122,6 +122,12 @@ const SEG_NAME_MAX = 22;
                 }
               </p>
             }
+          } @else if (at() === -1) {
+            <div class="prdd__state" role="alert">
+              <strong class="prdd__name">{{ selected()?.name }}</strong>
+              {{ 'paymentRequests.card.fileMissing' | translate }}
+              <ds-button size="sm" variant="secondary" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
+            </div>
           } @else {
             <div class="prdd__state">
               <ds-icon name="draft" [size]="32" />
@@ -141,6 +147,11 @@ const SEG_NAME_MAX = 22;
   `,
   styles: [`
     :host { display: flex; flex-direction: column; gap: 0.5rem; min-height: 0; height: 100%; }
+    .prdd__context { font-size: .875rem; overflow-wrap: anywhere; text-wrap: balance; }
+    :host(.prdd--empty:not(.prd__docmodal)) { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    :host(.prdd--empty) .prdd__body { background: transparent; }
+    :host(.prdd--empty) .prdd__state { flex-direction: row; padding: 0; justify-content: flex-start; font-size: .875rem; }
+    :host(.prdd--empty) .prdd__state ds-icon { display: none; }
     .prdd__head { display: flex; align-items: center; gap: 0.25rem; min-height: 2rem; }
     .prdd__title { flex: 1; min-width: 0; font-weight: 600; }
     .prdd__seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
@@ -150,6 +161,7 @@ const SEG_NAME_MAX = 22;
     }
     .prdd__frame { flex: 1; }
     .prdd__state {
+      overflow-y: auto;
       flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.75rem;
       margin: 0; padding: 2rem 1rem; text-align: center; color: var(--text-secondary);
     }
@@ -174,6 +186,9 @@ export class PaymentRequestDocComponent {
   readonly ref = input.required<string>();
   /** In a modal: the header carries a close button. */
   readonly closable = input(false);
+  readonly context = input('');
+  readonly switched = output<void>();
+  protected readonly empty = computed(() => this.state() === 'ready' && !this.files().length && !this.selected());
   /** The file to show, once the list has it. A new object asks again, even for the same file. */
   readonly selected = input<FilePick | null>(null);
   readonly closed = output<void>();
@@ -184,8 +199,7 @@ export class PaymentRequestDocComponent {
   protected readonly at = linkedSignal<{ files: PaymentRequestFile[]; pick: FilePick | null }, number>({
     source: () => ({ files: this.files(), pick: this.selected() }),
     computation: ({ files, pick }, prev) => {
-      const i = pick ? pickedIndex(files, pick) : -1;
-      if (i >= 0) return i;
+      if (pick) return pickedIndex(files, pick);
       return prev?.source.files === files ? prev.value : 0;
     },
   });
@@ -224,6 +238,11 @@ export class PaymentRequestDocComponent {
       this.ref();
       untracked(() => this.load());
     });
+  }
+
+  protected switchFile(index: number): void {
+    this.at.set(index);
+    this.switched.emit();
   }
 
   protected load(): void {

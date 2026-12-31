@@ -1,4 +1,5 @@
-import { DatePipe } from '@angular/common';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
+import { ONEC_TIME_ZONE, formatAmount } from '../../shared/payment-request-format';
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
@@ -8,7 +9,7 @@ import { IconComponent } from '../../../ui/primitives/icon.component';
 import { StatusDotComponent } from '../../../ui/primitives/status-dot.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { PaymentRequestFlow } from '../../shared/models';
-import { checkSummary } from '../../shared/payment-check';
+import { checkSummary, fieldKey } from '../../shared/payment-check';
 import { PaymentRequestsStore } from '../../state/payment-requests.store';
 import { SessionStore } from '../../state/session.store';
 
@@ -24,14 +25,14 @@ export const PAYMENT_CHECK_ID = 'payment-check';
  */
 @Component({
   selector: 'op-payment-request-check',
-  imports: [DatePipe, TranslateModule, ButtonComponent, CardComponent, IconComponent, StatusDotComponent],
+  imports: [LiveDatePipe, TranslateModule, ButtonComponent, CardComponent, IconComponent, StatusDotComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[id]': 'id', tabindex: '-1', role: 'region', '[attr.aria-labelledby]': "id + '-title'" },
   template: `
     <ds-card padding="md">
       <div class="prc__head">
         <h2 class="ds-h3 prc__title" [id]="id + '-title'">{{ 'paymentRequests.check.title' | translate }}</h2>
-        @if (isAdmin() && loaded()) {
+        @if (isAdmin() && loaded() && !failed()) {
           <ds-button variant="ghost" size="sm" [loading]="rechecking()" (click)="recheck()">
             <ds-icon ds-button-leading name="refresh" [size]="16" />
             {{ 'paymentRequests.remarks.recheck' | translate }}
@@ -40,7 +41,8 @@ export const PAYMENT_CHECK_ID = 'payment-check';
       </div>
 
       @if (failed()) {
-        <p class="prc__muted" role="alert">{{ 'paymentRequests.loadFailed' | translate }}</p>
+        <p class="prc__muted" role="alert">{{ 'paymentRequests.card.checkFailed' | translate }}</p>
+        <ds-button variant="secondary" size="sm" (click)="retry.emit()">{{ 'paymentRequests.card.retryRead' | translate }}</ds-button>
       } @else if (!loaded()) {
         <p class="prc__muted" role="status">{{ 'common.loading' | translate }}</p>
       } @else {
@@ -59,7 +61,7 @@ export const PAYMENT_CHECK_ID = 'payment-check';
               }
             </span>
             @if (flow()?.checkedAt; as at) {
-              <span class="prc__at ds-tabular">{{ 'paymentRequests.check.checkedAt' | translate: { at: (at | date: 'd MMM y, HH:mm') } }}</span>
+              <span class="prc__at ds-tabular">{{ 'paymentRequests.check.checkedAt' | translate: { at: (at | date: 'd MMM y, HH:mm' : zone) } }}</span>
             }
           </p>
 
@@ -84,11 +86,11 @@ export const PAYMENT_CHECK_ID = 'payment-check';
                   } @else {
                     <span class="prc__cell">
                       <span class="prc__label">{{ 'paymentRequests.check.col.request' | translate }}</span>
-                      <span class="prc__value ds-tabular">@if (r.basisKey) {{{ r.basisKey | translate }} № } @else if (r.basis) {{{ r.basis }} № }{{ r.request || '—' }}</span>
+                      <span class="prc__value ds-tabular">@if (r.basisKey) {{{ r.basisKey | translate }} № } @else if (r.basis) {{{ r.basis }} № }{{ display(r.field, r.request, 'request') }}</span>
                     </span>
                     <span class="prc__cell">
                       <span class="prc__label">{{ 'paymentRequests.check.col.document' | translate }}</span>
-                      <span class="prc__value ds-tabular">{{ r.document || '—' }}</span>
+                      <span class="prc__value ds-tabular">{{ display(r.field, r.document, 'document') }}</span>
                     </span>
                   }
                   @if (r.noteKey || r.comment) {
@@ -114,7 +116,7 @@ export const PAYMENT_CHECK_ID = 'payment-check';
       @if (flow()?.handover; as h) {
         <p class="prc__handover">
           <ds-icon name="account_balance" [size]="16" />
-          <span>{{ 'paymentRequests.remarks.handedOver' | translate: { by: h.by, at: (h.at | date: 'd MMM y, HH:mm') } }}</span>
+          <span>{{ 'paymentRequests.remarks.handedOver' | translate: { by: h.by, at: (h.at | date: 'd MMM y, HH:mm' : zone) } }}</span>
         </p>
       }
       @if (flow()?.outcome === 'observed') {
@@ -123,7 +125,7 @@ export const PAYMENT_CHECK_ID = 'payment-check';
     </ds-card>
   `,
   styles: [`
-    :host { display: block; scroll-margin-top: 1rem; border-radius: var(--radius-lg); outline: none; }
+    :host { display: block; container-type: inline-size; scroll-margin-top: 1rem; border-radius: var(--radius-lg); outline: none; }
     :host(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
     .prc__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
     .prc__title { margin: 0 0 0.5rem; }
@@ -154,7 +156,10 @@ export const PAYMENT_CHECK_ID = 'payment-check';
     .prc__note { display: flex; flex-direction: column; gap: 0.125rem; font-size: 0.8125rem; color: var(--text-secondary); }
     .prc__row[data-state="differ"] .prc__value { color: var(--status-blocked-fg); }
     .prc__handover { display: flex; align-items: center; gap: 0.375rem; margin: 0.75rem 0 0; font-size: 0.875rem; color: var(--status-done-fg); }
-    @media (min-width: 768px) {
+    @container (max-width: 20rem) {
+      .prc__cell { grid-template-columns: minmax(0, 1fr); gap: .125rem; }
+    }
+    @container (min-width: 36rem) {
       .prc__cols, .prc__row { grid-template-columns: 1rem 11rem minmax(0, 1fr) minmax(0, 1fr); gap: 0.25rem 0.75rem; }
       .prc__cols {
         display: grid; padding-bottom: 0.375rem;
@@ -182,10 +187,22 @@ export class PaymentRequestCheckComponent {
   /** A re-check finished: the page reloads the flow and the history. */
   readonly checked = output<void>();
 
+  readonly retry = output<void>();
+  readonly currency = input('');
+  protected readonly zone = ONEC_TIME_ZONE;
   protected readonly id = PAYMENT_CHECK_ID;
   protected readonly isAdmin = inject(SessionStore).isSystemAdmin;
   protected readonly rechecking = signal(false);
   protected readonly summary = computed(() => checkSummary(this.flow()));
+
+  private readonly currencies = computed(() => this.summary()?.rows.find(row => row.field === fieldKey('currency')));
+
+  protected display(field: string, value: string, side: 'request' | 'document'): string {
+    if (!value) return '—';
+    if (field !== fieldKey('amount') || !/^-?\d+(?:\.\d+)?$/.test(value.trim())) return value;
+    const currency = this.currencies()?.[side] || (side === 'request' ? this.currency() : '');
+    return [formatAmount(value, this.translate.currentLang || 'uk'), currency].filter(Boolean).join(' ');
+  }
 
   /** Admin: the check again, observing only. */
   protected recheck(): void {

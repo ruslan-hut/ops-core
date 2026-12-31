@@ -1,9 +1,11 @@
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
-  ChangeDetectionStrategy, Component, DestroyRef, booleanAttribute, computed, effect, inject, input, output, signal, untracked,
+  ChangeDetectionStrategy, Component, DestroyRef, booleanAttribute, computed, effect, inject, input, output, signal, untracked, viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, takeUntil } from 'rxjs';
+import { checkSummary } from '../../shared/payment-check';
 import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
@@ -37,7 +39,6 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
  */
 @Component({
   selector: 'op-payment-request-detail',
-  standalone: true,
   imports: [
     LiveDatePipe, RouterLink, TranslateModule, ButtonComponent, CardComponent,
     IconComponent, ModalComponent, NgTemplateOutlet, PageComponent, PaneNavComponent, PaymentRequestCheckComponent, PaymentRequestDocComponent, PaymentRequestHistoryComponent,
@@ -109,13 +110,19 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
             <ds-card padding="md">
               <div class="prd__status">
                 <div class="prd__chips">
+                  <span class="prd__date">{{ 'paymentRequests.card.status' | translate }}</span>
                   <op-payment-status-chip [status]="status(q)" />
                   <op-payment-bank-badge [access]="q.bankAccess" />
                 </div>
+                <button type="button" class="prd__check" [class.prd__check--warn]="hasRemarks()" (click)="showCheck()">
+                  <ds-icon [name]="hasRemarks() ? 'error' : 'fact_check'" [size]="18" />
+                  <span>{{ checkKey() | translate }}</span>
+                  <ds-icon name="arrow_downward" [size]="16" />
+                </button>
                 @if (deleted(q)) {
                   <p class="prd__deleted">
                     <span>
-                      @if (q.deletedAt) { {{ 'paymentRequests.deletedAt' | translate: { date: (q.deletedAt | date: 'd MMM y, HH:mm') } }} }
+                      @if (q.deletedAt) { {{ 'paymentRequests.deletedAt' | translate: { date: (q.deletedAt | date: 'd MMM y, HH:mm' : zone) } }} }
                       {{ 'paymentRequests.lastStatus' | translate }}
                     </span>
                     <op-payment-status-chip [status]="q.status" />
@@ -132,28 +139,37 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
             </ds-card>
 
             <ds-card padding="md">
+              <h2 class="ds-h3 prd__section">{{ 'paymentRequests.card.payment' | translate }}</h2>
               <dl class="prd__fields">
                 @if (q.recipient) { <div><dt>{{ recipientLabel(q) | translate }}</dt><dd>{{ q.recipient }}</dd></div> }
                 @if (q.firm) { <div><dt>{{ 'paymentRequests.field.firm' | translate }}</dt><dd>{{ q.firm }}</dd></div> }
+                @if (q.purpose) { <div class="prd__wide"><dt>{{ 'paymentRequests.field.purpose' | translate }}</dt><dd class="prd__purpose">{{ q.purpose }}</dd></div> }
+              </dl>
+              <h2 class="ds-h3 prd__section">{{ 'paymentRequests.card.people' | translate }}</h2>
+              <dl class="prd__fields">
                 <div><dt>{{ 'paymentRequests.field.applicant' | translate }}</dt><dd>{{ q.applicantName || '—' }}</dd></div>
                 @if (q.unitName) { <div><dt>{{ 'paymentRequests.field.unit' | translate }}</dt><dd>{{ q.unitName }}</dd></div> }
                 @if (q.approverName) { <div><dt>{{ 'paymentRequests.field.approver' | translate }}</dt><dd>{{ q.approverName }}</dd></div> }
-                @if (q.operationKind) { <div><dt>{{ 'paymentRequests.field.operationKind' | translate }}</dt><dd>{{ q.operationKind }}</dd></div> }
-                @if (q.payMethod) { <div><dt>{{ 'paymentRequests.field.payMethod' | translate }}</dt><dd>{{ q.payMethod }}</dd></div> }
-                @if (q.paymentUrl) {
-                  <div class="prd__wide"><dt>{{ 'paymentRequests.field.paymentUrl' | translate }}</dt>
-                    <dd>
-                      @if (linkHref(q.paymentUrl); as href) {
-                        <a class="prd__url" [href]="href" target="_blank" rel="noopener noreferrer">{{ href }}</a>
-                      } @else {
-                        {{ q.paymentUrl }}
-                      }
-                    </dd></div>
-                }
-                @if (q.cash) { <div><dt>{{ 'paymentRequests.field.cash' | translate }}</dt><dd>{{ q.cash }}</dd></div> }
-                @if (q.cashIban) { <div><dt>{{ 'paymentRequests.field.cashIban' | translate }}</dt><dd class="ds-tabular">{{ q.cashIban }}</dd></div> }
-                @if (q.purpose) { <div class="prd__wide"><dt>{{ 'paymentRequests.field.purpose' | translate }}</dt><dd class="prd__purpose">{{ q.purpose }}</dd></div> }
               </dl>
+              @if (q.operationKind || q.payMethod || q.paymentUrl || q.cash || q.cashIban) {
+                <h2 class="ds-h3 prd__section">{{ 'paymentRequests.card.method' | translate }}</h2>
+                <dl class="prd__fields">
+                  @if (q.operationKind) { <div><dt>{{ 'paymentRequests.field.operationKind' | translate }}</dt><dd>{{ q.operationKind }}</dd></div> }
+                  @if (q.payMethod) { <div><dt>{{ 'paymentRequests.field.payMethod' | translate }}</dt><dd>{{ q.payMethod }}</dd></div> }
+                  @if (q.paymentUrl) {
+                    <div class="prd__wide"><dt>{{ 'paymentRequests.field.paymentUrl' | translate }}</dt>
+                      <dd>
+                        @if (linkHref(q.paymentUrl); as href) {
+                          <a class="prd__url" [href]="href" target="_blank" rel="noopener noreferrer">{{ href }}</a>
+                        } @else {
+                          {{ q.paymentUrl }}
+                        }
+                      </dd></div>
+                  }
+                  @if (q.cash) { <div><dt>{{ 'paymentRequests.field.cash' | translate }}</dt><dd>{{ q.cash }}</dd></div> }
+                  @if (q.cashIban) { <div><dt>{{ 'paymentRequests.field.cashIban' | translate }}</dt><dd class="ds-tabular">{{ q.cashIban }}</dd></div> }
+                </dl>
+              }
             </ds-card>
 
             @if (q.paymentMask; as mask) {
@@ -167,19 +183,30 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
                   </dl>
                   @if (d.cardUnreadable) { <p class="prd__warn">{{ 'paymentRequests.details.cardUnreadable' | translate }}</p> }
                 }
-                @if (!details() && (mask.account || mask.cardNumber)) {
+                @if (mask.account || mask.cardNumber) {
                   <div class="prd__reveal">
-                    <ds-button variant="secondary" size="sm" [loading]="detailsLoading()" (click)="showDetails(q.ref)">
-                      <ds-icon ds-button-leading name="visibility" [size]="16" />
-                      {{ 'paymentRequests.details.show' | translate }}
-                    </ds-button>
+                    <button class="prd__toggle" type="button" (click)="showDetails(q.ref)"
+                            [attr.aria-expanded]="!!details()" [attr.aria-disabled]="detailsLoading()">
+                      <ds-icon [name]="details() ? 'visibility_off' : 'visibility'" [size]="16" />
+                      {{ (detailsLoading() ? 'common.loading' : details() ? 'paymentRequests.card.hide' : 'paymentRequests.details.show') | translate }}
+                    </button>
                     <span class="ds-hint">{{ 'paymentRequests.details.notice' | translate }}</span>
                   </div>
-                  @if (detailsFailed()) { <p class="prd__warn">{{ 'paymentRequests.loadFailed' | translate }}</p> }
+                  <div role="status" class="ds-hint">
+                    @if (detailsFailed()) { <span class="prd__warn">{{ 'paymentRequests.loadFailed' | translate }}</span> }
+                    @else if (details()) { {{ 'paymentRequests.card.revealed' | translate }} }
+                    @else if (maskedAgain()) { {{ 'paymentRequests.card.hidden' | translate }} }
+                  </div>
                 }
               </ds-card>
             }
 
+            @if (archiveFailed()) {
+              <div class="prd__chips" role="alert">
+                {{ 'paymentRequests.card.archiveFailed' | translate }}
+                <ds-button variant="secondary" size="sm" (click)="loadArchive()">{{ 'common.retry' | translate }}</ds-button>
+              </div>
+            }
             @if (archive(); as a) {
               <ds-card padding="md">
                 <op-payment-request-archive [view]="a" [fileUrl]="archiveFileUrl" [external]="true"
@@ -188,13 +215,13 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
             }
 
             <op-payment-request-check [ref]="q.ref" [flow]="history()?.flow" [loaded]="!!history() || historyFailed()" [failed]="historyFailed()"
-              (checked)="loadHistory()" />
+              (checked)="loadHistory()" (retry)="loadHistory()" [currency]="q.currency ?? ''" />
 
             <op-payment-request-history [history]="history()" [failed]="historyFailed()"
               (retry)="loadHistory()" (toCheck)="showCheck()" />
 
             <p class="prd__synced ds-tabular">
-              {{ 'paymentRequests.syncedAt' | translate }} {{ q.syncedAt | date: 'd MMM y, HH:mm' : zone }}
+              {{ 'paymentRequests.card.zone' | translate }} · {{ 'paymentRequests.syncedAt' | translate }} {{ q.syncedAt | date: 'd MMM y, HH:mm' : zone }}
               @if (hasChangedAt(q)) {
                 · {{ 'paymentRequests.changedAt' | translate }} {{ q.changedAt | date: 'd MMM y, HH:mm' : zone }}
               }
@@ -204,7 +231,7 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
           @if (wide()) {
             <aside class="prd__doc" [attr.aria-label]="'paymentRequests.doc.title' | translate">
               <ds-card padding="md">
-                <op-payment-request-doc class="prd__docbox" [ref]="q.ref" [selected]="picked()" />
+                <op-payment-request-doc class="prd__docbox" [ref]="q.ref" [selected]="picked()" (switched)="clearPick()" />
               </ds-card>
             </aside>
           }
@@ -213,7 +240,8 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
         @if (!wide()) {
           <ds-modal [open]="docOpen()" size="full" [ariaLabel]="'paymentRequests.doc.title' | translate" (closed)="docOpen.set(false)">
             @if (docOpen()) {
-              <op-payment-request-doc class="prd__docmodal" [ref]="q.ref" [selected]="picked()" [closable]="true" (closed)="docOpen.set(false)" />
+              <op-payment-request-doc class="prd__docmodal" [ref]="q.ref" [selected]="picked()" (switched)="clearPick()" [closable]="true"
+                                      [context]="('paymentRequests.cardTitle' | translate: { number: q.number }) + ' · ' + amount(q) + ' ' + (q.currency ?? '')" (closed)="docOpen.set(false)" />
             }
           </ds-modal>
         }
@@ -251,6 +279,9 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
       .prd__layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
     }
     .prd .prd__layout { grid-template-columns: minmax(0, 1fr); }
+    .prd__layout:has(.prd__docbox.prdd--empty) { grid-template-columns: minmax(0, 1fr); }
+    .prd__doc:has(.prdd--empty) { grid-row: 1; position: static; }
+    .prd__docbox.prdd--empty { height: auto; }
     .prd__docbox { height: calc(100dvh - var(--page-head, 0px) - 4rem); }
     .prd__docmodal { height: calc(100dvh - 2rem - 2px); padding: 0.75rem; box-sizing: border-box; }
     .prd__state {
@@ -266,6 +297,16 @@ import { PaymentStatusChipComponent } from './payment-status-chip.component';
     .prd__status { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
     .prd__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
     .prd__comment { margin: 0; font-size: 0.875rem; white-space: pre-line; overflow-wrap: anywhere; }
+    .prd__fields + .prd__section { border-top: 1px solid var(--border-subtle); padding-top: 1rem; margin-top: 1rem; }
+    .prd__toggle, .prd__check {
+      display: inline-flex; gap: .375rem; align-items: center; min-height: 2rem; background: transparent;
+      padding: 0; border: 0; font: inherit; font-size: .875rem; color: var(--text-secondary); text-align: start; cursor: pointer;
+    }
+    .prd__toggle { padding: .375rem .75rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text-primary); }
+    .prd__check--warn { color: var(--status-blocked-fg); font-weight: 600; }
+    .prd__check:hover span { text-decoration: underline; }
+    .prd__toggle:hover { background: var(--surface-sunken); }
+    .prd__toggle:focus-visible, .prd__check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .prd__section { margin: 0 0 0.625rem; }
     .prd__fields {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.75rem 1.5rem;
@@ -290,6 +331,24 @@ export class PaymentRequestDetailComponent {
   private readonly destroyRef = inject(DestroyRef);
   /** Numbers the history reads: only the latest one's answer lands. */
   private historyRead = 0;
+  private readonly cancelRead = new Subject<void>();
+  private readonly archiveBlock = viewChild(PaymentRequestArchiveComponent);
+  protected readonly archiveFailed = signal(false);
+  protected readonly maskedAgain = signal(false);
+  protected readonly summary = computed(() => checkSummary(this.history()?.flow));
+  protected readonly hasRemarks = computed(() => {
+    const s = this.summary();
+    return s ? !!(s.differ || s.unchecked) : !!this.request()?.remarks;
+  });
+  protected readonly checkKey = computed(() => {
+    if (this.historyFailed()) return 'paymentRequests.card.checkFailed';
+    const s = this.summary();
+    if (this.hasRemarks()) return 'paymentRequests.remarks.has';
+    if (s?.manual || (!s && this.request()?.manualControl)) return 'paymentRequests.check.manual';
+    if (s) return s.legacy ? 'paymentRequests.remarks.none' : 'paymentRequests.check.summary.passed';
+    if (!this.history()) return 'common.loading';
+    return this.history()?.flow?.stage === 'check' ? 'paymentRequests.remarks.pending' : 'paymentRequests.card.notChecked';
+  });
 
   /** Bound from the route, or by the list it is docked beside. */
   readonly ref = input.required<string>();
@@ -341,26 +400,16 @@ export class PaymentRequestDetailComponent {
     // The route may reuse the page for another request: everything is read again.
     effect(() => {
       this.ref();
-      untracked(() => {
-        this.details.set(null);
-        this.detailsLoading.set(false);
-        this.detailsFailed.set(false);
-        this.docOpen.set(false);
-        this.history.set(null);
-        this.archive.set(null);
-        this.picked.set(null);
-        this.load();
-        this.loadHistory();
-        this.loadArchive();
-      });
+      untracked(() => this.load());
     });
   }
 
   /** The history and the flow the check block reads. */
   protected loadHistory(): void {
     const read = ++this.historyRead;
+    this.history.set(null);
     this.historyFailed.set(false);
-    this.store.history(this.ref()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.store.history(this.ref()).pipe(takeUntil(this.cancelRead), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (h) => {
         if (read === this.historyRead) this.history.set(h);
       },
@@ -370,13 +419,16 @@ export class PaymentRequestDetailComponent {
     });
   }
 
-  private loadArchive(): void {
+  protected loadArchive(): void {
+    this.archiveFailed.set(false);
     const read = ++this.archiveRead;
-    this.store.archive(this.ref()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.store.archive(this.ref()).pipe(takeUntil(this.cancelRead), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (a) => {
         if (read === this.archiveRead) this.archive.set(hasArchive(a) ? a : null);
       },
-      error: () => undefined,
+      error: (err: HttpErrorResponse) => {
+        if (read === this.archiveRead) this.archiveFailed.set(err.status !== 404);
+      },
     });
   }
 
@@ -385,6 +437,11 @@ export class PaymentRequestDetailComponent {
     const f = this.archive()?.files.find((x) => x.sha256 === sha256);
     this.picked.set({ sha256, name: f?.name ?? '', origin: f?.origin });
     if (!this.wide()) this.docOpen.set(true);
+  }
+
+  protected clearPick(): void {
+    this.picked.set(null);
+    this.archiveBlock()?.clearSelection();
   }
 
   /** From the history's check line to the check block. */
@@ -396,12 +453,22 @@ export class PaymentRequestDetailComponent {
   }
 
   protected load(): void {
+    this.cancelRead.next();
+    this.details.set(null);
+    this.detailsLoading.set(false);
+    this.detailsFailed.set(false);
+    this.maskedAgain.set(false);
+    this.docOpen.set(false);
+    this.archive.set(null);
+    this.picked.set(null);
+    this.loadHistory();
+    this.loadArchive();
     this.loading.set(true);
     this.failed.set(false);
     this.missing.set(false);
     const ref = this.ref();
     // An answer for a request that is no longer the open one is dropped.
-    this.store.get(ref).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.store.get(ref).pipe(takeUntil(this.cancelRead), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (q) => {
         if (ref !== this.ref()) return;
         this.request.set(q);
@@ -419,10 +486,16 @@ export class PaymentRequestDetailComponent {
 
   protected showDetails(ref: string): void {
     // The previous request is still on screen while the next one loads.
-    if (ref !== this.ref()) return;
+    if (ref !== this.ref() || this.detailsLoading()) return;
+    if (this.details()) {
+      this.details.set(null);
+      this.maskedAgain.set(true);
+      return;
+    }
+    this.maskedAgain.set(false);
     this.detailsLoading.set(true);
     this.detailsFailed.set(false);
-    this.store.paymentDetails(ref).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.store.paymentDetails(ref).pipe(takeUntil(this.cancelRead), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
         if (ref !== this.ref()) return;
         this.details.set(d);

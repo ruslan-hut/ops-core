@@ -36,7 +36,9 @@ describe('payment request archive', () => {
       ({ n, name, mimeType: 'application/pdf', sizeBytes: 1, source: 'file', viewable: true, ...over });
     const files = [f(0, 'a.pdf', { sha256: 's0' }), f(1, 'a.pdf', { sha256: 's1', origin: 'auto' }), f(2, 'b.pdf', { sha256: 's2', origin: 'auto' })];
     expect(pickedIndex(files, { sha256: 's2', name: 'a.pdf' })).toBe(2);
-    expect(pickedIndex(files, { sha256: 'x', name: 'a.pdf' })).toBe(1);
+    expect(pickedIndex(files, { sha256: 'x', name: 'a.pdf' })).toBe(-1);
+    expect(pickedIndex([f(0, 'a.pdf', { origin: 'auto' })], { sha256: 'x', name: 'a.pdf' })).toBe(0);
+    expect(pickedIndex([...files, f(3, 'b.pdf', { origin: 'auto' })], { sha256: 'x', name: 'b.pdf.p7s' })).toBe(-1);
     expect(pickedIndex(files, { sha256: 'x', name: 'b.pdf.p7s' })).toBe(2);
     expect(pickedIndex(files, { sha256: 'x', name: '' })).toBe(-1);
     expect(pickedIndex(files, { sha256: 'x', name: 'c.pdf' })).toBe(-1);

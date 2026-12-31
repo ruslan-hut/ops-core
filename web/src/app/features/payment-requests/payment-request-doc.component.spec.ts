@@ -58,16 +58,33 @@ describe('PaymentRequestDocComponent', () => {
     http.expectOne(`${list}/1`).flush(new Blob(['png']));
     expect(at()).toBe(1);
 
-    // Not among the files: what is shown stays.
     select('none');
-    expect(at()).toBe(1);
+    expect(at()).toBe(-1);
+    expect(el().querySelector('ds-file-frame')).toBeNull();
+    expect(el().textContent).toContain('paymentRequests.card.fileMissing');
 
     // Switched by hand, then the same line pressed again.
     select('s1');
+    fixture.detectChanges();
+    http.expectOne(`${list}/1`).flush(new Blob(['png']));
     (fixture.componentInstance as any).at.set(0);
     expect(at()).toBe(0);
     select('s1');
     expect(at()).toBe(1);
+  });
+
+  it('requires an explicit choice even when only one other file is available', () => {
+    fixture.componentRef.setInput('selected', { sha256: 'gone', name: 'missing.pdf' });
+    http.expectOne(list).flush({ files: [file(0)] });
+    fixture.detectChanges();
+    expect(el().textContent).toContain('missing.pdf');
+    http.expectNone(`${list}/0`);
+    const switched = jasmine.createSpy();
+    fixture.componentInstance.switched.subscribe(switched);
+    el().querySelector<HTMLButtonElement>('ds-seg button')!.click();
+    fixture.detectChanges();
+    expect(switched).toHaveBeenCalled();
+    http.expectOne(`${list}/0`).flush(new Blob(['png']));
   });
 
   it('names each file by its kind, and says nothing for a file without one', () => {
