@@ -639,10 +639,12 @@ export class DocEditorComponent {
 
   /** The saved document being edited, for "who sees"; absent while importing. */
   readonly docId = input('');
+  readonly projectId = input('');
 
   protected readonly audience = computed(() => {
     const d = this.draft();
     return documentDraftAudience({
+      projectIds: this.projectId() ? [this.projectId()] : undefined,
       id: this.docId(), access: d.access, ownerUnitId: d.ownerUnitId, readers: d.readers, section: d.section,
     });
   });

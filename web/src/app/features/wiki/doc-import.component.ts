@@ -1,7 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ownFailure } from '../../core/api-error.interceptor';
+import { WikiRubricsStore } from '../../state/wiki-rubrics.store';
+import { ConfirmService } from '../../../ui/primitives/confirm.service';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { ApiService } from '../../core/api.service';
@@ -9,7 +14,7 @@ import { DocumentsStore, PortalDocument } from '../../state/documents.store';
 import { ProjectsStore } from '../../state/projects.store';
 import {
   DocDraft, DocPreview, InventoryFilter, InventoryLink,
-  buildCommitPayload, draftFromPreview, filterInventory, importErrorKey, importWarningKey,
+  importPayload, draftFromPreview, filterInventory, importErrorKey, importWarningKey,
   inventoryStatus, joinInventory, linkOnlyPayload, providerIcon
 } from './doc-import.logic';
 
@@ -20,7 +25,6 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { BadgeComponent } from '../../../ui/primitives/badge.component';
 import { InputComponent } from '../../../ui/primitives/input.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
-import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
 import { DocEditorComponent } from './doc-editor.component';
 
 type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
@@ -36,9 +40,9 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
   selector: 'op-doc-import',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    NgTemplateOutlet, FormsModule, TranslateModule,
+    RouterLink, NgTemplateOutlet, FormsModule, TranslateModule,
     CardComponent, PageComponent, IconComponent, ButtonComponent, BadgeComponent, InputComponent,
-    DocEditorComponent, FieldHelpDirective, HelpTipComponent
+    DocEditorComponent
   ],
   template: `
     <ds-page [heading]="(step() === 'editor' ? 'wiki.import.editorTitle' : 'wiki.import.title') | translate"
@@ -50,6 +54,25 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
         </p>
       }
 
+      @if (duplicateId()) {
+        <aside role="alert" class="di__duplicate">
+          {{ 'wiki.import.errors.duplicate_source' | translate }}
+          <a [routerLink]="['/wiki/doc', duplicateId()]" target="_blank" rel="noopener">
+            {{ 'wiki.import.compare' | translate }}
+          </a>
+        </aside>
+      }
+      @if (step() !== 'list' && (sourceUrl() || fileName())) {
+        <p class="di__source">
+          {{ 'wiki.import.source' | translate }}
+          @if (activeLink?.title) { <strong>{{ activeLink?.title }}</strong> }
+          @if (sourceUrl()) { <a [href]="sourceUrl()" target="_blank" rel="noopener">{{ sourceUrl() }}</a> }
+          {{ fileName() }}
+        </p>
+      }
+      @if (saving()) {
+        <p role="status">{{ 'wiki.import.saving' | translate }}</p>
+      }
       @switch (step()) {
         @case ('list') {
           <p class="di__lede ds-hide-phone">{{ 'wiki.import.lede' | translate }}</p>
@@ -68,58 +91,77 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
               </ul>
             </aside>
           }
-          <div class="di__toolbar">
-            <ds-input
-              size="sm"
-              [placeholder]="'wiki.import.searchPlaceholder' | translate"
-              [ngModel]="query()"
-              (ngModelChange)="query.set($event)">
-              <ds-icon ds-input-leading name="search" [size]="16" />
-            </ds-input>
-            <div class="di__filters">
-              @for (f of filters; track f) {
-                <button
-                  type="button"
-                  class="di__filter"
-                  [class.di__filter--active]="filter() === f"
-                  (click)="filter.set(f)">
-                  {{ filterKey(f) | translate }}
-                </button>
-              }
-            </div>
-          </div>
-
           <div class="di__add">
             <ds-input
               size="sm"
               class="di__add-input"
+              [label]="'wiki.import.urlLabel' | translate"
+              [disabled]="busy()"
               [placeholder]="'wiki.import.addUrlPlaceholder' | translate"
               [help]="'fieldHelp.docImport.addUrl' | translate"
               [ngModel]="addUrl()"
               (ngModelChange)="addUrl.set($event)">
               <ds-icon ds-input-leading name="add_link" [size]="16" />
             </ds-input>
-            <ds-button variant="secondary" size="sm" [disabled]="!addUrl().trim()" [disabledReason]="('disabledReason.urlRequired' | translate)" (click)="fetchUrl(addUrl(), null)">
+            <ds-button variant="secondary" size="sm" [disabled]="busy() || !addUrl().trim()" [loading]="busyKey() === '__add__'"
+                       [disabledReason]="!addUrl().trim() ? ('disabledReason.urlRequired' | translate) : null" data-origin="url" (click)="fetchUrl(addUrl(), null)">
               {{ 'wiki.import.addUrl' | translate }}
             </ds-button>
             <!-- A document that lives nowhere else (a review report, a note
                  written for OpsCore) has no link to start from. -->
-            <ds-button variant="ghost" size="sm" (click)="startPaste(null)">
+            <ds-button variant="ghost" size="sm" data-origin="paste" (click)="startPaste(null)">
               <ds-icon ds-button-leading name="content_paste" [size]="16" />
               {{ 'wiki.import.pasteNoLink' | translate }}
             </ds-button>
-            <ds-button variant="ghost" size="sm" (click)="startUpload(null)">
+            <ds-button variant="ghost" size="sm" data-origin="upload" (click)="startUpload(null)">
               <ds-icon ds-button-leading name="upload_file" [size]="16" />
               {{ 'wiki.import.uploadNoLink' | translate }}
             </ds-button>
           </div>
 
-          @if (loadingInv()) {
+          @if (busy()) {
+            <p class="di__source" role="status">{{ 'common.loading' | translate }} {{ sourceUrl() }}</p>
+          }
+          @if (!inventoryFailed() && inventory().length) {
+            <div class="di__toolbar">
+              <ds-input
+                size="sm"
+                [label]="'wiki.import.searchLabel' | translate"
+                [placeholder]="'wiki.import.searchPlaceholder' | translate"
+                [ngModel]="query()"
+                (ngModelChange)="query.set($event)">
+                <ds-icon ds-input-leading name="search" [size]="16" />
+              </ds-input>
+              <div class="di__filters">
+                @for (f of filters; track f) {
+                  <button
+                    type="button"
+                    class="di__filter"
+                    [attr.aria-pressed]="filter() === f"
+                    [class.di__filter--active]="filter() === f"
+                    (click)="filter.set(f)">
+                    {{ filterKey(f) | translate }}
+                  </button>
+                }
+              </div>
+            </div>
+          }
+          @if (inventoryFailed()) {
+            <div role="alert">
+              {{ 'wiki.import.inventoryFailed' | translate }}
+              <ds-button variant="secondary" (click)="loadInventory()">{{ 'common.retry' | translate }}</ds-button>
+            </div>
+          } @else if (loadingInv()) {
             <p class="di__muted">{{ 'common.loading' | translate }}</p>
           } @else if (!inventory().length) {
             <ds-card padding="md">
               <p class="di__muted">{{ 'wiki.import.emptyInventory' | translate }}</p>
             </ds-card>
+          } @else if (!filtered().length) {
+            <div role="status">
+              {{ 'wiki.import.noMatches' | translate }}
+              <ds-button variant="secondary" (click)="clearFilters()">{{ 'wiki.import.clearFilters' | translate }}</ds-button>
+            </div>
           } @else {
             <!-- Desktop table -->
             <div class="ds-table-wrap ds-table-wrap--fit di__desktop">
@@ -128,7 +170,7 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
                   <tr>
                     <th>{{ 'wiki.import.colLink' | translate }}</th>
                     <th>{{ 'wiki.import.colRefs' | translate }}</th>
-                    <th class="ds-table__p2">{{ 'wiki.import.colStatus' | translate }}</th>
+                    <th>{{ 'wiki.import.colStatus' | translate }}</th>
                     <th class="di__th-actions">{{ 'wiki.import.colActions' | translate }}</th>
                   </tr>
                 </thead>
@@ -143,8 +185,8 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
                         <a class="di__link-url" [href]="l.url" target="_blank" rel="noopener">{{ l.url }}</a>
                       </td>
                       <td class="di__td-refs">
-                        <button type="button" class="di__refs-toggle" (click)="toggleRefs(l.normKey)">
-                          {{ 'wiki.import.refsCount' | translate: { count: l.references.length } }}
+                        <button type="button" class="di__refs-toggle" [attr.aria-expanded]="expanded().has(l.normKey)" (click)="toggleRefs(l.normKey)">
+                          {{ refsKey(l.references.length) | translate: { count: l.references.length } }}
                           <ds-icon [name]="expanded().has(l.normKey) ? 'expand_less' : 'expand_more'" [size]="14" />
                         </button>
                         @if (expanded().has(l.normKey)) {
@@ -155,7 +197,7 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
                           </ul>
                         }
                       </td>
-                      <td class="ds-table__p2 di__td-status">
+                      <td class="di__td-status">
                         <ds-badge [variant]="l.document ? 'success' : 'neutral'">
                           {{ statusKey(l) | translate }}
                         </ds-badge>
@@ -185,8 +227,8 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
                     </ds-badge>
                   </div>
                   <a class="di__link-url" [href]="l.url" target="_blank" rel="noopener">{{ l.url }}</a>
-                  <button type="button" class="di__refs-toggle" (click)="toggleRefs(l.normKey)">
-                    {{ 'wiki.import.refsCount' | translate: { count: l.references.length } }}
+                  <button type="button" class="di__refs-toggle" [attr.aria-expanded]="expanded().has(l.normKey)" (click)="toggleRefs(l.normKey)">
+                    {{ refsKey(l.references.length) | translate: { count: l.references.length } }}
                     <ds-icon [name]="expanded().has(l.normKey) ? 'expand_less' : 'expand_more'" [size]="14" />
                   </button>
                   @if (expanded().has(l.normKey)) {
@@ -211,18 +253,18 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
               </ds-button>
             } @else {
               @if (l.fetchable) {
-                <ds-button variant="primary" size="sm" [loading]="busyKey() === l.normKey" (click)="fetchUrl(l.url, l)">
+                <ds-button variant="primary" size="sm" [disabled]="busy()" [loading]="busyKey() === l.normKey" [attr.data-origin]="'url:' + l.normKey" (click)="fetchUrl(l.url, l)">
                   {{ 'wiki.import.actionFetch' | translate }}
                 </ds-button>
               }
-              <ds-button variant="secondary" size="sm" (click)="startPaste(l)">
+              <ds-button variant="secondary" size="sm" [attr.data-origin]="'paste:' + l.normKey" (click)="startPaste(l)">
                 {{ 'wiki.import.actionPaste' | translate }}
               </ds-button>
-              <ds-button variant="secondary" size="sm" (click)="startUpload(l)">
+              <ds-button variant="secondary" size="sm" [attr.data-origin]="'upload:' + l.normKey" (click)="startUpload(l)">
                 {{ 'wiki.import.actionUpload' | translate }}
               </ds-button>
-              <ds-button variant="ghost" size="sm" [loading]="linkOnlyKey() === l.normKey"
-                         [disabled]="linkOnlyKey() === l.normKey" (click)="linkOnly(l)">
+              <ds-button variant="ghost" size="sm" [loading]="linking().has(l.normKey)"
+                         [disabled]="linking().has(l.normKey)" (click)="linkOnly(l)">
                 {{ 'wiki.import.actionLinkOnly' | translate }}
               </ds-button>
             }
@@ -239,18 +281,20 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
                 </div>
               </aside>
             }
-            <div class="di__field" [dsFieldHelp]="'fieldHelp.docImport.paste' | translate">
-              <label class="di__label" for="di-paste">{{ 'wiki.import.pasteLabel' | translate }}<ds-help-tip /></label>
+            <div class="di__field">
+              <label class="di__label" for="di-paste">{{ 'wiki.import.pasteLabel' | translate }}</label>
+              <p id="di-paste-hint" class="di__hint">{{ 'fieldHelp.docImport.paste' | translate }}</p>
               <textarea
-                id="di-paste"
+                id="di-paste" aria-describedby="di-paste-hint"
                 class="di__textarea"
                 rows="14"
+                [readOnly]="busy()"
                 [ngModel]="pasteText()"
                 (ngModelChange)="pasteText.set($event)"></textarea>
             </div>
             <div class="di__panel-actions">
               <ds-button variant="ghost" (click)="backToList()">{{ 'common.back' | translate }}</ds-button>
-              <ds-button variant="primary" [disabled]="!pasteText().trim()" [disabledReason]="('disabledReason.textRequired' | translate)" [loading]="busy()" (click)="runPaste()">
+              <ds-button variant="primary" [disabled]="!pasteText().trim()" [loading]="busy()" (click)="runPaste()">
                 {{ 'wiki.import.pasteRun' | translate }}
               </ds-button>
             </div>
@@ -264,8 +308,10 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
               id="di-file"
               class="di__file"
               type="file"
+              [disabled]="busy()"
               accept=".docx,.pdf,.md,.markdown,.txt,.html,.htm"
               (change)="onFile($event)" />
+            @if (busy()) { <p role="status">{{ 'wiki.import.parsing' | translate }} {{ fileName() }}</p> }
             <p class="di__hint">{{ 'wiki.import.uploadHint' | translate }}</p>
             <div class="di__panel-actions">
               <ds-button variant="ghost" (click)="backToList()">{{ 'common.back' | translate }}</ds-button>
@@ -277,9 +323,11 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
           @if (draft(); as d) {
             <op-doc-editor
               [draft]="d"
-              (draftChange)="draft.set($event)"
+              (draftChange)="updateDraft($event)"
+              [projectId]="projectId"
+              [attr.inert]="saving() ? '' : null"
               [warnings]="warnings()"
-              [busy]="busy()"
+              [busy]="saving()"
               [cancelLabel]="'wiki.import.backToList' | translate"
               (save)="commit()"
               (cancel)="backToList()" />
@@ -296,7 +344,9 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
       font-size: 0.9375rem;
       line-height: 1.55;
     }
-    .di__muted { color: var(--text-muted); margin: 0; }
+    .di__duplicate, .di__source { overflow-wrap: anywhere; margin: 0; }
+    .di__duplicate a, .di__source a { color: var(--accent); text-decoration: underline; }
+    .di__muted { text-wrap: balance; color: var(--text-muted); margin: 0; }
     .di__project {
       display: inline-flex; align-items: center; gap: 0.375rem; align-self: flex-start;
       margin: 0.25rem 0 0; padding: 0.375rem 0.625rem;
@@ -307,7 +357,7 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
     .di__toolbar {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
+      align-items: flex-end;
       gap: 0.75rem;
     }
     .di__toolbar ds-input { flex: 1 1 240px; }
@@ -332,7 +382,7 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
     .di__add {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
+      align-items: flex-end;
       gap: 0.5rem;
     }
     .di__add-input { flex: 1 1 280px; }
@@ -340,7 +390,7 @@ type WizardStep = 'list' | 'paste' | 'upload' | 'editor';
     /* Desktop table ↔ mobile cards (R2) */
     .di__desktop { display: none; }
     .di__mobile { display: flex; flex-direction: column; gap: 0.75rem; }
-    @media (min-width: 768px) {
+    @media (min-width: 1024px) {
       .di__desktop { display: block; }
       .di__mobile { display: none; }
     }
@@ -503,7 +553,66 @@ export class DocImportComponent {
 
   protected readonly draft = signal<DocDraft | null>(null);
   protected readonly warnings = signal<string[]>([]);
-  private activeLink: InventoryLink | null = null;
+  private readonly rubrics = inject(WikiRubricsStore);
+  private readonly dialogs = inject(ConfirmService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
+  private preview?: Subscription;
+  private origin = '';
+  private readonly plurals = new Map<string, Intl.PluralRules>();
+  private explicitAccess = false;
+  protected activeLink: InventoryLink | null = null;
+  protected readonly inventoryFailed = signal(false);
+  protected readonly fileName = signal('');
+  protected readonly duplicateId = signal('');
+  protected readonly saving = signal(false);
+  protected readonly linking = signal(new Set<string>());
+  protected readonly sourceUrl = signal('');
+  private readonly dirty = computed(() => this.step() === 'editor' ||
+    (this.step() === 'paste' && !!this.pasteText().trim()));
+
+  protected refsKey(n: number): string {
+    const lang = this.translate.currentLang || 'uk';
+    const rules = this.plurals.get(lang) ?? new Intl.PluralRules(lang);
+    this.plurals.set(lang, rules);
+    return 'wiki.import.refsCount.' + rules.select(n);
+  }
+
+  private focus(selector: string, returnToOrigin = false): void {
+    afterNextRender(() => {
+      const root = this.host.nativeElement;
+      const previous = returnToOrigin && this.origin
+        ? Array.from(root.querySelectorAll<HTMLElement>('[data-origin] button'))
+          .find(b => b.offsetWidth && b.closest('[data-origin]')?.getAttribute('data-origin') === this.origin)
+        : undefined;
+      (previous ?? root.querySelector<HTMLElement>(selector))?.focus();
+    }, { injector: this.injector });
+  }
+
+  private rememberOrigin(): void {
+    this.origin = document.activeElement?.closest('[data-origin]')?.getAttribute('data-origin') ?? '';
+  }
+
+  private stopPreview(): void {
+    this.preview?.unsubscribe();
+    this.busy.set(false);
+    this.busyKey.set(null);
+  }
+
+  async canLeave(): Promise<boolean> {
+    if (this.saving()) return false;
+    return !this.dirty() || this.dialogs.ask({
+      message: this.translate.instant('wiki.editor.discardConfirm'),
+      confirmLabel: this.translate.instant('wiki.editor.discard'), danger: true,
+    });
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.dirty() || this.saving()) event.preventDefault();
+  }
+
   /** ?project=<id>: what is imported becomes that project's material. */
   protected readonly projectId = this.route.snapshot.queryParamMap.get('project') ?? '';
   protected readonly projectName = computed(() => this.projects.byId(this.projectId)?.name ?? '');
@@ -525,18 +634,25 @@ export class DocImportComponent {
     this.loadInventory();
   }
 
-  private loadInventory(): void {
+  protected loadInventory(): void {
+    this.inventoryFailed.set(false);
     this.loadingInv.set(true);
-    this.api.get<{ links: InventoryLink[] }>('/documents/link-inventory').subscribe({
+    this.api.get<{ links: InventoryLink[] }>('/documents/link-inventory', undefined, ownFailure()).subscribe({
       next: (res) => {
         this.inventory.set(res.links ?? []);
         this.loadingInv.set(false);
       },
-      error: (e) => {
+      error: () => {
         this.loadingInv.set(false);
-        this.toast.danger(this.translate.instant(importErrorKey(e?.error?.code)));
+        this.inventoryFailed.set(true);
       }
     });
+  }
+
+  protected clearFilters(): void {
+    this.filter.set('all');
+    this.query.set('');
+    this.focus('.di__toolbar input');
   }
 
   protected filterKey(f: InventoryFilter): string {
@@ -570,11 +686,15 @@ export class DocImportComponent {
 
   protected fetchUrl(url: string, link: InventoryLink | null): void {
     const u = url.trim();
-    if (!u) return;
+    if (!u || this.busy()) return;
+    this.rememberOrigin();
+    this.duplicateId.set('');
+    this.sourceUrl.set(u);
     this.activeLink = link;
     this.busyKey.set(link?.normKey ?? '__add__');
     this.busy.set(true);
-    this.api.post<DocPreview>('/documents/fetch-preview', { url: u }).subscribe({
+    this.preview = this.api.post<DocPreview>('/documents/fetch-preview', { url: u })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (preview) => {
         this.busy.set(false);
         this.busyKey.set(null);
@@ -604,6 +724,10 @@ export class DocImportComponent {
   protected readonly pasteNotice = signal<string | null>(null);
 
   protected startPaste(link: InventoryLink | null): void {
+    if (!this.busy()) this.rememberOrigin();
+    this.stopPreview();
+    this.sourceUrl.set(link?.url ?? '');
+    this.focus('#di-paste');
     this.activeLink = link;
     this.pasteText.set('');
     this.pasteNotice.set(null);
@@ -621,14 +745,20 @@ export class DocImportComponent {
   // ── upload path ────────────────────────────────────────
 
   protected startUpload(link: InventoryLink | null): void {
+    if (!this.busy()) this.rememberOrigin();
+    this.stopPreview();
+    this.fileName.set('');
+    this.sourceUrl.set(link?.url ?? '');
     this.activeLink = link;
     this.step.set('upload');
+    this.focus('#di-file');
   }
 
   protected onFile(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
-    if (!file) return;
+    if (!file || this.busy()) return;
+    this.fileName.set(file.name);
     const form = new FormData();
     form.append('file', file, file.name);
     this.runParse(form);
@@ -636,11 +766,13 @@ export class DocImportComponent {
   }
 
   private runParse(form: FormData): void {
+    if (this.busy()) return;
+    const link = this.activeLink;
     this.busy.set(true);
-    this.api.postForm<DocPreview>('/documents/parse-preview', form).subscribe({
+    this.preview = this.api.postForm<DocPreview>('/documents/parse-preview', form)
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (preview) => {
         this.busy.set(false);
-        const link = this.activeLink;
         const d = draftFromPreview(preview, link, link?.url ?? '');
         d.status = 'manual';
         this.openEditor(d, preview.warnings ?? []);
@@ -654,21 +786,21 @@ export class DocImportComponent {
 
   // ── link-only ──────────────────────────────────────────
 
-  /** Link whose link-only record is being created — guards a double click
-   *  from posting the same document twice. */
-  protected readonly linkOnlyKey = signal<string | null>(null);
-
   protected linkOnly(l: InventoryLink): void {
-    if (this.linkOnlyKey()) return;
-    this.linkOnlyKey.set(l.normKey);
-    this.api.post<{ document: PortalDocument }>('/documents', linkOnlyPayload(l)).subscribe({
+    if (this.linking().has(l.normKey)) return;
+    this.linking.update(keys => new Set(keys).add(l.normKey));
+    const finish = () => this.linking.update(keys => {
+      const next = new Set(keys);
+      next.delete(l.normKey);
+      return next;
+    });
+    this.store.create(linkOnlyPayload(l, this.projectId)).subscribe({
       next: () => {
-        this.linkOnlyKey.set(null);
+        finish();
         this.toast.success(this.translate.instant('wiki.import.committed'));
-        this.store.load(true).subscribe({ error: () => undefined });
       },
       error: (e) => {
-        this.linkOnlyKey.set(null);
+        finish();
         this.commitError(e);
       }
     });
@@ -677,9 +809,27 @@ export class DocImportComponent {
   // ── editor ─────────────────────────────────────────────
 
   private openEditor(d: DocDraft, warnings: string[]): void {
-    this.draft.set(d);
+    this.explicitAccess = false;
+    this.duplicateId.set('');
+    this.draft.set(this.projectId ? { ...d, access: 'project', projectCount: 1 } : d);
     this.warnings.set(warnings);
+    this.focus('.de__meta input');
     this.step.set('editor');
+  }
+
+  protected updateDraft(next: DocDraft): void {
+    const prev = this.draft();
+    if (!prev || this.saving()) return;
+    if (prev.access !== next.access || prev.readers !== next.readers) this.explicitAccess = true;
+    if (!this.projectId && next.rubricId !== prev.rubricId && !this.explicitAccess) {
+      const rubric = this.rubrics.byId(next.rubricId);
+      const old = this.rubrics.byId(prev.rubricId);
+      next = {
+        ...next, access: rubric?.access ?? '', readers: rubric?.readers ?? [],
+        ownerUnitId: rubric?.ownerUnitId || (old?.ownerUnitId === next.ownerUnitId ? '' : next.ownerUnitId),
+      };
+    }
+    this.draft.set(next);
   }
 
   protected warningText(code: string): string {
@@ -687,7 +837,18 @@ export class DocImportComponent {
     return key ? this.translate.instant(key) : code;
   }
 
-  protected backToList(): void {
+  protected async backToList(): Promise<void> {
+    this.stopPreview();
+    if (await this.canLeave()) this.reset();
+  }
+
+  private reset(): void {
+    this.stopPreview();
+    this.duplicateId.set('');
+    this.sourceUrl.set('');
+    this.pasteText.set('');
+    this.fileName.set('');
+    this.focus('.di__add-input input', true);
     this.step.set('list');
     this.draft.set(null);
     this.warnings.set([]);
@@ -698,23 +859,23 @@ export class DocImportComponent {
 
   protected commit(): void {
     const d = this.draft();
-    if (!d || !d.title.trim()) return;
-    this.busy.set(true);
-    const payload = buildCommitPayload(d);
-    if (this.projectId) payload['projectIds'] = [this.projectId];
+    if (!d || !d.title.trim() || this.saving()) return;
+    this.saving.set(true);
+    this.duplicateId.set('');
+    const payload = importPayload(d, this.projectId, this.explicitAccess);
     this.api.post<{ document: PortalDocument; warnings: string[] }>('/documents', payload).subscribe({
       next: (res) => {
-        this.busy.set(false);
+        this.saving.set(false);
         this.toast.success(this.translate.instant('wiki.import.committed'));
         this.store.load(true).subscribe({ error: () => undefined });
         this.loadInventory();
-        this.backToList();
-        // After backToList(), which clears the editor's warnings — setting
+        this.reset();
+        // After reset(), which clears the editor's warnings — setting
         // them before meant the server's warnings were never seen.
         if (res.warnings?.length) this.warnings.set(res.warnings);
       },
       error: (e) => {
-        this.busy.set(false);
+        this.saving.set(false);
         this.commitError(e);
       }
     });
@@ -725,7 +886,8 @@ export class DocImportComponent {
     this.toast.danger(this.translate.instant(importErrorKey(code)));
     const existingId = e?.error?.details?.id;
     if (code === 'duplicate_source' && existingId) {
-      this.router.navigate(['/wiki/doc', existingId]);
+      this.duplicateId.set(existingId);
+      this.focus('.di__duplicate a');
     }
   }
 

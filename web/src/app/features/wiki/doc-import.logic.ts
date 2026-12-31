@@ -205,6 +205,18 @@ export function buildCommitPayload(d: DocDraft): Record<string, unknown> {
   return payload;
 }
 
+// Omitted access lets POST /documents apply the current rubric or project policy.
+// Keep the shared edit payload explicit for PATCH and intentional overrides.
+export function importPayload(d: DocDraft, projectId: string, explicit: boolean): Record<string, unknown> {
+  const body = buildCommitPayload(d);
+  if (projectId) body['projectIds'] = [projectId];
+  if (!explicit && (projectId || d.rubricId)) {
+    delete body['access'];
+    delete body['readers'];
+  }
+  return body;
+}
+
 /** Sets the owner unit. Without an owner a department document has no
  *  department, so it goes back to the whole company. */
 export function withOwner(d: DocDraft, ownerUnitId: string): DocDraft {
@@ -226,8 +238,9 @@ export function sectionOptions(mine: readonly string[], current: string): string
 }
 
 /** Payload for one-click link-only registration. */
-export function linkOnlyPayload(link: InventoryLink): Record<string, unknown> {
+export function linkOnlyPayload(link: InventoryLink, projectId = ''): Record<string, unknown> {
   return {
+    ...(projectId ? { projectIds: [projectId] } : {}),
     title: link.title || link.url,
     kind: link.provider === 'miro' ? 'diagram' : 'document',
     lang: 'uk',

@@ -359,6 +359,7 @@ export const routes: Routes = [
       // reader.
       {
         path: 'wiki/import',
+        canDeactivate: [(page: import('./features/wiki/doc-import.component').DocImportComponent) => page.canLeave()],
         canActivate: [chiefOrAdminGuard],
         data: { hideFab: true },
         loadComponent: () =>
