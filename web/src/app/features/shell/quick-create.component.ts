@@ -377,7 +377,7 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
           </button>
           <ds-button variant="secondary" size="sm"
                      [disabled]="!title.trim() || busy()" [disabledReason]="('disabledReason.titleRequired' | translate)"
-                     [dsTooltip]="'quickCreate.draftHint' | translate"
+                     [attr.title]="title.trim() ? ('quickCreate.draftHint' | translate) : null"
                      (click)="submit(false)">
             {{ 'quickCreate.draft' | translate }}
           </ds-button>

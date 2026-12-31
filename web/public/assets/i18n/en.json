@@ -1456,7 +1456,7 @@
       "delete": "Delete time entry",
       "alreadyRunning": "You already have a timer running. Stop it first.",
       "alreadyRunningOn": "You already have a timer running on \"{title}\". Stop it first.",
-      "startWork": "Start work",
+      "startWork": "Start timer",
       "total": "Total time"
     },
     "mode": {
@@ -2273,7 +2273,7 @@
       "commentDraft": "Comment — draft kept"
     },
     "title": "My tasks",
-    "totalLabel": "Total",
+    "totalLabel": "Open",
     "empty": "You have no open tasks",
     "sort": {
       "label": "Sort",
@@ -3560,6 +3560,7 @@
     "limit": "The latest {count} notifications are shown.",
     "title": "Notifications",
     "bell": "Notifications",
+    "bellUnread": "Notifications. Unread: {count}",
     "viewAll": "All notifications",
     "markAllRead": "Mark all read",
     "markRead": "Mark read",
@@ -3896,7 +3897,7 @@
       "originalDeadline": "The deadline set when the task was created. It never changes: beside it you see whether the task was moved and how many times."
     },
     "kanban": {
-      "scope": "Whose tasks to show: \"Doing\" — only those you do (responsible or owner); \"Mine\" — also those you take part in, watch or review (authorship does not count); \"My team\" — tasks of your own unit and of the units you head or lead; \"All\" — everything you can see. The choice is shared by the board, table, calendar, timeline and dashboard.",
+      "scope": "Whose tasks to show: \"Doing\" — only those you do (responsible or owner); \"Mine\" — also those you take part in, watch or review (authorship does not count); \"My team\" — tasks of your own unit and of the units you head or lead; \"All\" — everything you can see. The choice is shared by the board, table, calendar, timeline and dashboard. Counts include closed tasks.",
       "bulkStatus": "Move the selected tasks to this status. The list holds only the possible moves and how many of the selected tasks can make each; the rest are skipped.",
       "bulkPriority": "Set this priority on all selected tasks. Tasks you cannot manage are skipped.",
       "sort": "The order of cards in the columns. \"Default\" puts the newest first."

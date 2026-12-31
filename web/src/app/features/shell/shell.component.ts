@@ -224,6 +224,12 @@ const IS_MAC = typeof navigator !== 'undefined'
           <ds-icon name="search" [size]="22" />
         </button>
         @if (isMobile()) {
+          @if (createInHeader() && !settingsOpen()) {
+            <button type="button" class="shell__topbar-create" (click)="qc.show()"
+                    [attr.aria-label]="'quickCreate.title' | translate">
+              <ds-icon name="add" [size]="22" />
+            </button>
+          }
           <op-notifications-bell />
         }
       </header>
@@ -358,7 +364,7 @@ const IS_MAC = typeof navigator !== 'undefined'
       <!-- ====== Floating "New task" FAB ====== -->
       <!-- Hidden while the mobile sheet is up: it floats above the sheet's
            layer and sat right on top of its logout / language rows. -->
-      @if (!(isMobile() && (settingsOpen() || fabHidden()))) {
+      @if (!(isMobile() && (settingsOpen() || fabHidden() || createInHeader()))) {
         <button type="button" class="shell__fab" [style.--dock.px]="frame.dock()" (click)="qc.show()"
                 [attr.aria-label]="'quickCreate.title' | translate"
                 [attr.title]="('quickCreate.title' | translate) + ' (C)'">
@@ -436,6 +442,11 @@ const IS_MAC = typeof navigator !== 'undefined'
       background: var(--surface-chrome-hover);
       border-radius: var(--radius-sm);
       padding: 0.0625rem 0.3125rem;
+    }
+    .shell__topbar-create {
+      display: grid; place-items: center; width: 40px; height: 40px;
+      border: none; border-radius: var(--radius-md); cursor: pointer;
+      background: var(--accent); color: var(--accent-fg);
     }
     .shell__topbar-search {
       display: flex; align-items: center; justify-content: center;
@@ -978,16 +989,17 @@ export class ShellComponent {
     // scrolled down opened scrolled too, its header (and back button) out of
     // view. A query change is a filter on the same page and keeps its place.
     inject(DestroyRef).onDestroy(pinDocumentScroll());
-    let path = routePath(this.router.url);
     this.router.events.pipe(
       filter((e): e is NavigationEnd => e instanceof NavigationEnd),
       takeUntilDestroyed(),
     ).subscribe((e) => {
       const next = routePath(e.urlAfterRedirects);
-      if (next !== path) this.main()?.nativeElement.scrollTo({ top: 0 });
-      path = next;
+      if (next !== this.pagePath()) this.main()?.nativeElement.scrollTo({ top: 0 });
+      this.pagePath.set(next);
     });
   }
+  private readonly pagePath = signal(routePath(this.router.url));
+  protected readonly createInHeader = computed(() => this.pagePath() === '/my-tasks');
   private readonly main = viewChild<ElementRef<HTMLElement>>('main');
   /** The page shown asks for no FAB on a phone (route data `hideFab`). */
   protected readonly fabHidden = toSignal(

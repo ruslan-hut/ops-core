@@ -416,7 +416,7 @@ function readProjectsScope(): 'mine' | 'all' {
     </ds-page>
   `,
   styles: [`
-    .pj__hint { color: var(--text-muted); margin: 0; max-width: 70ch; }
+    .pj__hint { text-wrap: balance; color: var(--text-muted); margin: 0; max-width: 70ch; }
     .pj__scope { --seg-accent: var(--text-primary); display: inline-flex; align-items: center; gap: 0.25rem; }
 
     .pj__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }

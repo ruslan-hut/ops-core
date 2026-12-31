@@ -3011,7 +3011,11 @@ export class TaskPanelComponent {
 
   /** The whole task, read from the server when the panel opens — never the
    *  list's row, which leaves out what the panel shows and may lag. */
-  readonly task = computed<Task | undefined>(() => this.tasks.body(this.taskId()));
+  readonly task = computed<Task | undefined>(() => {
+    const task = this.tasks.body(this.taskId());
+    // Drafts without an assignee can arrive with a null list.
+    return task && task.responsible == null ? { ...task, responsible: [] } : task;
+  });
 
   /** Unpack authority over THIS task — scoped to its unit, matching the
    *  server. False when no task is loaded yet. */

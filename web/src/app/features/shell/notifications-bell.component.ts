@@ -26,7 +26,9 @@ import { dialogOpen } from '../../../ui/overlay';
 <div class="nb">
   <button #trigger type="button" class="nb__trigger"
           (click)="toggleOpen($event)"
-          [attr.aria-label]="'notifications.bell' | translate"
+          [attr.aria-label]="unread() > 0
+            ? ('notifications.bellUnread' | translate: { count: unread() })
+            : ('notifications.bell' | translate)"
           [attr.aria-expanded]="open()"
           aria-controls="nb-panel">
     <ds-icon name="notifications" [size]="20" />
