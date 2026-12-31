@@ -1244,6 +1244,13 @@ Response: 201 with the created template.
 
 ---
 
+## Recurring tasks
+
+### `PATCH /recurring/:id/active` — creator or system admin
+Send `{"active": false}` to pause or `{"active": true}` to resume. Only `active` is written. Returns the updated routine, or 422 `missing_active` for an absent or null flag.
+
+---
+
 ## Playbooks
 
 Playbooks are reusable multi-step project templates where each step carries a relative offset and duration (in days) from a run's start date. Instantiating a playbook creates one task per step with a pre-computed deadline.

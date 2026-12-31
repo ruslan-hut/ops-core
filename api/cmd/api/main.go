@@ -1643,6 +1643,7 @@ func main() {
 			r.Get("/recurring", recH.List)
 			r.Post("/recurring", recH.Create)
 			r.Patch("/recurring/{id}", recH.Patch)
+			r.Patch("/recurring/{id}/active", recH.SetActive)
 			r.Delete("/recurring/{id}", recH.Delete)
 
 			// Responsibility-matrix + process-catalog writes (admins and the

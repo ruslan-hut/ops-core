@@ -196,22 +196,49 @@ func writeOwnerForbidden(w http.ResponseWriter) {
 	httpx.Error(w, http.StatusForbidden, "owner_forbidden", "only an admin or a chief can name a routine's owner", nil)
 }
 
+// SetActive changes only scheduling state, even when the caller's list is stale.
+func (h *Handler) SetActive(w http.ResponseWriter, r *http.Request) {
+	id := httpx.PathParam(r, "id")
+	var req struct {
+		Active *bool `json:"active"`
+	}
+	if !httpx.ReadJSON(w, r, &req) {
+		return
+	}
+	if req.Active == nil {
+		httpx.Error(w, http.StatusUnprocessableEntity, "missing_active", "active required", nil)
+		return
+	}
+	if _, ok := h.editable(w, r, id); ok {
+		h.update(w, r, id, bson.M{"active": *req.Active})
+	}
+}
+
+func (h *Handler) editable(w http.ResponseWriter, r *http.Request, id string) (Recurring, bool) {
+	cur, err := h.repo.Get(r.Context(), id)
+	if httpx.LookupError(w, err, ErrNotFound, "recurring") {
+		return Recurring{}, false
+	}
+	claims, _ := httpx.FromContext(r.Context())
+	if !auth.CanDeleteOwnedArtifact(claims, cur.CreatedBy) {
+		httpx.Error(w, http.StatusForbidden, "forbidden",
+			"only the creator or a system admin can edit a recurring spec", nil)
+		return Recurring{}, false
+	}
+	return cur, true
+}
+
 func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
 	id := httpx.PathParam(r, "id")
 	var req upsertReq
 	if !httpx.ReadJSON(w, r, &req) {
 		return
 	}
-	cur, err := h.repo.Get(r.Context(), id)
-	if httpx.LookupError(w, err, ErrNotFound, "recurring") {
+	cur, ok := h.editable(w, r, id)
+	if !ok {
 		return
 	}
 	claims, _ := httpx.FromContext(r.Context())
-	if !auth.CanDeleteOwnedArtifact(claims, cur.CreatedBy) {
-		httpx.Error(w, http.StatusForbidden, "forbidden",
-			"only the creator or a system admin can edit a recurring spec", nil)
-		return
-	}
 	if !mayNameOwner(claims, req.OwnerEmail, cur.OwnerEmail) {
 		writeOwnerForbidden(w)
 		return
@@ -243,6 +270,10 @@ func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
 		"steps":            req.Steps,
 		"active":           req.Active,
 	}
+	h.update(w, r, id, set)
+}
+
+func (h *Handler) update(w http.ResponseWriter, r *http.Request, id string, set bson.M) {
 	if err := h.repo.Update(r.Context(), id, set); err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "update failed", nil)
 		return

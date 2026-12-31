@@ -2173,7 +2173,7 @@
   },
   "templates": {
     "use": "Create task",
-    "hint": "Templates are created from an open task via \"Save as template\". Use them when creating a new task to pre-fill repetitive fields quickly.",
+    "hint": "Choose “New template” to save a description and steps for future tasks.",
     "empty": "No templates yet",
     "deleteConfirm": "Delete template \"{name}\"? This action cannot be undone.",
     "deleteTitle": "Delete template",
@@ -2198,16 +2198,17 @@
     },
     "deleteFailed": "Couldn't delete the template",
     "search": {
-      "placeholder": "Search templates: name, process, description",
+      "placeholder": "Search templates",
       "noMatch": "Nothing found"
-    }
+    },
+    "newTemplate": "New template"
   },
   "recurring": {
     "newRoutine": "New routine",
     "active": "Active",
     "paused": "Paused",
     "lastGenerated": "Last generated",
-    "deleteConfirm": "Delete routine?",
+    "deleteConfirm": "Delete routine “{name}”?",
     "empty": "No routines yet",
     "intro": {
       "headline": "Routines — tasks that get created automatically",
@@ -2218,7 +2219,7 @@
       "examplesLabel": "Typical examples",
       "example1": "Daily cash register opening",
       "example2": "Weekly sales report every Friday",
-      "example3": "Monthly KPI review",
+      "example3": "KPI review every Monday",
       "diff": "Unlike a regular task, a routine is a template — not a one-shot. One setup = an endless series of spawned tasks.",
       "docs": "How it works"
     },
@@ -2255,9 +2256,11 @@
       "noResponsible": "Pick at least one assignee."
     },
     "search": {
-      "placeholder": "Search routines",
+      "placeholder": "Title or assignee",
       "noMatch": "Nothing found"
-    }
+    },
+    "pause": "Pause",
+    "resume": "Resume"
   },
   "checkin": {
     "title": "Check-in",
@@ -3959,12 +3962,15 @@
       "templates": "Templates",
       "recurring": "Routines"
     },
-    "emptyMine": "Nothing of yours here yet. Clear \"Only mine\" to see everyone's.",
+    "emptyMine": "You haven’t created anything here yet.",
     "scope": {
       "label": "Whose",
-      "mine": "Mine",
+      "mine": "Created by me",
       "all": "All"
-    }
+    },
+    "actions": "Actions",
+    "stale": "Refresh failed. Showing previously loaded data.",
+    "showAll": "Show all"
   },
   "disabledReason": {
     "titleRequired": "Enter a title first",

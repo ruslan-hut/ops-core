@@ -1,3 +1,5 @@
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
+import { TranslationService } from '../../core/i18n/translation.service';
 import { bindQueryParams } from '../../core/list-query';
 import { SegComponent } from '../../../ui/primitives/seg.component';
 import type { DsSegOption } from '../../../ui/primitives/seg.component';
@@ -17,7 +19,7 @@ import { Person, PRIORITIES, Priority, Recurring, RecurringSchedule, WEEKDAYS } 
 
 import { CardComponent } from '../../../ui/primitives/card.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
-import { TooltipDirective } from '../../../ui/primitives/tooltip.directive';
+import { NgTemplateOutlet } from '@angular/common';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
@@ -31,9 +33,9 @@ import { LibraryAction, LibraryViewHost, ownedBy } from '../library/library.view
   selector: 'op-recurring',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    SegComponent, SearchBoxComponent, ToolbarComponent,
+    LiveDatePipe, SegComponent, SearchBoxComponent, ToolbarComponent,
     FormsModule, RouterLink, TranslateModule,
-    CardComponent, ButtonComponent, TooltipDirective, ChipComponent, IconComponent,
+    CardComponent, ButtonComponent, NgTemplateOutlet, ChipComponent, IconComponent,
     FieldHelpDirective, HelpTipComponent, PersonPickerComponent,
   ],
   template: `
@@ -42,9 +44,9 @@ import { LibraryAction, LibraryViewHost, ownedBy } from '../library/library.view
            this view's button in it (headerAction). Nothing to narrow while
            the educational empty state is up. -->
       @if (!showIntro()) {
-        <ds-toolbar>
+        <ds-toolbar class="ds-tb--stack">
           <span ngProjectAs="[ds-toolbar-scope]" class="rec__scope">
-            <ds-seg [inline]="true" iconOnly="mobile" [options]="scopeOptions()"
+            <ds-seg [inline]="true" [options]="scopeOptions()"
                     [value]="onlyMine() ? 'mine' : 'all'"
                     [ariaLabel]="'library.scope.label' | translate"
                     (change)="onlyMine.set($event === 'mine')" />
@@ -53,6 +55,13 @@ import { LibraryAction, LibraryViewHost, ownedBy } from '../library/library.view
           <ds-search-box size="toolbar" [(value)]="query"
                          [placeholder]="'recurring.search.placeholder' | translate" />
         </ds-toolbar>
+      }
+
+      @if (loadFailed() && store.list().length) {
+        <div role="alert" class="ds-body-sm">
+          {{ 'library.stale' | translate }}
+          <ds-button size="sm" variant="secondary" (click)="reload()">{{ 'errors.retry' | translate }}</ds-button>
+        </div>
       }
 
       @if (showForm()) {
@@ -235,114 +244,130 @@ import { LibraryAction, LibraryViewHost, ownedBy } from '../library/library.view
           <p class="rec__empty">
             <ds-icon name="folder_open" [size]="32" />
             <span>{{ (query().trim() ? 'recurring.search.noMatch' : 'library.emptyMine') | translate }}</span>
+            @if (onlyMine() && store.list().length) {
+              <ds-button variant="secondary" size="sm" (click)="onlyMine.set(false)">{{ 'library.showAll' | translate }}</ds-button>
+            }
           </p>
         </ds-card>
       }
 
-      @if (visible().length > 0) {
-        <div class="ds-table-wrap ds-table-wrap--fit rec__desktop">
-          <table class="ds-table">
-            <thead>
-              <tr>
-                <th>{{ 'task.fields.status' | translate }}</th>
-                <th>{{ 'recurring.fields.title' | translate }}</th>
-                <th class="ds-table__p2">{{ 'recurring.fields.responsible' | translate }}</th>
-                <th>{{ 'recurring.fields.schedule' | translate }}</th>
-                <th>{{ 'recurring.fields.time' | translate }}</th>
-                <th class="ds-table__p2">{{ 'task.fields.priority' | translate }}</th>
-                <th class="ds-table__p2">{{ 'recurring.lastGenerated' | translate }}</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (r of visible(); track r.id) {
-                <tr>
-                  <td>
-                    <button (click)="toggleActive(r)" class="rec__pill" [disabled]="!canManage(r.createdBy) || isPending(r.id)"
-                            [dsTooltip]="!canManage(r.createdBy) ? ('disabledReason.notAuthorOrAdmin' | translate) : null"
-                            [class.rec__pill--active]="r.active">
-                      <ds-icon [name]="r.active ? 'play_circle' : 'pause_circle'" [size]="14" />
-                      {{ (r.active ? 'recurring.active' : 'recurring.paused') | translate }}
-                    </button>
-                  </td>
-                  <td class="rec__name">
-                    {{ r.title }}
-                    <span class="ds-table__folded">
-                      {{ peopleLabel(r) }} · {{ ('task.priority.' + r.priority) | translate }}
-                      @if (r.lastCreated) { · {{ 'recurring.lastGenerated' | translate }}: {{ r.lastCreated }} }
-                    </span>
-                  </td>
-                  <td class="rec__muted ds-table__p2">{{ peopleLabel(r) }}</td>
-                  <td class="rec__muted">{{ scheduleLabel(r) }}</td>
-                  <td class="ds-tabular">{{ r.time }}</td>
-                  <td class="ds-table__p2">
-                    <ds-chip variant="priority" [token]="r.priority" size="sm">
-                      {{ ('task.priority.' + r.priority) | translate }}
-                    </ds-chip>
-                  </td>
-                  <td class="rec__muted ds-table__p2">{{ r.lastCreated || '—' }}</td>
-                  <td class="rec__actions-cell">
-                    @if (canManage(r.createdBy)) {
-                      <ds-button variant="danger" size="sm" [loading]="isPending(r.id)" [disabled]="isPending(r.id)" (click)="remove(r.id)"
-                                 [ariaLabel]="'common.delete' | translate" [title]="'common.delete' | translate">
-                        <ds-icon ds-button-leading name="delete" [size]="16" />
-                        <span class="ds-table__p3">{{ 'common.delete' | translate }}</span>
-                      </ds-button>
-                    }
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
+      <ng-template #actions let-r let-mobile="mobile">
+        @let action = (r.active ? 'recurring.pause' : 'recurring.resume') | translate;
+        <div class="rec__card-actions">
+          <ds-button variant="secondary" [size]="mobile ? 'lg' : 'sm'" (click)="toggleActive(r)"
+                     [ariaLabel]="action + ' ' + r.title" [loading]="pending().get(r.id) === 'toggle'"
+                     [disabled]="isPending(r.id)">
+            <ds-icon ds-button-leading [name]="r.active ? 'pause' : 'play_arrow'" [size]="16" />
+            {{ action }}
+          </ds-button>
+          <ds-button variant="ghost" [size]="mobile ? 'lg' : 'sm'" (click)="remove(r)"
+                     [ariaLabel]="('common.delete' | translate) + ' ' + r.title" [title]="'common.delete' | translate"
+                     [loading]="pending().get(r.id) === 'delete'" [disabled]="isPending(r.id)">
+            <ds-icon ds-button-leading name="delete" [size]="16" />
+          </ds-button>
         </div>
+      </ng-template>
 
-        <div class="rec__mobile">
-          @for (r of visible(); track r.id) {
-            <ds-card padding="md">
-              <div class="rec__card-head">
-                <div class="rec__card-name">{{ r.title }}</div>
-                <ds-chip variant="priority" [token]="r.priority" size="sm">
-                  {{ ('task.priority.' + r.priority) | translate }}
-                </ds-chip>
-              </div>
-              <div class="rec__card-meta">
-                <button (click)="toggleActive(r)" class="rec__pill" [disabled]="!canManage(r.createdBy) || isPending(r.id)"
-                        [dsTooltip]="!canManage(r.createdBy) ? ('disabledReason.notAuthorOrAdmin' | translate) : null"
-                        [class.rec__pill--active]="r.active">
-                  <ds-icon [name]="r.active ? 'play_circle' : 'pause_circle'" [size]="14" />
-                  {{ (r.active ? 'recurring.active' : 'recurring.paused') | translate }}
-                </button>
-                <span class="rec__muted">{{ scheduleLabel(r) }}</span>
-                <span class="ds-tabular ds-mono">{{ r.time }}</span>
-              </div>
-              @if (r.responsible.length) {
-                <div class="rec__card-last">
-                  <span class="ds-caption">{{ 'recurring.fields.responsible' | translate }}</span>
-                  <span>{{ peopleLabel(r) }}</span>
+      @if (visible().length > 0) {
+        <div class="lib-list">
+          <div class="ds-table-wrap ds-table-wrap--fit rec__desktop">
+            <table class="ds-table">
+              <thead>
+                <tr>
+                  <th>{{ 'task.fields.status' | translate }}</th>
+                  <th>{{ 'recurring.fields.title' | translate }}</th>
+                  <th class="ds-table__p2">{{ 'recurring.fields.responsible' | translate }}</th>
+                  <th>{{ 'recurring.fields.schedule' | translate }}</th>
+                  <th>{{ 'recurring.fields.time' | translate }}</th>
+                  <th class="ds-table__p2">{{ 'task.fields.priority' | translate }}</th>
+                  <th class="ds-table__p2">{{ 'recurring.lastGenerated' | translate }}</th>
+                  <th scope="col" class="lib-actions">{{ 'library.actions' | translate }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of visible(); track r.id) {
+                  <tr>
+                    <td>
+                      <span class="rec__pill" [class.rec__pill--active]="r.active">
+                        <ds-icon [name]="r.active ? 'play_circle' : 'pause_circle'" [size]="14" />
+                        {{ (r.active ? 'recurring.active' : 'recurring.paused') | translate }}
+                      </span>
+                    </td>
+                    <td class="rec__name">
+                      {{ r.title }}
+                      <span class="ds-table__folded">
+                        {{ peopleLabel(r) }} · {{ ('task.priority.' + r.priority) | translate }}
+                        @if (r.lastCreated) { · {{ 'recurring.lastGenerated' | translate }}: {{ r.lastCreated | date:'d MMM yyyy' }} }
+                      </span>
+                    </td>
+                    <td class="rec__muted ds-table__p2">{{ peopleLabel(r) }}</td>
+                    <td class="rec__muted">{{ scheduleLabel(r) }}</td>
+                    <td class="ds-tabular">{{ r.time }}</td>
+                    <td class="ds-table__p2">
+                      <ds-chip variant="priority" [token]="r.priority" size="sm">
+                        {{ ('task.priority.' + r.priority) | translate }}
+                      </ds-chip>
+                    </td>
+                    <td class="rec__muted ds-table__p2">{{ (r.lastCreated | date:'d MMM yyyy') || '—' }}</td>
+                    <td class="rec__actions-cell">
+                      @if (canManage(r.createdBy)) {
+                        <ng-container *ngTemplateOutlet="actions; context: { $implicit: r, mobile: false }" />
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+
+          <div class="rec__mobile">
+            @for (r of visible(); track r.id) {
+              <ds-card padding="md">
+                <div class="rec__card-head">
+                  <div class="rec__card-name">{{ r.title }}</div>
+                  <ds-chip variant="priority" [token]="r.priority" size="sm">
+                    {{ ('task.priority.' + r.priority) | translate }}
+                  </ds-chip>
                 </div>
-              }
-              @if (r.lastCreated) {
-                <div class="rec__card-last">
-                  <span class="ds-caption">{{ 'recurring.lastGenerated' | translate }}</span>
-                  <span>{{ r.lastCreated }}</span>
+                <div class="rec__card-meta">
+                  <span class="rec__pill" [class.rec__pill--active]="r.active">
+                    <ds-icon [name]="r.active ? 'play_circle' : 'pause_circle'" [size]="14" />
+                    {{ (r.active ? 'recurring.active' : 'recurring.paused') | translate }}
+                  </span>
+                  <span class="rec__muted">{{ scheduleLabel(r) }}</span>
+                  <span class="ds-tabular ds-mono">{{ r.time }}</span>
                 </div>
-              }
-              @if (canManage(r.createdBy)) {
-                <div class="rec__card-actions">
-                  <ds-button variant="danger" size="sm" [loading]="isPending(r.id)" [disabled]="isPending(r.id)" (click)="remove(r.id)">
-                    <ds-icon ds-button-leading name="delete" [size]="16" />
-                    {{ 'common.delete' | translate }}
-                  </ds-button>
-                </div>
-              }
-            </ds-card>
-          }
+                @if (r.responsible.length) {
+                  <div class="rec__card-last">
+                    <span class="ds-caption">{{ 'recurring.fields.responsible' | translate }}</span>
+                    <span>{{ peopleLabel(r) }}</span>
+                  </div>
+                }
+                @if (r.lastCreated) {
+                  <div class="rec__card-last">
+                    <span class="ds-caption">{{ 'recurring.lastGenerated' | translate }}</span>
+                    <span>{{ r.lastCreated | date:'d MMM yyyy' }}</span>
+                  </div>
+                }
+                @if (canManage(r.createdBy)) {
+                  <ng-container *ngTemplateOutlet="actions; context: { $implicit: r, mobile: true }" />
+                }
+              </ds-card>
+            }
+          </div>
         </div>
       }
     </div>
   `,
   styles: [`
     .rec { display: flex; flex-direction: column; gap: 1rem; }
+    ds-toolbar { container-type: inline-size; }
+    @container (max-width: 25rem) {
+      ds-search-box { min-width: 100%; }
+    }
+    .ds-table thead .lib-actions { text-align: right; }
+    .lib-list { container: library-list / inline-size; }
+
     .rec__scope { --seg-accent: var(--text-primary); display: inline-flex; align-items: center; gap: 0.25rem; }
     .rec__loading { color: var(--text-muted); margin: 0; }
     .rec__empty {
@@ -388,7 +413,7 @@ import { LibraryAction, LibraryViewHost, ownedBy } from '../library/library.view
     }
     .rec__actions { display: flex; gap: 0.5rem; }
 
-    .rec__name  { min-width: 9rem; color: var(--text-primary); font-weight: 500; }
+    .rec__name  { overflow-wrap: anywhere; min-width: 9rem; color: var(--text-primary); font-weight: 500; }
     .rec__muted { color: var(--text-secondary); font-size: 0.8125rem; }
     .rec__intro-hint { max-width: 60ch; margin-bottom: 0.5rem; }
 
@@ -471,18 +496,20 @@ import { LibraryAction, LibraryViewHost, ownedBy } from '../library/library.view
       display: inline-flex; align-items: center; gap: 0.25rem;
       padding: 0.125rem 0.5rem;
       font: inherit; font-size: 0.6875rem; font-weight: 500;
-      background: var(--status-archived-bg); color: var(--status-archived-fg);
+      background: var(--status-archived-bg); color: var(--text-secondary);
       border: none; border-radius: var(--radius-pill);
-      cursor: pointer;
     }
     .rec__pill--active { background: var(--status-done-bg); color: var(--status-done-fg); }
-    /* Someone else's routine: the state still reads, but only its author
-       (or an admin) may pause it — the server answers anyone else with 403. */
-    .rec__pill:disabled { cursor: default; }
-
+    /* Leave room for both actions before expanding the secondary columns. */
+    @container library-list (max-width: 61.99rem) {
+      .rec__desktop .ds-table__p2 { display: none; }
+      .rec__desktop .ds-table__folded {
+        display: block; color: var(--text-secondary); font-size: 0.75rem; font-weight: 400;
+      }
+    }
     .rec__desktop { display: none; }
-    .rec__mobile { display: flex; flex-direction: column; gap: 0.625rem; }
-    @media (min-width: 768px) {
+    .rec__mobile { padding-bottom: 4.5rem; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 0.625rem; }
+    @container library-list (min-width: 46rem) {
       .rec__desktop { display: block; }
       .rec__mobile { display: none; }
     }
@@ -503,13 +530,14 @@ import { LibraryAction, LibraryViewHost, ownedBy } from '../library/library.view
       display: flex; flex-direction: column; gap: 0.125rem;
       font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 0.5rem;
     }
-    .rec__card-actions { display: flex; justify-content: flex-end; }
+    .rec__card-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; justify-content: flex-end; }
   `]
 })
 export class RecurringComponent implements OnInit, LibraryViewHost {
   readonly store = inject(RecurringStore);
   private readonly session = inject(SessionStore);
   protected readonly people = inject(PeopleStore);
+  private readonly i18n = inject(TranslationService);
   private readonly translate = inject(TranslateService);
   private readonly dialogs = inject(ConfirmService);
   private readonly toasts = inject(ToastService);
@@ -545,7 +573,7 @@ export class RecurringComponent implements OnInit, LibraryViewHost {
   readonly loaded = signal(false);
   readonly loadFailed = signal(false);
   /** Routines with a toggle / delete in flight — one click per request. */
-  private readonly pending = signal<ReadonlySet<string>>(new Set());
+  readonly pending = signal<ReadonlyMap<string, 'toggle' | 'delete'>>(new Map());
   readonly busy = signal(false);
   /** "Only mine" — on by default, reset on each visit. The intro above keys
    *  off the unfiltered list: it explains the feature, not the filter. */
@@ -556,7 +584,7 @@ export class RecurringComponent implements OnInit, LibraryViewHost {
       ? ownedBy(this.store.list(), this.session.user()?.email)
       : this.store.list();
     const q = this.query();
-    return q.trim() ? base.filter((r) => matchesQuery(q, r.title)) : base;
+    return q.trim() ? base.filter((r) => matchesQuery(q, r.title, ...(r.responsible ?? []).flatMap(p => [p.name, p.email]))) : base;
   });
 
   constructor() {
@@ -566,10 +594,13 @@ export class RecurringComponent implements OnInit, LibraryViewHost {
     ]);
   }
 
-  protected readonly scopeOptions = computed<DsSegOption<string>[]>(() => [
-    { value: 'mine', icon: 'person', label: this.translate.instant('library.scope.mine') },
-    { value: 'all', icon: 'public', label: this.translate.instant('library.scope.all') },
-  ]);
+  protected readonly scopeOptions = computed<DsSegOption<string>[]>(() => {
+    this.i18n.lang();
+    return [
+      { value: 'mine', label: this.translate.instant('library.scope.mine') },
+      { value: 'all', label: this.translate.instant('library.scope.all') },
+    ];
+  });
   readonly err = signal<string | null>(null);
 
   /** Admins and chiefs pick who a routine's tasks land on; anyone else's
@@ -604,10 +635,10 @@ export class RecurringComponent implements OnInit, LibraryViewHost {
 
   isPending(id: string): boolean { return this.pending().has(id); }
 
-  private setPending(id: string, on: boolean): void {
+  private setPending(id: string, operation?: 'toggle' | 'delete'): void {
     this.pending.update((cur) => {
-      const next = new Set(cur);
-      if (on) next.add(id); else next.delete(id);
+      const next = new Map(cur);
+      if (operation) next.set(id, operation); else next.delete(id);
       return next;
     });
   }
@@ -677,28 +708,30 @@ export class RecurringComponent implements OnInit, LibraryViewHost {
 
   toggleActive(r: Recurring): void {
     if (this.isPending(r.id)) return;
-    this.setPending(r.id, true);
+    this.setPending(r.id, 'toggle');
     this.store.toggleActive(r.id, r).subscribe({
-      next: () => this.setPending(r.id, false),
+      next: () => this.setPending(r.id),
       error: (e) => {
-        this.setPending(r.id, false);
+        this.setPending(r.id);
         this.toasts.danger(e?.error?.error ?? this.translate.instant('recurring.toggleFailed'));
       },
     });
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(r: Recurring): Promise<void> {
+    const id = r.id;
+    if (this.isPending(id)) return;
     const ok = await this.dialogs.ask({
-      message: this.translate.instant('recurring.deleteConfirm'),
+      message: this.translate.instant('recurring.deleteConfirm', { name: r.title }),
       confirmLabel: this.translate.instant('common.delete'),
       danger: true,
     });
     if (!ok || this.isPending(id)) return;
-    this.setPending(id, true);
+    this.setPending(id, 'delete');
     this.store.delete(id).subscribe({
-      next: () => this.setPending(id, false),
+      next: () => this.setPending(id),
       error: (e) => {
-        this.setPending(id, false);
+        this.setPending(id);
         this.toasts.danger(e?.error?.error ?? this.translate.instant('recurring.deleteFailed'));
       },
     });

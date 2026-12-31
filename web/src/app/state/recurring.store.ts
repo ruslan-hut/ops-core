@@ -29,24 +29,8 @@ export class RecurringStore {
   }
 
   toggleActive(id: string, current: Recurring): Observable<Recurring> {
-    const payload: RecurringUpsert = {
-      title: current.title,
-      why: current.why ?? '',
-      successCriteria: current.successCriteria ?? '',
-      description: current.description ?? '',
-      processName: current.processName,
-      processMacro: current.processMacro,
-      ownerRole: current.ownerRole,
-      ownerEmail: current.ownerEmail,
-      responsible: current.responsible,
-      priority: current.priority,
-      schedule: current.schedule,
-      weekday: current.weekday,
-      time: current.time,
-      steps: current.steps,
-      active: !current.active
-    };
-    return this.patch(id, payload);
+    return this.api.patch<Recurring>(`/recurring/${id}/active`, { active: !current.active })
+      .pipe(tap((r) => this.applyUpdated(r)));
   }
 
   delete(id: string): Observable<void> {

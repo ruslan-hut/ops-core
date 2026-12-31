@@ -29,7 +29,7 @@ import { LIBRARY_VIEWS, LibraryView, LibraryViewHost, libraryViewFromUrl, rememb
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ds-page [heading]="'library.title' | translate">
-      <ds-seg ngProjectAs="[ds-page-views]" [inline]="true" iconOnly="mobile"
+      <ds-seg ngProjectAs="[ds-page-views]" [inline]="true"
               [options]="viewOptions()" [value]="activeView()"
               [ariaLabel]="'library.views.label' | translate"
               (change)="switchTo($any($event))" />
@@ -37,7 +37,7 @@ import { LIBRARY_VIEWS, LibraryView, LibraryViewHost, libraryViewFromUrl, rememb
         <ds-button ngProjectAs="[ds-page-actions]" variant="primary" size="toolbar" (click)="a.run()"
                    [ariaLabel]="a.labelKey | translate">
           <ds-icon ds-button-leading [name]="a.icon" [size]="18" />
-          <span class="ds-label-wide">{{ a.labelKey | translate }}</span>
+          <span>{{ a.labelKey | translate }}</span>
         </ds-button>
       }
 
@@ -45,7 +45,15 @@ import { LIBRARY_VIEWS, LibraryView, LibraryViewHost, libraryViewFromUrl, rememb
     </ds-page>
   `,
   /* The outlet is an empty box before the view and would take a page gap. */
-  styles: [`router-outlet { display: none; }`],
+  styles: [`
+    router-outlet { display: none; }
+    @media (max-width: 359.98px) {
+      ds-button ds-icon { display: none; }
+    }
+    @media (max-width: 767.98px) {
+      ds-seg { order: 1; flex-basis: 100%; }
+    }
+  `],
 })
 export class LibraryComponent {
   private readonly router = inject(Router);

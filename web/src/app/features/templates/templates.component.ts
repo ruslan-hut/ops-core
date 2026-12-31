@@ -1,14 +1,15 @@
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
+import { TranslationService } from '../../core/i18n/translation.service';
 import { bindQueryParams } from '../../core/list-query';
 import { SegComponent } from '../../../ui/primitives/seg.component';
 import type { DsSegOption } from '../../../ui/primitives/seg.component';
 import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
-import { TemplatesStore, PatchTemplatePayload } from '../../state/templates.store';
+import { TemplatesStore } from '../../state/templates.store';
 import { SessionStore } from '../../state/session.store';
 import { PRIORITIES, Priority, Template } from '../../shared/models';
 
@@ -22,14 +23,14 @@ import { ToastService } from '../../../ui/primitives/toast.service';
 import { FieldHelpDirective, HelpTipComponent, SearchBoxComponent } from '../../../ui';
 import { matchesQuery } from '../../../ui/search';
 
-import { ownedBy } from '../library/library.view';
+import { LibraryViewHost, ownedBy } from '../library/library.view';
 
 @Component({
   selector: 'op-templates',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    SegComponent, ToolbarComponent,
-    DatePipe, FormsModule, TranslateModule,
+    LiveDatePipe, SegComponent, ToolbarComponent,
+    FormsModule, TranslateModule,
     CardComponent, ButtonComponent, ChipComponent, IconComponent, ModalComponent,
     FieldHelpDirective, HelpTipComponent, SearchBoxComponent,
   ],
@@ -37,9 +38,9 @@ import { ownedBy } from '../library/library.view';
     <div class="tpl">
       <!-- The page header belongs to the Library screen that hosts this view. -->
 
-      <ds-toolbar>
+      <ds-toolbar class="ds-tb--stack">
         <span ngProjectAs="[ds-toolbar-scope]" class="tpl__scope">
-          <ds-seg [inline]="true" iconOnly="mobile" [options]="scopeOptions()"
+          <ds-seg [inline]="true" [options]="scopeOptions()"
                   [value]="onlyMine() ? 'mine' : 'all'"
                   [ariaLabel]="'library.scope.label' | translate"
                   (change)="onlyMine.set($event === 'mine')" />
@@ -49,9 +50,16 @@ import { ownedBy } from '../library/library.view';
                        [placeholder]="'templates.search.placeholder' | translate" />
       </ds-toolbar>
 
+      @if (loadFailed() && templates.list().length) {
+        <div role="alert" class="ds-body-sm">
+          {{ 'library.stale' | translate }}
+          <ds-button size="sm" variant="secondary" (click)="reload()">{{ 'errors.retry' | translate }}</ds-button>
+        </div>
+      }
+
       @if (loading()) {
         <p class="ds-body-sm tpl__loading">{{ 'common.loading' | translate }}</p>
-      } @else if (loadFailed()) {
+      } @else if (loadFailed() && !templates.list().length) {
         <!-- Not the "no templates yet" card: we never got an answer. -->
         <ds-card padding="lg">
           <div class="tpl__empty" role="alert">
@@ -63,184 +71,176 @@ import { ownedBy } from '../library/library.view';
             </ds-button>
           </div>
         </ds-card>
-      } @else {
-      <div class="tpl__desktop">
-        @if (visible().length === 0) {
-          <ds-card padding="none">
-            <p class="tpl__empty">
-              <ds-icon name="folder_open" [size]="32" />
-              <span>{{ emptyKey() | translate }}</span>
-            </p>
-          </ds-card>
-        } @else {
-          <div class="ds-table-wrap ds-table-wrap--fit">
-          <table class="ds-table">
-            <thead>
-              <tr>
-                <th>{{ 'templates.fields.name' | translate }}</th>
-                <th class="ds-table__p2">{{ 'templates.fields.process' | translate }}</th>
-                <th>{{ 'templates.fields.priority' | translate }}</th>
-                <th class="ds-table__num ds-table__p2">{{ 'templates.fields.stepsCount' | translate }}</th>
-                <th class="ds-table__p2">{{ 'templates.fields.author' | translate }}</th>
-                <th class="ds-table__p2">{{ 'templates.fields.created' | translate }}</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (t of visible(); track t.id) {
-                <tr>
-                  <td class="tpl__name">
-                    {{ t.name }}
-                    <span class="ds-table__folded">
-                      @if (t.processName) { {{ t.processName }} · }
-                      {{ 'templates.fields.stepsCount' | translate }}: {{ t.steps.length }} · {{ t.createdBy }} · {{ t.createdAt | date:'d MMM, HH:mm' }}
-                    </span>
-                  </td>
-                  <td class="tpl__muted ds-table__p2">{{ t.processName || '—' }}</td>
-                  <td>
-                    <ds-chip variant="priority" [token]="t.priority" size="sm">
-                      {{ ('task.priority.' + t.priority) | translate }}
-                    </ds-chip>
-                  </td>
-                  <td class="ds-table__num ds-table__p2">{{ t.steps.length }}</td>
-                  <td class="tpl__muted ds-table__p2">{{ t.createdBy }}</td>
-                  <td class="tpl__muted ds-table__p2">{{ t.createdAt | date:'d MMM, HH:mm' }}</td>
-                  <td>
-                    <div class="tpl__actions">
-                      <ds-button variant="secondary" size="sm" (click)="useTemplate(t)">
-                        <ds-icon ds-button-leading name="add_task" [size]="16" />
-                        {{ 'templates.use' | translate }}
-                      </ds-button>
-                      @if (canManage(t.createdBy)) {
-                        <ds-button variant="ghost" size="sm" (click)="openEdit(t)"
-                                   [ariaLabel]="'common.edit' | translate" [title]="'common.edit' | translate">
-                          <ds-icon ds-button-leading name="edit" [size]="16" />
-                          <span class="ds-table__p3">{{ 'common.edit' | translate }}</span>
-                        </ds-button>
-                        <ds-button variant="ghost" size="sm" (click)="remove(t)"
-                                   [ariaLabel]="'common.delete' | translate" [title]="'common.delete' | translate">
-                          <ds-icon ds-button-leading name="delete" [size]="16" />
-                          <span class="ds-table__p3">{{ 'common.delete' | translate }}</span>
-                        </ds-button>
-                      }
-                    </div>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
+      } @else if (!visible().length) {
+        <ds-card padding="none">
+          <div class="tpl__empty">
+            <ds-icon name="folder_open" [size]="32" />
+            <span>{{ emptyKey() | translate }}</span>
+            @if (!templates.list().length) {
+              <p class="tpl__hint ds-hint">{{ 'templates.hint' | translate }}</p>
+            } @else if (onlyMine()) {
+              <ds-button variant="secondary" size="sm" (click)="onlyMine.set(false)">{{ 'library.showAll' | translate }}</ds-button>
+            }
           </div>
-        }
-      </div>
-
-      <div class="tpl__mobile">
-        @if (visible().length === 0) {
-          <ds-card padding="lg">
-            <p class="tpl__empty">
-              <ds-icon name="folder_open" [size]="32" />
-              <span>{{ emptyKey() | translate }}</span>
-            </p>
-          </ds-card>
-        } @else {
-          @for (t of visible(); track t.id) {
-            <ds-card padding="md">
-              <div class="tpl__card-head">
-                <div class="tpl__card-name">{{ t.name }}</div>
-                <ds-chip variant="priority" [token]="t.priority" size="sm">
-                  {{ ('task.priority.' + t.priority) | translate }}
-                </ds-chip>
-              </div>
-              @if (t.processName) {
-                <div class="tpl__card-process">{{ t.processName }}</div>
-              }
-              <dl class="tpl__card-grid">
-                <dt>{{ 'templates.fields.stepsCount' | translate }}</dt>
-                <dd class="ds-tabular">{{ t.steps.length }}</dd>
-                <dt>{{ 'templates.fields.author' | translate }}</dt>
-                <dd>{{ t.createdBy }}</dd>
-                <dt>{{ 'templates.fields.created' | translate }}</dt>
-                <dd>{{ t.createdAt | date:'d MMM, HH:mm' }}</dd>
-              </dl>
-              <div class="tpl__card-actions">
-                <ds-button variant="secondary" size="sm" (click)="useTemplate(t)">
-                  <ds-icon ds-button-leading name="add_task" [size]="16" />
-                  {{ 'templates.use' | translate }}
-                </ds-button>
-                @if (canManage(t.createdBy)) {
-                  <ds-button variant="ghost" size="sm" (click)="openEdit(t)">
-                    <ds-icon ds-button-leading name="edit" [size]="16" />
-                    {{ 'common.edit' | translate }}
-                  </ds-button>
-                  <ds-button variant="ghost" size="sm" (click)="remove(t)">
-                    <ds-icon ds-button-leading name="delete" [size]="16" />
-                    {{ 'common.delete' | translate }}
-                  </ds-button>
+        </ds-card>
+      } @else {
+        <div class="lib-list">
+          <div class="tpl__desktop ds-table-wrap ds-table-wrap--fit">
+            <table class="ds-table">
+              <thead>
+                <tr>
+                  <th>{{ 'templates.fields.name' | translate }}</th>
+                  <th class="ds-table__p2">{{ 'templates.fields.process' | translate }}</th>
+                  <th>{{ 'templates.fields.priority' | translate }}</th>
+                  <th class="ds-table__num ds-table__p2">{{ 'templates.fields.stepsCount' | translate }}</th>
+                  <th class="ds-table__p2">{{ 'templates.fields.author' | translate }}</th>
+                  <th class="ds-table__p2">{{ 'templates.fields.created' | translate }}</th>
+                  <th scope="col" class="lib-actions">{{ 'library.actions' | translate }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (t of visible(); track t.id) {
+                  <tr>
+                    <td class="tpl__name">
+                      {{ t.name }}
+                      <span class="ds-table__folded">
+                        @if (t.processName) { {{ t.processName }} · }
+                        {{ 'templates.fields.stepsCount' | translate }}: {{ t.steps.length }} · {{ t.createdBy }} · {{ t.createdAt | date:'d MMM, HH:mm' }}
+                      </span>
+                    </td>
+                    <td class="tpl__muted ds-table__p2">{{ t.processName || '—' }}</td>
+                    <td>
+                      <ds-chip variant="priority" [token]="t.priority" size="sm">
+                        {{ ('task.priority.' + t.priority) | translate }}
+                      </ds-chip>
+                    </td>
+                    <td class="ds-table__num ds-table__p2">{{ t.steps.length }}</td>
+                    <td class="tpl__muted ds-table__p2">{{ t.createdBy }}</td>
+                    <td class="tpl__muted ds-table__p2">{{ t.createdAt | date:'d MMM, HH:mm' }}</td>
+                    <td>
+                      <div class="tpl__actions">
+                        <ds-button variant="secondary" size="sm" (click)="useTemplate(t)" [ariaLabel]="('templates.use' | translate) + ' ' + t.name">
+                          <ds-icon ds-button-leading name="add_task" [size]="16" />
+                          {{ 'templates.use' | translate }}
+                        </ds-button>
+                        @if (canManage(t.createdBy)) {
+                          <ds-button variant="ghost" size="sm" (click)="openEdit(t)" [ariaLabel]="('common.edit' | translate) + ' ' + t.name" [title]="'common.edit' | translate">
+                            <ds-icon ds-button-leading name="edit" [size]="16" />
+                            <span class="ds-table__p3">{{ 'common.edit' | translate }}</span>
+                          </ds-button>
+                          <ds-button variant="ghost" size="sm" (click)="remove(t)" [ariaLabel]="('common.delete' | translate) + ' ' + t.name" [title]="'common.delete' | translate">
+                            <ds-icon ds-button-leading name="delete" [size]="16" />
+                            <span class="ds-table__p3">{{ 'common.delete' | translate }}</span>
+                          </ds-button>
+                        }
+                      </div>
+                    </td>
+                  </tr>
                 }
-              </div>
-            </ds-card>
-          }
-        }
-      </div>
+              </tbody>
+            </table>
+          </div>
+          <div class="tpl__mobile">
+            @for (t of visible(); track t.id) {
+              <ds-card padding="md">
+                <div class="tpl__card-head">
+                  <div class="tpl__card-name">{{ t.name }}</div>
+                  <ds-chip variant="priority" [token]="t.priority" size="sm">
+                    {{ ('task.priority.' + t.priority) | translate }}
+                  </ds-chip>
+                </div>
+                @if (t.processName) {
+                  <div class="tpl__card-process">{{ t.processName }}</div>
+                }
+                <dl class="tpl__card-grid">
+                  <dt>{{ 'templates.fields.stepsCount' | translate }}</dt>
+                  <dd class="ds-tabular">{{ t.steps.length }}</dd>
+                  <dt>{{ 'templates.fields.author' | translate }}</dt>
+                  <dd>{{ t.createdBy }}</dd>
+                  <dt>{{ 'templates.fields.created' | translate }}</dt>
+                  <dd>{{ t.createdAt | date:'d MMM, HH:mm' }}</dd>
+                </dl>
+                <div class="tpl__card-actions">
+                  <ds-button variant="secondary" size="sm" (click)="useTemplate(t)" [ariaLabel]="('templates.use' | translate) + ' ' + t.name">
+                    <ds-icon ds-button-leading name="add_task" [size]="16" />
+                    {{ 'templates.use' | translate }}
+                  </ds-button>
+                  @if (canManage(t.createdBy)) {
+                    <ds-button variant="ghost" size="sm" (click)="openEdit(t)" [ariaLabel]="('common.edit' | translate) + ' ' + t.name">
+                      <ds-icon ds-button-leading name="edit" [size]="16" />
+                      {{ 'common.edit' | translate }}
+                    </ds-button>
+                    <ds-button variant="ghost" size="sm" (click)="remove(t)" [ariaLabel]="('common.delete' | translate) + ' ' + t.name">
+                      <ds-icon ds-button-leading name="delete" [size]="16" />
+                      {{ 'common.delete' | translate }}
+                    </ds-button>
+                  }
+                </div>
+              </ds-card>
+            }
+          </div>
+        </div>
       }
-      <p class="tpl__hint ds-hint ds-hide-phone">{{ 'templates.hint' | translate }}</p>
 
       <!-- Edit modal — opens when editing(); contents driven by form{} -->
-      <ds-modal [open]="editing() !== null" size="md" (closed)="closeEdit()"
-                [ariaLabel]="'templates.edit.title' | translate">
-        @if (editing(); as cur) {
+      <ds-modal #editor [confirmClose]="!saving() && dirty()" [open]="editing() !== null" size="md" (closed)="closeEdit()"
+                [ariaLabel]="(editing() === 'new' ? 'templates.newTemplate' : 'templates.edit.title') | translate">
+        @if (editing()) {
           <div class="tpl__modal">
-            <h2 class="ds-h2 tpl__modal-title">{{ 'templates.edit.title' | translate }}</h2>
-            <form (submit)="submitEdit(cur.id); $event.preventDefault()" class="tpl__form">
-              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.name' | translate">
-                <span class="ds-caption">{{ 'templates.fields.name' | translate }} *<ds-help-tip /></span>
-                <input type="text" class="tpl__form-input" required maxlength="120"
-                       [(ngModel)]="form.name" name="tplName" />
-              </label>
-              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.process' | translate">
-                <span class="ds-caption">{{ 'templates.fields.process' | translate }}<ds-help-tip /></span>
-                <input type="text" class="tpl__form-input" maxlength="120"
-                       [(ngModel)]="form.processName" name="tplProcessName" />
-              </label>
-              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.processMacro' | translate">
-                <span class="ds-caption">{{ 'templates.edit.processMacro' | translate }}<ds-help-tip /></span>
-                <input type="text" class="tpl__form-input" maxlength="60"
-                       [(ngModel)]="form.processMacro" name="tplProcessMacro" />
-              </label>
-              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.ownerRole' | translate">
-                <span class="ds-caption">{{ 'templates.edit.ownerRole' | translate }}<ds-help-tip /></span>
-                <input type="text" class="tpl__form-input" maxlength="40"
-                       [(ngModel)]="form.ownerRole" name="tplOwnerRole" />
-              </label>
-              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.priority' | translate">
-                <span class="ds-caption">{{ 'templates.fields.priority' | translate }}<ds-help-tip /></span>
-                <select class="tpl__form-input" [(ngModel)]="form.priority" name="tplPriority">
-                  @for (p of priorities; track p.key) {
-                    <option [value]="p.key">{{ p.labelKey | translate }}</option>
-                  }
-                </select>
-              </label>
-              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.description' | translate">
-                <span class="ds-caption">{{ 'templates.edit.description' | translate }}<ds-help-tip /></span>
-                <textarea class="tpl__form-input tpl__form-textarea" rows="3" maxlength="1000"
-                          [(ngModel)]="form.description" name="tplDescription"></textarea>
-              </label>
-              <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.steps' | translate">
-                <span class="ds-caption">{{ 'templates.edit.steps' | translate }}<ds-help-tip /></span>
-                <textarea class="tpl__form-input tpl__form-textarea" rows="5"
-                          [(ngModel)]="form.stepsText" name="tplSteps"
-                          [placeholder]="'templates.edit.stepsPlaceholder' | translate"></textarea>
-                <span class="ds-hint tpl__form-hint">{{ 'templates.edit.stepsHint' | translate }}</span>
-              </label>
-              <div class="tpl__form-actions">
-                <ds-button type="button" variant="ghost" size="sm" (click)="closeEdit()">
-                  {{ 'common.cancel' | translate }}
-                </ds-button>
-                <ds-button type="submit" variant="primary" size="sm" [loading]="saving()"
-                           [disabled]="!form.name.trim()" [disabledReason]="('disabledReason.nameRequired' | translate)">
-                  <ds-icon ds-button-leading name="save" [size]="16" />
-                  {{ 'common.save' | translate }}
-                </ds-button>
-              </div>
+            <h2 class="ds-h2 tpl__modal-title">{{ (editing() === 'new' ? 'templates.newTemplate' : 'templates.edit.title') | translate }}</h2>
+            <form (submit)="submitEdit(); $event.preventDefault()" class="tpl__form">
+              <fieldset class="tpl__form" [disabled]="saving()">
+                <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.name' | translate">
+                  <span class="ds-caption">{{ 'templates.fields.name' | translate }} *<ds-help-tip /></span>
+                  <input type="text" class="tpl__form-input" required maxlength="120"
+                         [(ngModel)]="form.name" name="tplName" />
+                </label>
+                <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.process' | translate">
+                  <span class="ds-caption">{{ 'templates.fields.process' | translate }}<ds-help-tip /></span>
+                  <input type="text" class="tpl__form-input" maxlength="120"
+                         [(ngModel)]="form.processName" name="tplProcessName" />
+                </label>
+                <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.processMacro' | translate">
+                  <span class="ds-caption">{{ 'templates.edit.processMacro' | translate }}<ds-help-tip /></span>
+                  <input type="text" class="tpl__form-input" maxlength="60"
+                         [(ngModel)]="form.processMacro" name="tplProcessMacro" />
+                </label>
+                <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.ownerRole' | translate">
+                  <span class="ds-caption">{{ 'templates.edit.ownerRole' | translate }}<ds-help-tip /></span>
+                  <input type="text" class="tpl__form-input" maxlength="40"
+                         [(ngModel)]="form.ownerRole" name="tplOwnerRole" />
+                </label>
+                <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.priority' | translate">
+                  <span class="ds-caption">{{ 'templates.fields.priority' | translate }}<ds-help-tip /></span>
+                  <select class="tpl__form-input" [(ngModel)]="form.priority" name="tplPriority">
+                    @for (p of priorities; track p.key) {
+                      <option [value]="p.key">{{ p.labelKey | translate }}</option>
+                    }
+                  </select>
+                </label>
+                <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.description' | translate">
+                  <span class="ds-caption">{{ 'templates.edit.description' | translate }}<ds-help-tip /></span>
+                  <textarea class="tpl__form-input tpl__form-textarea" rows="3" maxlength="1000"
+                            [(ngModel)]="form.description" name="tplDescription"></textarea>
+                </label>
+                <label class="tpl__form-row" [dsFieldHelp]="'fieldHelp.templates.steps' | translate">
+                  <span class="ds-caption">{{ 'templates.edit.steps' | translate }}<ds-help-tip /></span>
+                  <textarea class="tpl__form-input tpl__form-textarea" rows="5"
+                            [(ngModel)]="form.stepsText" name="tplSteps"
+                            [placeholder]="'templates.edit.stepsPlaceholder' | translate"></textarea>
+                  <span class="ds-hint tpl__form-hint">{{ 'templates.edit.stepsHint' | translate }}</span>
+                </label>
+                <div class="tpl__form-actions">
+                  <ds-button type="button" variant="ghost" size="sm" [disabled]="saving()" (click)="editor.requestClose()">
+                    {{ 'common.cancel' | translate }}
+                  </ds-button>
+                  <ds-button type="submit" variant="primary" size="sm" [loading]="saving()"
+                             [disabled]="saving() || !form.name.trim()" [disabledReason]="('disabledReason.nameRequired' | translate)">
+                    <ds-icon ds-button-leading name="save" [size]="16" />
+                    {{ 'common.save' | translate }}
+                  </ds-button>
+                </div>
+              </fieldset>
             </form>
           </div>
         }
@@ -273,21 +273,28 @@ import { ownedBy } from '../library/library.view';
   `,
   styles: [`
     .tpl { display: flex; flex-direction: column; gap: 1rem; }
+    ds-toolbar { container-type: inline-size; }
+    @container (max-width: 25rem) {
+      ds-search-box { min-width: 100%; }
+    }
+    .ds-table thead .lib-actions { text-align: right; }
+    .lib-list { container: library-list / inline-size; }
+
     .tpl__scope { --seg-accent: var(--text-primary); display: inline-flex; align-items: center; gap: 0.25rem; }
 
     .tpl__empty {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
       padding: 2rem 1rem; color: var(--text-muted); font-size: 0.875rem;
     }
-    .tpl__name  { min-width: 10rem; color: var(--text-primary); font-weight: 500; }
+    .tpl__name  { overflow-wrap: anywhere; min-width: 10rem; color: var(--text-primary); font-weight: 500; }
     .tpl__muted { overflow-wrap: anywhere; color: var(--text-secondary); font-size: 0.8125rem; }
     .tpl__actions { display: flex; gap: 0.375rem; justify-content: flex-end; }
-    .tpl__hint { max-width: 70ch; margin: 0; }
+    .tpl__hint { text-align: center; max-width: 70ch; margin: 0; }
     .tpl__loading { color: var(--text-muted); }
 
     .tpl__desktop { display: none; }
-    .tpl__mobile { display: flex; flex-direction: column; gap: 0.625rem; }
-    @media (min-width: 768px) {
+    .tpl__mobile { padding-bottom: 4.5rem; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 0.625rem; }
+    @container library-list (min-width: 46rem) {
       .tpl__desktop { display: block; }
       .tpl__mobile { display: none; }
     }
@@ -316,6 +323,7 @@ import { ownedBy } from '../library/library.view';
     .tpl__card-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; justify-content: flex-end; }
 
     /* Edit modal */
+    fieldset.tpl__form { border: 0; padding: 0; margin: 0; min-width: 0; }
     .tpl__modal { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; }
     .tpl__modal-title { margin: 0 0 0.25rem; }
     .tpl__form { display: flex; flex-direction: column; gap: 0.625rem; }
@@ -341,15 +349,19 @@ import { ownedBy } from '../library/library.view';
     .tpl__confirm-text { margin: 0; font-size: 0.875rem; color: var(--text-secondary); }
   `]
 })
-export class TemplatesComponent implements OnInit {
+export class TemplatesComponent implements OnInit, LibraryViewHost {
   readonly templates = inject(TemplatesStore);
   private readonly session = inject(SessionStore);
+  private readonly i18n = inject(TranslationService);
   private readonly translate = inject(TranslateService);
   private readonly toasts = inject(ToastService);
   private readonly router = inject(Router);
 
+  readonly headerAction = computed(() => ({
+    labelKey: 'templates.newTemplate', icon: 'add', run: () => this.openEdit(),
+  }));
   readonly priorities = PRIORITIES;
-  readonly editing = signal<Template | null>(null);
+  readonly editing = signal<Template | 'new' | null>(null);
   readonly saving = signal(false);
   readonly deleting = signal<Template | null>(null);
   readonly removing = signal(false);
@@ -370,10 +382,13 @@ export class TemplatesComponent implements OnInit {
     ]);
   }
 
-  protected readonly scopeOptions = computed<DsSegOption<string>[]>(() => [
-    { value: 'mine', icon: 'person', label: this.translate.instant('library.scope.mine') },
-    { value: 'all', icon: 'public', label: this.translate.instant('library.scope.all') },
-  ]);
+  protected readonly scopeOptions = computed<DsSegOption<string>[]>(() => {
+    this.i18n.lang();
+    return [
+      { value: 'mine', label: this.translate.instant('library.scope.mine') },
+      { value: 'all', label: this.translate.instant('library.scope.all') },
+    ];
+  });
   /** Search box: every word must hit the name, process, description or a
    *  step (the shared rule, ui/search.ts) — a template is found by what it
    *  is for, not only by its exact name. */
@@ -392,7 +407,7 @@ export class TemplatesComponent implements OnInit {
     this.query().trim() ? 'templates.search.noMatch'
       : this.onlyMine() && this.templates.list().length > 0 ? 'library.emptyMine' : 'templates.empty');
 
-  /** Local form state for the edit modal. stepsText is the textarea
+  /** Shared by create and edit. stepsText is the textarea
    *  string; split into a string[] on submit. Pre-populated from the
    *  currently-editing template in openEdit(). */
   form: {
@@ -418,7 +433,7 @@ export class TemplatesComponent implements OnInit {
       next: () => this.loading.set(false),
       error: () => {
         this.loading.set(false);
-        this.loadFailed.set(this.templates.list().length === 0);
+        this.loadFailed.set(true);
       },
     });
   }
@@ -434,26 +449,35 @@ export class TemplatesComponent implements OnInit {
     this.router.navigate(['/tasks/new'], { queryParams: { template: t.id } });
   }
 
-  openEdit(t: Template): void {
+  private initialForm = '';
+
+  dirty(): boolean {
+    return !!this.editing() && JSON.stringify(this.form) !== this.initialForm;
+  }
+
+  openEdit(t?: Template): void {
+    if (this.saving()) return;
     this.form = {
-      name: t.name,
-      processName: t.processName ?? '',
-      processMacro: t.processMacro ?? '',
-      ownerRole: t.ownerRole ?? '',
-      priority: t.priority,
-      description: t.description ?? '',
-      stepsText: (t.steps ?? []).join('\n'),
+      name: t?.name ?? '',
+      processName: t?.processName ?? '',
+      processMacro: t?.processMacro ?? '',
+      ownerRole: t?.ownerRole ?? '',
+      priority: t?.priority ?? 'medium',
+      description: t?.description ?? '',
+      stepsText: (t?.steps ?? []).join('\n'),
     };
-    this.editing.set(t);
+    this.initialForm = JSON.stringify(this.form);
+    this.editing.set(t ?? 'new');
   }
 
   closeEdit(): void {
-    this.editing.set(null);
+    if (!this.saving()) this.editing.set(null);
   }
 
-  submitEdit(id: string): void {
-    if (!this.form.name.trim()) return;
-    const patch: PatchTemplatePayload = {
+  submitEdit(): void {
+    const target = this.editing();
+    if (!target || this.saving() || !this.form.name.trim()) return;
+    const patch = {
       name: this.form.name.trim(),
       processName: this.form.processName.trim(),
       processMacro: this.form.processMacro.trim(),
@@ -463,11 +487,15 @@ export class TemplatesComponent implements OnInit {
       steps: this.form.stepsText.split('\n').map((s) => s.trim()).filter((s) => s.length > 0),
     };
     this.saving.set(true);
-    this.templates.update(id, patch).subscribe({
+    const request = target === 'new' ? this.templates.create(patch) : this.templates.update(target.id, patch);
+    request.subscribe({
       next: () => {
         this.saving.set(false);
         this.toasts.success(this.translate.instant('templates.edit.saved'));
-        this.closeEdit();
+        if (this.editing() === target) {
+          if (target === 'new') this.query.set('');
+          this.closeEdit();
+        }
       },
       error: (e) => {
         this.saving.set(false);
