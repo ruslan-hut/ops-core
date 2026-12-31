@@ -1,8 +1,9 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { concatMap, from, last } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription, concatMap, from, last } from 'rxjs';
 
 import { ApiService } from '../../core/api.service';
 import { TranslationService } from '../../core/i18n/translation.service';
@@ -33,10 +34,7 @@ import {
   splitCatalogCommit, splitMatrixCommit, toggleCatalogNode
 } from './resp-import.logic';
 
-/** DOM guard: preview lists render at most this many cards at once — a
- *  20k-row import must not freeze the tab. Selection/commit still cover the
- *  full list; the attention filter is the way to reach the tail. */
-const MAX_RENDERED_ROWS = 1500;
+const PAGE_SIZE = 50;
 
 type Entity = 'catalog' | 'matrix';
 
@@ -47,12 +45,14 @@ interface CommitSummary {
   relinked?: number;
   nodesCreated?: number;
   unlinked?: number;
+  folded?: number;
+  keptGraphBacked?: number;
 }
 
 /**
  * Import wizard for the process catalog and the responsibility matrix.
  * Upload a CSV/XLSX export → server parses and matches every role cell
- * against 1C positions and every worker cell against users → the preview
+ * against 1C positions → the preview
  * shows file value next to matched value, red where nothing resolved, with
  * a searchable dropdown to correct → commit imports exactly the selected
  * rows. Unresolved cells never block — they import as plain text, flagged
@@ -60,7 +60,6 @@ interface CommitSummary {
  */
 @Component({
   selector: 'op-resp-import',
-  standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     NgTemplateOutlet, FormsModule, TranslateModule,
@@ -71,20 +70,33 @@ interface CommitSummary {
   template: `
     <ds-page [heading]="'respImport.title' | translate"
              [back]="{ label: 'nav.responsibility' | translate, link: '/responsibility' }">
-      <p class="ri__lede ds-hide-phone">{{ 'respImport.lede' | translate }}</p>
+      <p class="ri__lede">{{ 'respImport.lede' | translate }}</p>
 
       <ds-section class="ri__source" [heading]="'respImport.source.heading' | translate"
                   [eyebrow]="'respImport.source.eyebrow' | translate">
         <ds-card padding="lg">
-          <div class="ri__form">
+          <div class="ri__form" [attr.inert]="committing() ? '' : null">
             <div class="ri__entity">
               <ds-seg [manual]="true" [inline]="true" [options]="entityOptions()" [value]="entity()" (change)="setEntity($event)" />
               <ds-help-tip [text]="'fieldHelp.respImport.entity' | translate" />
             </div>
-            @if (entity() === 'matrix' && catalog.nodes().length === 0) {
+            @if (entity() === 'matrix' && !catalog.loading() && !catalog.error() && catalog.nodes().length === 0) {
               <div class="ri__hint">
                 <ds-icon name="info" [size]="16" />
                 <span>{{ 'respImport.catalogFirstHint' | translate }}</span>
+              </div>
+            }
+            @if (catalog.loading() || positionsState() === 'loading') {
+              <span role="status">{{ 'respImport.referencesLoading' | translate }}</span>
+            }
+            @if (catalog.error() && !catalog.loading()) {
+              <div class="ri__hint" role="alert">{{ 'respImport.catalogError' | translate }}
+                <ds-button variant="secondary" (click)="catalog.reload()">{{ 'common.retry' | translate }}</ds-button>
+              </div>
+            }
+            @if (positionsState() === 'error') {
+              <div class="ri__hint" role="alert">{{ 'respImport.positionsError' | translate }}
+                <ds-button variant="secondary" (click)="loadPositions()">{{ 'common.retry' | translate }}</ds-button>
               </div>
             }
             <div class="ri__file">
@@ -99,7 +111,7 @@ interface CommitSummary {
               @if (file(); as f) { <span class="ri__file-name">{{ f.name }}</span> }
             </div>
             <div class="ri__actions">
-              <ds-button variant="primary" [disabled]="!file() || loading()"
+              <ds-button variant="primary" [disabled]="!file() || loading() || committing()"
                      [disabledReason]="!file() ? ('disabledReason.fileRequired' | translate) : null" (click)="runPreview()">
                 <ds-icon ds-button-leading name="search" [size]="18" />
                 {{ 'respImport.actions.preview' | translate }}
@@ -111,7 +123,7 @@ interface CommitSummary {
 
       @if (loading()) {
         <ds-card padding="lg">
-          <div class="ri__center">
+          <div class="ri__center" role="status">
             <ds-icon name="hourglass_top" [size]="32" />
             <span>{{ 'respImport.loading' | translate }}</span>
           </div>
@@ -121,7 +133,14 @@ interface CommitSummary {
       @if (summary(); as sum) {
         <ds-section [heading]="'respImport.result.heading' | translate">
           <ds-card padding="lg">
+            <p class="ri__file-name" role="status">{{ ('respImport.entity.' + entity()) | translate }} · {{ file()?.name }}</p>
             <div class="ds-stats ri__stats">
+              @if (sum.folded) {
+                <div class="ri__stat"><span class="ds-metric">{{ sum.folded }}</span><span class="ds-caption">{{ 'respImport.result.folded' | translate }}</span></div>
+              }
+              @if (sum.keptGraphBacked) {
+                <div class="ri__stat"><span class="ds-metric">{{ sum.keptGraphBacked }}</span><span class="ds-caption">{{ 'respImport.result.kept' | translate }}</span></div>
+              }
               <div class="ri__stat">
                 <span class="ds-metric ds-tabular">{{ sum.inserted }}</span>
                 <span class="ds-caption">{{ 'respImport.result.inserted' | translate }}</span>
@@ -157,6 +176,7 @@ interface CommitSummary {
         </ds-section>
       }
 
+      <div [attr.inert]="loading() || committing() ? '' : null">
       @if (matrixPreview(); as pv) {
         <ds-section [heading]="'respImport.preview.heading' | translate">
           <div class="ds-stats ri__stats">
@@ -164,7 +184,6 @@ interface CommitSummary {
             <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.matched }}</span><span class="ds-caption">{{ 'respImport.stats.matched' | translate }}</span></div>
             <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.fuzzy }}</span><span class="ds-caption">{{ 'respImport.stats.fuzzy' | translate }}</span></div>
             <div class="ri__stat" [class.ri__stat--warn]="pv.stats.unmatched > 0"><span class="ds-metric ds-tabular">{{ pv.stats.unmatched }}</span><span class="ds-caption">{{ 'respImport.stats.unmatched' | translate }}</span></div>
-            <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.existing }}</span><span class="ds-caption">{{ 'respImport.stats.willUpdate' | translate }}</span></div>
           </div>
 
           <ds-card padding="md">
@@ -250,23 +269,7 @@ interface CommitSummary {
             </div>
           }
 
-          <div class="ri__toolbar">
-            <label class="ri__selectall">
-              <input type="checkbox" [checked]="allMatrixSelected()"
-                     [indeterminate]="matrixPartiallySelected()"
-                     (change)="toggleAllMatrix()" />
-              <span>{{ 'respImport.selectAll' | translate }}</span>
-            </label>
-            <div class="ri__entity">
-              <ds-seg [inline]="true"
-                      [options]="filterOptions()"
-                      [value]="attentionOnly() ? 'attention' : 'all'"
-                      [ariaLabel]="'respImport.filter.attentionOnly' | translate"
-                      (change)="attentionOnly.set($event === 'attention')" />
-              <ds-help-tip [text]="'fieldHelp.respImport.attention' | translate" />
-            </div>
-          </div>
-
+          <ng-container *ngTemplateOutlet="toolbar" />
           <div class="ri__rows">
             @for (row of renderedMatrixRows(); track row.key) {
               <ds-card padding="md" [class.ri__row--off]="!selected().has(row.key)"
@@ -276,8 +279,8 @@ interface CommitSummary {
                     <input type="checkbox" [checked]="selected().has(row.key)" (change)="toggleMatrixRow(row.key)" />
                     <span class="ri__row-task">{{ row.task }}</span>
                   </label>
-                  <ds-badge [variant]="rowExisting(row) ? 'neutral' : 'success'">
-                    {{ (rowExisting(row) ? 'respImport.state.update' : 'respImport.state.new') | translate }}
+                  <ds-badge [variant]="mode() !== 'wipe' && rowExisting(row) ? 'neutral' : 'success'">
+                    {{ (mode() !== 'wipe' && rowExisting(row) ? 'respImport.state.update' : 'respImport.state.new') | translate }}
                   </ds-badge>
                 </div>
                 <div class="ri__cells">
@@ -326,24 +329,9 @@ interface CommitSummary {
             } @empty {
               <p class="ri__muted ri__empty">{{ 'respImport.filter.allClear' | translate }}</p>
             }
-            @if (matrixOverflow() > 0) {
-              <p class="ri__muted ri__empty">{{ 'respImport.filter.truncated' | translate: { shown: renderedMatrixRows().length, total: visibleMatrixRows().length } }}</p>
-            }
           </div>
+          <ng-container *ngTemplateOutlet="pager" />
 
-          <div class="ds-form__bar ri__commit">
-            @if (commitProgress(); as p) {
-              <span class="ri__progress ds-tabular">{{ 'respImport.chunkProgress' | translate: { chunk: p.chunk, chunks: p.chunks } }}</span>
-            }
-            <ds-button variant="ghost" [disabled]="committing()" (click)="reset()">
-              {{ 'respImport.actions.cancel' | translate }}
-            </ds-button>
-            <ds-button variant="primary" [disabled]="committing() || selected().size === 0"
-                       [disabledReason]="selected().size === 0 ? ('disabledReason.nothingSelected' | translate) : null" (click)="commitMatrix()">
-              <ds-icon ds-button-leading name="cloud_upload" [size]="18" />
-              {{ 'respImport.actions.import' | translate: { count: selected().size } }}
-            </ds-button>
-          </div>
         </ds-section>
       }
 
@@ -354,7 +342,6 @@ interface CommitSummary {
             <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.matched }}</span><span class="ds-caption">{{ 'respImport.stats.matched' | translate }}</span></div>
             <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.fuzzy }}</span><span class="ds-caption">{{ 'respImport.stats.fuzzy' | translate }}</span></div>
             <div class="ri__stat" [class.ri__stat--warn]="pv.stats.unmatched > 0"><span class="ds-metric ds-tabular">{{ pv.stats.unmatched }}</span><span class="ds-caption">{{ 'respImport.stats.unmatched' | translate }}</span></div>
-            <div class="ri__stat"><span class="ds-metric ds-tabular">{{ pv.stats.existing }}</span><span class="ds-caption">{{ 'respImport.stats.willUpdate' | translate }}</span></div>
           </div>
 
           <ds-card padding="md">
@@ -382,23 +369,7 @@ interface CommitSummary {
             </div>
           </ds-card>
 
-          <div class="ri__toolbar">
-            <label class="ri__selectall">
-              <input type="checkbox" [checked]="allCatalogSelected()"
-                     [indeterminate]="catalogPartiallySelected()"
-                     (change)="toggleAllCatalog()" />
-              <span>{{ 'respImport.selectAll' | translate }}</span>
-            </label>
-            <div class="ri__entity">
-              <ds-seg [inline]="true"
-                      [options]="filterOptions()"
-                      [value]="attentionOnly() ? 'attention' : 'all'"
-                      [ariaLabel]="'respImport.filter.attentionOnly' | translate"
-                      (change)="attentionOnly.set($event === 'attention')" />
-              <ds-help-tip [text]="'fieldHelp.respImport.attention' | translate" />
-            </div>
-          </div>
-
+          <ng-container *ngTemplateOutlet="toolbar" />
           <div class="ri__rows">
             @for (node of renderedCatalogNodes(); track node.key) {
               <ds-card padding="md" [class.ri__row--off]="!selected().has(node.key)"
@@ -410,8 +381,8 @@ interface CommitSummary {
                     <ds-badge variant="neutral">{{ ('respImport.kind.' + node.kind) | translate }}</ds-badge>
                     <span class="ri__row-task">{{ node.name }}</span>
                   </label>
-                  <ds-badge [variant]="nodeTarget(node) ? 'neutral' : 'success'">
-                    {{ (nodeTarget(node) ? 'respImport.state.update' : 'respImport.state.new') | translate }}
+                  <ds-badge [variant]="mode() !== 'wipe' && nodeTarget(node) ? 'neutral' : 'success'">
+                    {{ (mode() !== 'wipe' && nodeTarget(node) ? 'respImport.state.update' : 'respImport.state.new') | translate }}
                   </ds-badge>
                 </div>
                 @if (node.owner.raw || canMerge(node)) {
@@ -422,7 +393,7 @@ interface CommitSummary {
                         <ng-container *ngTemplateOutlet="matchCell; context: { cell: node.owner, key: node.key, field: 'owner', index: 0, options: positionOptions() }" />
                       </div>
                     }
-                    @if (canMerge(node)) {
+                    @if (mode() !== 'wipe' && canMerge(node)) {
                       <div class="ri__cell" [dsFieldHelp]="'fieldHelp.respImport.fields.mergeInto' | translate">
                         <span class="ri__cell-label">{{ 'respImport.fields.mergeInto' | translate }}<ds-help-tip [size]="12" /></span>
                         <div class="ri__fix">
@@ -441,26 +412,78 @@ interface CommitSummary {
             } @empty {
               <p class="ri__muted ri__empty">{{ 'respImport.filter.allClear' | translate }}</p>
             }
-            @if (catalogOverflow() > 0) {
-              <p class="ri__muted ri__empty">{{ 'respImport.filter.truncated' | translate: { shown: renderedCatalogNodes().length, total: visibleCatalogNodes().length } }}</p>
-            }
           </div>
+          <ng-container *ngTemplateOutlet="pager" />
 
-          <div class="ds-form__bar ri__commit">
-            @if (commitProgress(); as p) {
-              <span class="ri__progress ds-tabular">{{ 'respImport.chunkProgress' | translate: { chunk: p.chunk, chunks: p.chunks } }}</span>
-            }
-            <ds-button variant="ghost" [disabled]="committing()" (click)="reset()">
-              {{ 'respImport.actions.cancel' | translate }}
-            </ds-button>
-            <ds-button variant="primary" [disabled]="committing() || selected().size === 0"
-                       [disabledReason]="selected().size === 0 ? ('disabledReason.nothingSelected' | translate) : null" (click)="commitCatalog()">
-              <ds-icon ds-button-leading name="cloud_upload" [size]="18" />
-              {{ 'respImport.actions.import' | translate: { count: selected().size } }}
-            </ds-button>
-          </div>
         </ds-section>
       }
+
+      </div>
+
+      @if (entries().length) {
+        <div class="ds-form__bar ri__commit">
+          <span class="ri__progress" role="status">
+            @if (sending()) {
+              @if (commitProgress(); as progress) {
+                {{ 'respImport.chunkProgress' | translate: progress }}
+              } @else { {{ 'respImport.saving' | translate }} }
+            }
+          </span>
+          <ds-button variant="ghost" [disabled]="loading() || committing()" (click)="reset()">
+            {{ 'respImport.actions.cancel' | translate }}
+          </ds-button>
+          <ds-button variant="primary" [disabled]="loading() || committing() || selected().size === 0"
+                     [disabledReason]="selected().size === 0 ? ('disabledReason.nothingSelected' | translate) : null" (click)="commit()">
+            <ds-icon ds-button-leading name="cloud_upload" [size]="18" />
+            {{ 'respImport.actions.import' | translate: { count: selected().size } }}
+          </ds-button>
+        </div>
+      }
+
+      <ng-template #toolbar>
+        <div class="ri__toolbar" tabindex="-1">
+          <div class="ri__entity">
+            <ds-seg [inline]="true" [options]="filterOptions()" [value]="attentionOnly() ? 'attention' : 'all'"
+                    [ariaLabel]="'respImport.filter.attentionOnly' | translate"
+                    (change)="setFilter($event)" />
+            <ds-help-tip [text]="'fieldHelp.respImport.attention' | translate" />
+          </div>
+          <label class="ri__selectall">
+            <input type="checkbox" [checked]="selected().size === entries().length"
+                   [indeterminate]="selected().size > 0 && selected().size < entries().length"
+                   (change)="toggleFile()" />
+            {{ 'respImport.selectAll' | translate }}
+          </label>
+          @if (attentionOnly() && filtered().length) {
+            <label class="ri__selectall">
+              <input type="checkbox" [checked]="picked() === filtered().length"
+                     [indeterminate]="picked() > 0 && picked() < filtered().length"
+                     (change)="toggleFiltered($event)" />
+              {{ 'respImport.selectFiltered' | translate: { count: filtered().length } }}
+            </label>
+          }
+          @if (undoKeys().length) {
+            <ds-button variant="secondary" (click)="undoBulk()">{{ 'respImport.undo' | translate }}</ds-button>
+          }
+        </div>
+        <p role="status" aria-atomic="true">
+          {{ 'respImport.scope' | translate: { count: selected().size, total: entries().length, hidden: selected().size - picked(), remaining: attentionCount() } }}
+          @if (mode() !== 'wipe') {
+            {{ 'respImport.stats.willUpdate' | translate: { count: updateCount() } }}
+          }
+        </p>
+        <ng-container *ngTemplateOutlet="pager" />
+      </ng-template>
+
+      <ng-template #pager>
+        @if (pages() > 1) {
+          <div class="ri__pager">
+            <ds-button variant="secondary" [disabled]="page() === 0" (click)="go(page() - 1)">{{ 'respImport.prev' | translate }}</ds-button>
+            <span role="status">{{ page() + 1 }} / {{ pages() }}</span>
+            <ds-button variant="secondary" [disabled]="page() + 1 === pages()" (click)="go(page() + 1)">{{ 'respImport.next' | translate }}</ds-button>
+          </div>
+        }
+      </ng-template>
 
       <ng-template #matchCell let-cell="cell" let-key="key" let-field="field" let-index="index" let-options="options">
         @if (!cell.raw) {
@@ -469,7 +492,7 @@ interface CommitSummary {
           <div class="ri__match">
             <span class="ri__raw" [title]="'respImport.fileValue' | translate">{{ cell.raw }}</span>
             <ds-icon name="arrow_forward" [size]="14" class="ri__arrow" />
-            @if (matchState(cell, key, field, index) === 'exact') {
+            @if (matchState(cell, key, field, index) === 'exact' && !edited(key, field, index)) {
               <span class="ri__verdict ri__verdict--ok">
                 <ds-icon name="check_circle" [size]="14" />
                 {{ resolvedLabel(cell, key, field, index, options) }}
@@ -493,6 +516,7 @@ interface CommitSummary {
                   </span>
                 }
                 <ds-select
+                  [ariaLabel]="('respImport.fields.' + field | translate) + ' · ' + cell.raw"
                   [options]="withSkip(options)"
                   [clearable]="true"
                   [invalid]="matchState(cell, key, field, index) === 'none'"
@@ -507,6 +531,7 @@ interface CommitSummary {
     </ds-page>
   `,
   styles: [`
+    .ri__pager { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .75rem; }
     .ri__source { max-width: 44rem; }
     .ri__lede { color: var(--text-secondary); margin: 0; max-width: 48rem; }
     .ri__form { display: flex; flex-direction: column; gap: 1rem; }
@@ -516,7 +541,7 @@ interface CommitSummary {
     }
     .ri__entity { display: flex; align-items: center; gap: 0.25rem; }
     .ri__entity ds-seg { min-width: 0; }
-    .ri__file { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+    .ri__file { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
     .ri__file-input { display: none; }
     .ri__file-name { color: var(--text-secondary); font-size: 0.875rem; word-break: break-all; }
     .ri__actions { display: flex; justify-content: flex-end; }
@@ -552,7 +577,7 @@ interface CommitSummary {
     }
     .ri__empty { margin: 0; padding: 0.5rem 0; }
     .ri__rows { display: flex; flex-direction: column; gap: 0.75rem; }
-    .ri__row--off { opacity: 0.5; }
+    .ri__row--off { background: var(--surface-raised); }
     .ri__row--unresolved { border-left: 3px solid var(--priority-high-fg); }
     .ri__node--process { margin-left: 1.25rem; }
     .ri__node--subprocess { margin-left: 2.5rem; }
@@ -562,7 +587,7 @@ interface CommitSummary {
     }
     .ri__row-check { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; flex-wrap: wrap; }
     .ri__row-task { font-weight: 600; }
-    .ri__cells { display: grid; grid-template-columns: 1fr; gap: 0.5rem 1rem; }
+    .ri__cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0.5rem 1rem; }
     .ri__cell { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
     .ri__cell-label { color: var(--text-muted); font-size: 0.75rem; }
     .ri__match { display: flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; min-width: 0; }
@@ -576,8 +601,8 @@ interface CommitSummary {
     .ri__verdict--warn { background: var(--priority-medium-bg); color: var(--priority-medium-fg); }
     .ri__verdict--bad { background: var(--status-blocked-bg); color: var(--status-blocked-fg); }
     .ri__verdict--muted { background: var(--surface-raised); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
-    .ri__fix { display: flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; flex: 1; min-width: 0; }
-    .ri__fix ds-select { min-width: 14rem; flex: 1; }
+    .ri__fix { display: flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; flex: 1 1 100%; min-width: 0; }
+    .ri__fix ds-select { min-width: 0; width: 100%; flex: 1 1 14rem; }
     .ri__muted { color: var(--text-muted); }
     .ri__links { color: var(--text-secondary); }
     .ri__drafts-title { margin: 0 0 0.25rem; }
@@ -591,11 +616,13 @@ interface CommitSummary {
     @media (min-width: 768px) {
       /* Ends before the FAB, as a full-width form's bar does. */
       .ri__commit { margin-right: 48px; }
-      .ri__cells { grid-template-columns: repeat(2, 1fr); }
-      .ri__draft { display: grid; grid-template-columns: auto 1fr 1fr 1fr; align-items: center; }
+      .ri__draft { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: center; }
     }
-    @media (min-width: 1024px) {
-      .ri__cells { grid-template-columns: repeat(3, 1fr); }
+    .ri__rows, .ri__draft { overflow-wrap: anywhere; }
+    .ri__draft > *, .ri__row-check, .ri__verdict, .ri__entity { min-width: 0; max-width: 100%; }
+    .ri__row-head { flex-wrap: wrap; }
+    @media (max-width: 600px) {
+      .ri__node--process, .ri__node--subprocess { margin-left: 0; }
     }
   `]
 })
@@ -612,7 +639,9 @@ export class RespImportComponent implements OnInit {
   protected readonly entity = signal<Entity>('catalog');
   protected readonly file = signal<File | null>(null);
   protected readonly loading = signal(false);
-  protected readonly committing = signal(false);
+  private readonly confirming = signal(false);
+  protected readonly sending = signal(false);
+  protected readonly committing = computed(() => this.confirming() || this.sending());
   protected readonly commitProgress = signal<{ chunk: number; chunks: number } | null>(null);
   protected readonly matrixPreview = signal<MatrixPreview | null>(null);
   protected readonly catalogPreview = signal<CatalogPreview | null>(null);
@@ -708,10 +737,42 @@ export class RespImportComponent implements OnInit {
     return nodes.filter((n) => nodeNeedsAttention(n, corrections));
   });
 
-  protected readonly renderedMatrixRows = computed(() => this.visibleMatrixRows().slice(0, MAX_RENDERED_ROWS));
-  protected readonly matrixOverflow = computed(() => this.visibleMatrixRows().length - this.renderedMatrixRows().length);
-  protected readonly renderedCatalogNodes = computed(() => this.visibleCatalogNodes().slice(0, MAX_RENDERED_ROWS));
-  protected readonly catalogOverflow = computed(() => this.visibleCatalogNodes().length - this.renderedCatalogNodes().length);
+  private readonly injector = inject(Injector);
+  private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly destroy = inject(DestroyRef);
+  private destroyed = false;
+  private request?: Subscription;
+  private source?: File;
+  protected readonly positionsState = signal<'loading' | 'ready' | 'error'>('loading');
+  protected readonly undoKeys = signal<string[]>([]);
+  protected readonly entries = computed(() => this.matrixPreview()?.rows ?? this.catalogPreview()?.nodes ?? []);
+  protected readonly filtered = computed(() => this.matrixPreview() ? this.visibleMatrixRows() : this.visibleCatalogNodes());
+  protected readonly picked = computed(() => this.filtered().filter(r => this.selected().has(r.key)).length);
+  protected readonly updateCount = computed(() => this.entries().filter(r =>
+    this.selected().has(r.key) && ('task' in r ? this.rowExisting(r) : this.nodeTarget(r))).length);
+  private readonly requestedPage = signal(0);
+  protected readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / PAGE_SIZE)));
+  protected readonly page = computed(() => Math.min(this.requestedPage(), this.pages() - 1));
+  protected readonly renderedMatrixRows = computed(() => this.visibleMatrixRows().slice(this.page() * PAGE_SIZE, (this.page() + 1) * PAGE_SIZE));
+  protected readonly renderedCatalogNodes = computed(() => this.visibleCatalogNodes().slice(this.page() * PAGE_SIZE, (this.page() + 1) * PAGE_SIZE));
+
+  protected setFilter(value: string): void {
+    this.requestedPage.set(0);
+    this.attentionOnly.set(value === 'attention');
+  }
+
+  protected go(page: number): void {
+    this.requestedPage.set(page);
+    this.focusRow(0);
+  }
+
+  private focusRow(index: number): void {
+    afterNextRender(() => {
+      const root: HTMLElement = this.host.nativeElement;
+      const rows = root.querySelectorAll<HTMLInputElement>('.ri__row-check input');
+      (rows[Math.min(index, rows.length - 1)] ?? root.querySelector<HTMLElement>('.ri__toolbar'))?.focus();
+    }, { injector: this.injector });
+  }
 
   protected readonly attentionCount = computed(() => {
     const corrections = this.corrections();
@@ -722,42 +783,43 @@ export class RespImportComponent implements OnInit {
     return 0;
   });
 
-  protected readonly allMatrixSelected = computed(() => {
-    const rows = this.matrixPreview()?.rows ?? [];
-    return rows.length > 0 && rows.every((r) => this.selected().has(r.key));
-  });
-
-  protected readonly allCatalogSelected = computed(() => {
-    const nodes = this.catalogPreview()?.nodes ?? [];
-    return nodes.length > 0 && nodes.every((n) => this.selected().has(n.key));
-  });
-
-  protected readonly matrixPartiallySelected = computed(() => {
-    const rows = this.matrixPreview()?.rows ?? [];
-    const picked = rows.filter((r) => this.selected().has(r.key)).length;
-    return picked > 0 && picked < rows.length;
-  });
-
-  protected readonly catalogPartiallySelected = computed(() => {
-    const nodes = this.catalogPreview()?.nodes ?? [];
-    const picked = nodes.filter((n) => this.selected().has(n.key)).length;
-    return picked > 0 && picked < nodes.length;
-  });
-
   ngOnInit(): void {
-    this.org.ensureLoaded().subscribe({ error: () => {} });
+    this.destroy.onDestroy(() => { this.destroyed = true; });
+    this.loadPositions();
     this.catalog.ensureLoaded();
   }
 
-  protected setEntity(value: string): void {
-    this.entity.set(value as Entity);
-    this.reset();
+  protected loadPositions(): void {
+    this.positionsState.set('loading');
+    this.org.ensureLoaded().pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: () => this.positionsState.set('ready'),
+      error: () => this.positionsState.set('error'),
+    });
   }
 
-  protected onFile(ev: Event): void {
+  protected async setEntity(value: string): Promise<void> {
+    if (this.committing() || value === this.entity() || !await this.canDiscard()) return;
+    this.reset();
+    this.entity.set(value as Entity);
+  }
+
+  protected async onFile(ev: Event): Promise<void> {
     const input = ev.target as HTMLInputElement;
-    this.file.set(input.files?.[0] ?? null);
-    this.summary.set(null);
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.committing() || !await this.canDiscard()) return;
+    this.reset();
+    this.file.set(file);
+  }
+
+  private async canDiscard(): Promise<boolean> {
+    if (!Object.keys(this.corrections()).length && !Object.keys(this.nodeEdits()).length &&
+        this.selected().size === this.entries().length && this.mode() === 'merge' && this.missing() === 'unlinked') return true;
+    return this.dialogs.ask({
+      message: this.translate.instant('respImport.discard'),
+      confirmLabel: this.translate.instant('respImport.discardAction'),
+      danger: true,
+    });
   }
 
   // ── match-cell helpers ─────────────────────────────────
@@ -786,7 +848,6 @@ export class RespImportComponent implements OnInit {
     return corr === SKIP_MATCH ? SKIP_MATCH : cellId(cell, corr);
   }
 
-  /** Prepends the "skip during import" option to a correction dropdown. */
   protected withSkip(options: DsSelectOption[]): DsSelectOption[] {
     return [{ value: SKIP_MATCH, label: this.translate.instant('respImport.skipValue') }, ...options];
   }
@@ -800,16 +861,43 @@ export class RespImportComponent implements OnInit {
     return options.find((o) => o.value === id)?.label ?? cell.label ?? id;
   }
 
-  protected correct(key: number, field: string, index: number, value: string): void {
-    const mpv = this.matrixPreview();
-    const cpv = this.catalogPreview();
-    const cells = mpv ? matrixCellRefs(mpv.rows)
-      : cpv ? catalogCellRefs(cpv.nodes) : [];
-    const { corrections, extra } = propagateCorrection(cells, this.corrections(), key, field, index, value);
-    this.corrections.set(corrections);
-    if (extra > 0) {
+  protected edited(key: number, field: string, index: number): boolean {
+    return this.corrections()[corrKey(key, field, index)] !== undefined;
+  }
+
+  protected async correct(key: number, field: string, index: number, value: string): Promise<void> {
+    if (this.loading() || this.committing()) return;
+    const cells = this.matrixPreview() ? matrixCellRefs(this.matrixPreview()!.rows)
+      : catalogCellRefs(this.catalogPreview()?.nodes ?? []);
+    const before = this.corrections();
+    const id = corrKey(key, field, index);
+    const { corrections, extra } = propagateCorrection(cells, before, key, field, index, value);
+    const bulk = extra > 0 && await this.dialogs.ask({
+      message: this.translate.instant('respImport.bulk', { count: extra }),
+      confirmLabel: this.translate.instant('respImport.applyAll'),
+      cancelLabel: this.translate.instant('respImport.onlyHere'),
+    });
+    if (this.corrections() !== before || this.loading() || this.committing()) return;
+    const position = this.filtered().findIndex(r => r.key === key);
+    if (bulk) {
+      this.undoKeys.set(Object.keys(corrections).filter(k => k !== id && before[k] === undefined));
       this.toast.success(this.translate.instant('respImport.toast.propagated', { count: extra }));
+    } else {
+      this.undoKeys.update(keys => keys.filter(k => k !== id));
     }
+    this.corrections.set(bulk ? corrections : { ...before, [id]: value });
+    if (this.attentionOnly() && !this.filtered().some(r => r.key === key)) {
+      this.requestedPage.set(this.page());
+      this.focusRow(Math.max(0, position - this.page() * PAGE_SIZE));
+    }
+  }
+
+  protected undoBulk(): void {
+    const next = { ...this.corrections() };
+    for (const key of this.undoKeys()) delete next[key];
+    this.corrections.set(next);
+    this.undoKeys.set([]);
+    this.focusRow(0);
   }
 
   protected rowUnresolved(row: MatrixPreviewRow): boolean {
@@ -856,19 +944,41 @@ export class RespImportComponent implements OnInit {
     });
   }
 
-  protected toggleAllMatrix(): void {
-    const rows = this.matrixPreview()?.rows ?? [];
-    this.selected.set(this.allMatrixSelected() ? new Set() : new Set(rows.map((r) => r.key)));
+  protected toggleFile(): void {
+    this.selected.set(this.selected().size === this.entries().length ? new Set() : new Set(this.entries().map(r => r.key)));
+  }
+
+  protected async toggleFiltered(event: Event): Promise<void> {
+    const keys = new Set(this.filtered().map(r => r.key));
+    const select = this.picked() < keys.size;
+    const next = new Set(this.selected());
+    for (const key of keys) select ? next.add(key) : next.delete(key);
+    const nodes = this.catalogPreview()?.nodes ?? [];
+    const parents = new Map(nodes.map(n => [n.key, n.parentKey]));
+    for (const node of nodes) {
+      if (select && !keys.has(node.key)) continue;
+      let parent = node.parentKey;
+      while (parent >= 0 && parents.has(parent)) {
+        if (select) next.add(parent);
+        else if (keys.has(parent)) next.delete(node.key);
+        parent = parents.get(parent)!;
+      }
+    }
+    const hidden = nodes.filter(n => !keys.has(n.key) && next.has(n.key) !== this.selected().has(n.key)).length;
+    if (hidden) {
+      const input = event.target as HTMLInputElement;
+      input.checked = this.picked() === keys.size;
+      input.indeterminate = this.picked() > 0 && this.picked() < keys.size;
+      if (!await this.dialogs.ask({
+        message: this.translate.instant(select ? 'respImport.parents' : 'respImport.children', { count: hidden }),
+      })) return;
+    }
+    this.selected.set(next);
   }
 
   protected toggleCatalog(key: number): void {
     const nodes = this.catalogPreview()?.nodes ?? [];
     this.selected.set(toggleCatalogNode(nodes, this.selected(), key));
-  }
-
-  protected toggleAllCatalog(): void {
-    const nodes = this.catalogPreview()?.nodes ?? [];
-    this.selected.set(this.allCatalogSelected() ? new Set() : new Set(nodes.map((n) => n.key)));
   }
 
   protected editDraft(key: string, patch: Partial<CreateNodeDraft>): void {
@@ -877,72 +987,63 @@ export class RespImportComponent implements OnInit {
 
   // ── preview / commit ───────────────────────────────────
 
-  protected runPreview(): void {
+  protected async runPreview(): Promise<void> {
     const f = this.file();
-    if (!f) return;
+    if (!f || this.loading() || this.committing() || !await this.canDiscard() || this.destroyed) return;
     this.loading.set(true);
-    this.matrixPreview.set(null);
-    this.catalogPreview.set(null);
-    this.summary.set(null);
-    this.selected.set(new Set());
-    this.corrections.set({});
-    this.nodeEdits.set({});
-    this.attentionOnly.set(false);
     const form = new FormData();
     form.append('file', f);
     const entity = this.entity();
-    this.api.postForm<MatrixPreview | CatalogPreview>(`/responsibility/${entity}/import/preview`, form).subscribe({
+    this.request = this.api.postForm<MatrixPreview | CatalogPreview>(`/responsibility/${entity}/import/preview`, form).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: (res) => {
-        this.loading.set(false);
-        if (entity === 'matrix') {
-          const pv = res as MatrixPreview;
-          this.matrixPreview.set(pv);
-          this.selected.set(new Set(pv.rows.map((r) => r.key)));
-        } else {
-          const pv = res as CatalogPreview;
-          this.catalogPreview.set(pv);
-          this.selected.set(new Set(pv.nodes.map((n) => n.key)));
+        this.request = undefined;
+        const entries = entity === 'matrix' ? (res as MatrixPreview)?.rows : (res as CatalogPreview)?.nodes;
+        if (!entries?.length) {
+          this.loading.set(false);
+          this.toast.danger(this.translate.instant('respImport.error.empty_file'));
+          return;
         }
+        this.reset();
+        this.source = f;
+        if (entity === 'matrix') this.matrixPreview.set(res as MatrixPreview);
+        else this.catalogPreview.set(res as CatalogPreview);
+        this.selected.set(new Set(entries.map(r => r.key)));
       },
       error: (err) => {
+        this.request = undefined;
         this.loading.set(false);
         this.showError(err);
       },
     });
   }
 
-  protected async commitMatrix(): Promise<void> {
-    const pv = this.matrixPreview();
-    if (!pv || this.selected().size === 0 || this.committing()) return;
-    if (!await this.confirmDestructiveMode()) return;
-    const payload = buildMatrixCommit(
-      pv.rows, this.selected(), this.corrections(), this.mode(), this.missing(), this.createDrafts()
-    );
-    this.sendCommit(
-      '/responsibility/matrix/import/commit',
-      splitMatrixCommit(payload, COMMIT_CHUNK_ROWS, crypto.randomUUID())
-    );
+  protected async commit(): Promise<void> {
+    const matrix = this.matrixPreview();
+    const catalog = this.catalogPreview();
+    if (!this.source || this.source !== this.file() || this.loading() || this.committing() ||
+        !this.selected().size || (this.entity() === 'matrix' ? !matrix : !catalog)) return;
+    this.confirming.set(true);
+    const confirmed = await this.confirmDestructiveMode();
+    this.confirming.set(false);
+    if (!confirmed || this.destroyed) return;
+    this.sending.set(true);
+    const parts = matrix
+      ? splitMatrixCommit(buildMatrixCommit(matrix.rows, this.selected(), this.corrections(), this.mode(),
+          this.missing(), this.createDrafts()), COMMIT_CHUNK_ROWS, crypto.randomUUID())
+      : splitCatalogCommit(buildCatalogCommit(catalog!.nodes, this.selected(), this.corrections(), this.mode()),
+          COMMIT_CHUNK_ROWS, crypto.randomUUID());
+    this.sendCommit(`/responsibility/${this.entity()}/import/commit`, parts);
   }
 
-  protected async commitCatalog(): Promise<void> {
-    const pv = this.catalogPreview();
-    if (!pv || this.selected().size === 0 || this.committing()) return;
-    if (!await this.confirmDestructiveMode()) return;
-    const payload = buildCatalogCommit(pv.nodes, this.selected(), this.corrections(), this.mode());
-    this.sendCommit(
-      '/responsibility/catalog/import/commit',
-      splitCatalogCommit(payload, COMMIT_CHUNK_ROWS, crypto.randomUUID())
-    );
-  }
-
-  /** `replace` and `wipe` delete what isn't in the file — one click on the
-   *  import button must not be enough for that. `merge` only adds. */
   private confirmDestructiveMode(): Promise<boolean> {
     const mode = this.mode();
     if (mode === 'merge') return Promise.resolve(true);
     return this.dialogs.ask({
       title: this.translate.instant('respImport.mode.' + mode),
-      message: this.translate.instant(
+      message: this.translate.instant('respImport.confirmScope', {
+        file: this.file()?.name, entity: this.translate.instant('respImport.entity.' + this.entity()),
+        count: this.selected().size, total: this.entries().length,
+      }) + '\n' + this.translate.instant(
         `respImport.mode.${mode}Warning${this.entity() === 'catalog' ? 'Catalog' : ''}`),
       confirmLabel: this.translate.instant('respImport.actions.import', { count: this.selected().size }),
       cancelLabel: this.translate.instant('common.cancel'),
@@ -954,7 +1055,6 @@ export class RespImportComponent implements OnInit {
    *  sequentially — the server replies `{pending}` per chunk and the real
    *  summary on the last one, so `last()` is exactly the final verdict. */
   private sendCommit(url: string, parts: object[]): void {
-    this.committing.set(true);
     from(parts).pipe(
       concatMap((p, i) => {
         if (parts.length > 1) this.commitProgress.set({ chunk: i + 1, chunks: parts.length });
@@ -964,7 +1064,7 @@ export class RespImportComponent implements OnInit {
     ).subscribe({
       next: (sum) => this.finishCommit(sum as CommitSummary),
       error: (err) => {
-        this.committing.set(false);
+        this.sending.set(false);
         this.commitProgress.set(null);
         this.showError(err);
       },
@@ -972,11 +1072,9 @@ export class RespImportComponent implements OnInit {
   }
 
   private finishCommit(sum: CommitSummary): void {
-    this.committing.set(false);
+    this.sending.set(false);
     this.commitProgress.set(null);
-    this.matrixPreview.set(null);
-    this.catalogPreview.set(null);
-    this.selected.set(new Set());
+    this.reset();
     this.summary.set(sum);
     this.toast.success(this.translate.instant('respImport.toast.done'));
     this.catalog.reload();
@@ -984,6 +1082,13 @@ export class RespImportComponent implements OnInit {
   }
 
   protected reset(): void {
+    if (this.committing()) return;
+    this.request?.unsubscribe();
+    this.request = undefined;
+    this.source = undefined;
+    this.loading.set(false);
+    this.requestedPage.set(0);
+    this.undoKeys.set([]);
     this.matrixPreview.set(null);
     this.catalogPreview.set(null);
     this.summary.set(null);

@@ -524,37 +524,37 @@
   },
   "respImport": {
     "title": "Import responsibility data",
-    "lede": "Upload a CSV or XLSX export of the process catalog or the responsibility matrix. Every role and worker cell is matched against real 1C positions and employees; anything unresolved is flagged red and can be fixed from a dropdown — or imported as-is and fixed later.",
+    "lede": "Upload a process catalog or responsibility matrix in CSV or XLSX. Check position matches against 1C. We ignore the Employee column and determine assignees by position in 1C.",
     "source": {
       "eyebrow": "Step 1",
       "heading": "File"
     },
     "entity": {
-      "catalog": "Process catalog",
-      "matrix": "Responsibility matrix"
+      "catalog": "Catalog",
+      "matrix": "Matrix"
     },
-    "chooseFile": "Choose file (.csv / .xlsx)",
+    "chooseFile": "Choose file",
     "catalogFirstHint": "The process catalog is empty. Import it first — matrix rows link to catalog processes by name.",
     "loading": "Parsing and matching…",
     "preview": {
-      "heading": "Preview"
+      "heading": "Initial file matches"
     },
     "stats": {
       "total": "Rows",
       "matched": "Matched",
       "fuzzy": "Needs review",
       "unmatched": "Unmatched",
-      "willUpdate": "Will update"
+      "willUpdate": "Selected rows matching existing records — {count}."
     },
     "mode": {
       "label": "Import mode",
       "merge": "Merge into existing data",
       "replace": "Replace existing data",
       "wipe": "Delete everything and keep only the import",
-      "replaceWarning": "Rows not present in this file will be deleted.",
-      "replaceWarningCatalog": "Catalog entries not present in this file will be deleted; matrix rows pointing at them become unlinked.",
-      "wipeWarning": "Every existing matrix row will be deleted without merging — only the file's rows remain.",
-      "wipeWarningCatalog": "The entire catalog is deleted and rebuilt from the file; matrix rows relink by name."
+      "replaceWarning": "Existing matrix rows outside your selection will be deleted, including unchecked rows in this file. Knowledge graph links protect records from deletion.",
+      "replaceWarningCatalog": "Catalog entries outside your selection will be deleted, including unchecked entries in this file. Matrix rows will lose links to deleted entries. Knowledge graph entries will be kept.",
+      "wipeWarning": "The entire matrix will be deleted. Only selected rows will be recreated.",
+      "wipeWarningCatalog": "The entire catalog will be deleted. Only selected entries will be recreated. Matrix rows will be relinked by name."
     },
     "missingNodes": {
       "label": "Processes missing from the catalog",
@@ -581,7 +581,7 @@
     "fileValue": "Value from the file",
     "pickValue": "Pick the real value",
     "mergeKeepNew": "Create as new",
-    "skipValue": "Skip during import",
+    "skipValue": "Keep as unlinked text",
     "match": {
       "exact": "Matched",
       "fuzzy": "Best guess — check it",
@@ -599,12 +599,11 @@
       "update": "Update"
     },
     "unresolvedBanner": "{count} selected rows will import with unresolved references — they stay editable afterwards.",
-    "selectAll": "Select all",
+    "selectAll": "Entire file",
     "filter": {
       "all": "All",
       "attentionOnly": "Needs attention",
-      "allClear": "Everything resolved — nothing to fix",
-      "truncated": "Showing the first {shown} of {total} rows — narrow the list with the filter"
+      "allClear": "Everything resolved — nothing to fix"
     },
     "chunkProgress": "Saving batch {chunk} of {chunks}…",
     "actions": {
@@ -619,7 +618,9 @@
       "deleted": "Deleted",
       "nodesCreated": "Catalog entries created",
       "relinked": "Rows relinked",
-      "unlinked": "Imported unlinked"
+      "unlinked": "Imported unlinked",
+      "folded": "Rows folded into other rows",
+      "kept": "Kept due to knowledge graph links"
     },
     "kind": {
       "macro": "Macro",
@@ -640,8 +641,26 @@
       "empty_file": "The file has no data rows",
       "too_many_rows": "The file has too many rows",
       "invalid_mode": "Unknown import mode",
-      "db_error": "Server error — try again"
-    }
+      "db_error": "Server error — try again",
+      "graph_backed": "The knowledge graph uses these records. A full wipe is blocked. Choose merge or replace."
+    },
+    "referencesLoading": "Loading reference data…",
+    "catalogError": "Could not load the process catalog.",
+    "positionsError": "Could not load positions from 1C.",
+    "confirmScope": "{entity} · {file} · Selected {count} of {total}.",
+    "selectFiltered": "All filtered rows ({count})",
+    "parents": "Also select hidden parent entries ({count})?",
+    "children": "Also deselect hidden child entries ({count})?",
+    "scope": "Selected {count} of {total}, including {hidden} outside the filter. Remaining to check — {remaining}.",
+    "prev": "Previous",
+    "next": "Next",
+    "saving": "Saving data…",
+    "undo": "Undo last bulk application",
+    "bulk": "Apply this correction to {count} more cells with the same text across the file? This includes other roles and unchecked rows.",
+    "applyAll": "All matches",
+    "onlyHere": "Only here",
+    "discard": "Discard your selection, settings and manual corrections?",
+    "discardAction": "Discard"
   },
   "stages": {
     "draft": {
@@ -4104,7 +4123,7 @@
       "responsible": "The people each spawned task is assigned to. An admin can pick anyone; a chief can pick people in the units they head."
     },
     "respImport": {
-      "entity": "What you are importing. Process catalog: the macroprocess → process → subprocess tree with owners. Matrix: \"task → position/employee\" rows inside a process. Import the catalog first.",
+      "entity": "What you are importing. Process catalog: the macroprocess → process → subprocess tree with owners. Matrix: \"task → position\" rows inside a process. Import the catalog first.",
       "file": "A CSV or XLSX export of the Google Sheet. The header row must be within the first 10 rows: the matrix needs a \"Task\" column, the catalog a macroprocess column.",
       "attention": "Only rows with unrecognised (red) or uncertain (yellow) matches, or an inactive 1C position — the things worth checking before you import.",
       "mode": {
