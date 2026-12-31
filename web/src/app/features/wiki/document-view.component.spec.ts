@@ -15,7 +15,7 @@ import { DocumentViewComponent } from './document-view.component';
 import { WikiSectionsComponent } from './wiki-sections.component';
 
 describe('Document version changes', () => {
-  const uk = { id: 'uk', lang: 'uk', title: 'Документ' } as PortalDocument;
+  const uk = { id: 'uk', lang: 'uk', title: 'Document (UK)' } as PortalDocument;
   const en = { id: 'en', lang: 'en', title: 'Document' } as PortalDocument;
   let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let store: jasmine.SpyObj<DocumentsStore>;
