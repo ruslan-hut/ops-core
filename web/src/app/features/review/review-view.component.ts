@@ -55,7 +55,7 @@ import { ReviewCountsComponent } from './review-counts.component';
           </div>
         </div>
 
-        <aside class="ds-record__side rr__side">
+        <aside class="ds-record__side ds-record__side--flow rr__side">
           <ds-card padding="md">
             <dl class="ds-props">
               <dt>{{ 'review.col.findings' | translate }}</dt>

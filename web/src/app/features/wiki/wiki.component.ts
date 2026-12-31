@@ -19,6 +19,7 @@ import { ToastService } from '../../../ui/primitives/toast.service';
 import { DocSearchHit, DocumentsStore } from '../../state/documents.store';
 import { OrgStore } from '../../state/org.store';
 import { PermissionService } from '../../core/permissions.service';
+import { ownFailure } from '../../core/api-error.interceptor';
 import { bindQueryParams } from '../../core/list-query';
 
 import { CardComponent } from '../../../ui/primitives/card.component';
@@ -107,14 +108,39 @@ const CONTENT_DEBOUNCE_MS = 250;
                        [placeholder]="'wiki.catalog.searchPlaceholder' | translate" />
       </ds-toolbar>
 
-      @if (documents.error()) {
+      @if (loadingCatalog()) {
+        <p class="cat__muted" role="status">{{ 'common.loading' | translate }}</p>
+      }
+      @if (documents.error() || rubricsFailed() || searchFailed()) {
         <ds-card padding="md">
-          <p class="cat__error" role="alert">
-            <ds-icon name="error" [size]="20" />
-            {{ 'wiki.errors.load_failed' | translate }}
-          </p>
+          @if (documents.error()) {
+            <div class="cat__error" role="alert">
+              {{ 'wiki.catalog.documentsFailed' | translate }}
+              <ds-button size="sm" variant="secondary" (click)="loadDocuments()">{{ 'common.retry' | translate }}</ds-button>
+            </div>
+          }
+          @if (rubricsFailed()) {
+            <div class="cat__error" role="alert">
+              {{ 'wiki.catalog.rubricsFailed' | translate }}
+              <ds-button size="sm" variant="secondary" (click)="loadRubrics()">{{ 'common.retry' | translate }}</ds-button>
+            </div>
+          }
+          @if (searchFailed()) {
+            <div class="cat__error" role="alert">
+              {{ 'wiki.catalog.searchFailed' | translate }}
+              <ds-button size="sm" variant="secondary" (click)="retrySearch()">{{ 'common.retry' | translate }}</ds-button>
+            </div>
+          }
         </ds-card>
       }
+      @if (query().trim() && !contentQ()) {
+        <p class="cat__muted ds-hint">{{ 'wiki.catalog.searchHint' | translate }}</p>
+      }
+      <span class="cat__announcement" role="status" aria-atomic="true">
+        @if (query().trim() && !incomplete()) {
+          {{ 'wiki.catalog.found' | translate: { count: rowCount() } }}
+        }
+      </span>
 
       <div class="cat__body">
         @if (!narrow()) {
@@ -131,19 +157,24 @@ const CONTENT_DEBOUNCE_MS = 250;
           } @else {
             <div class="cat__caption">
               @if (narrow() && shelf()) {
-                <ds-button variant="ghost" size="sm" (click)="openShelf('')">
+                <ds-button variant="ghost" size="sm" (click)="backToIndex()">
                   <ds-icon ds-button-leading name="arrow_back" [size]="16" />
                   {{ 'wiki.catalog.back' | translate }}
                 </ds-button>
               }
               <h2 #caption class="ds-h2 cat__caption-title" tabindex="-1">
-                @if (query().trim() && shelf()) {
+                @if (query().trim() && incomplete()) {
+                  {{ 'wiki.catalog.results' | translate }}
+                  @if (shelf()) { · {{ currentShelfLabel() }} }
+                } @else if (query().trim() && shelf()) {
                   {{ 'wiki.catalog.foundIn' | translate: { count: rowCount(), shelf: currentShelfLabel() } }}
                 } @else if (query().trim()) {
                   {{ 'wiki.catalog.found' | translate: { count: rowCount() } }}
                 } @else {
                   {{ currentShelfLabel() }}
-                  <span class="cat__count ds-tabular">{{ rowCount() }}</span>
+                  @if (!incomplete()) {
+                    <span class="cat__count ds-tabular">{{ rowCount() }}</span>
+                  }
                 }
               </h2>
               <!-- A search keeps to the open shelf; one press widens it. -->
@@ -154,7 +185,7 @@ const CONTENT_DEBOUNCE_MS = 250;
               }
               @if (rubricActions(); as a) {
                 <div class="cat__rubric-actions">
-                  @if (a.addDoc) {
+                  @if (a.addDoc && (rowCount() || filterCount() || incomplete())) {
                     <ds-button variant="primary" size="sm" routerLink="/wiki/new" [queryParams]="{ rubric: a.rubric.id }">
                       <ds-icon ds-button-leading name="note_add" [size]="16" />
                       {{ 'wiki.rubrics.addDocument' | translate }}
@@ -188,22 +219,29 @@ const CONTENT_DEBOUNCE_MS = 250;
               }
             </div>
 
-            @if (documents.loading() && !documents.list().length) {
-              <p class="cat__muted">{{ 'common.loading' | translate }}</p>
-            } @else if (rowCount() === 0 && contentPending()) {
-              <p class="cat__muted" role="status">{{ 'wiki.catalog.searchingContent' | translate }}</p>
-            } @else if (rowCount() === 0) {
-              <ds-card padding="lg">
-                <div class="cat__empty">
-                  <ds-icon name="search_off" [size]="32" />
-                  <span>{{ 'wiki.catalog.empty' | translate }}</span>
-                  @if (filterCount() || query().trim()) {
-                    <ds-button variant="secondary" size="sm" (click)="clearAll()">
-                      {{ 'ds.filterSheet.resetAll' | translate }}
-                    </ds-button>
-                  }
-                </div>
-              </ds-card>
+            @if (rowCount() === 0) {
+              @if (contentPending()) {
+                <p class="cat__muted" role="status">{{ 'wiki.catalog.searchingContent' | translate }}</p>
+              } @else if (!incomplete()) {
+                <ds-card padding="lg">
+                  <div class="cat__empty">
+                    @if (filterCount() || query().trim()) {
+                      <ds-icon name="search_off" [size]="32" />
+                      <span>{{ 'wiki.catalog.empty' | translate }}</span>
+                      <ds-button variant="secondary" size="sm" (click)="clearAll()">
+                        {{ 'ds.filterSheet.resetAll' | translate }}
+                      </ds-button>
+                    } @else {
+                      <span>{{ 'wiki.catalog.emptyShelf' | translate }}</span>
+                      @if (rubricActions()?.addDoc) {
+                        <ds-button variant="primary" routerLink="/wiki/new" [queryParams]="{ rubric: rubricActions()?.rubric?.id }">
+                          {{ 'wiki.catalog.addDocument' | translate }}
+                        </ds-button>
+                      }
+                    }
+                  </div>
+                </ds-card>
+              }
             } @else if (groups()) {
               @for (g of groupList(); track g.shelf.key) {
                 <div class="cat__group">
@@ -213,7 +251,9 @@ const CONTENT_DEBOUNCE_MS = 250;
                       <button type="button" class="cat__group-link" (click)="openShelf(g.shelf.key)">
                         {{ shelfPath(g.shelf) }}
                       </button>
-                      <span class="cat__count ds-tabular">{{ g.rows.length }}</span>
+                      @if (!singleShelf()) {
+                        <span class="cat__count ds-tabular">{{ g.rows.length }}</span>
+                      }
                     </h3>
                   }
                   <ul class="cat__list" role="list">
@@ -248,7 +288,7 @@ const CONTENT_DEBOUNCE_MS = 250;
                     [attr.aria-current]="shelf() === '' ? 'true' : null" (click)="openShelf('')">
               <ds-icon name="apps" [size]="18" />
               <span class="cat__shelf-name">{{ 'wiki.catalog.all' | translate }}</span>
-              <span class="cat__count ds-tabular">{{ allCount() }}</span>
+              @if (!singleShelf() && !loadingCatalog()) { <span class="cat__count ds-tabular">{{ allCount() }}</span> }
             </button>
           </li>
         }
@@ -259,7 +299,7 @@ const CONTENT_DEBOUNCE_MS = 250;
                     [attr.aria-current]="shelf() === s.shelf.key ? 'true' : null" (click)="openShelf(s.shelf.key)">
               <ds-icon [name]="shelfIcon(s.shelf, s.depth)" [size]="18" />
               <span class="cat__shelf-name">{{ shelfLabel(s.shelf) }}</span>
-              <span class="cat__count ds-tabular">{{ s.count }}</span>
+              @if (!singleShelf() && !loadingCatalog()) { <span class="cat__count ds-tabular">{{ s.count }}</span> }
               @if (narrow()) { <ds-icon class="cat__shelf-go" name="chevron_right" [size]="18" /> }
             </button>
           </li>
@@ -327,7 +367,9 @@ const CONTENT_DEBOUNCE_MS = 250;
             @if (r.primary.type && !(withShelf && r.primary.shelf.labelKey)) {
               <span>{{ ('wiki.catalog.types.' + r.primary.type) | translate }}</span>
             }
-            <span>{{ sourceLabel(r.primary) }}</span>
+            @if (sourceOptions().length > 1 || r.primary.source !== 'opscore') {
+              <span>{{ sourceLabel(r.primary) }}</span>
+            }
             @if (r.primary.summary) {
               <span class="cat__row-summary">{{ r.primary.summary }}</span>
             }
@@ -343,7 +385,7 @@ const CONTENT_DEBOUNCE_MS = 250;
     </ng-template>
 
     <!-- A section's name and the access its new documents start with. -->
-    <ds-modal [open]="settings() !== null" [confirmClose]="settingsDirty()" (closed)="settings.set(null)"
+    <ds-modal #settingsModal [open]="settings() !== null" [confirmClose]="settingsDirty()" (closed)="settings.set(null)"
               [ariaLabel]="'wiki.rubrics.settingsTitle' | translate">
       @if (settings(); as st) {
         <div class="ds-modal__header">
@@ -351,8 +393,12 @@ const CONTENT_DEBOUNCE_MS = 250;
         </div>
         <div class="ds-modal__body cat__settings">
           <ds-input [label]="'wiki.rubrics.name' | translate" [autofocus]="true"
-                    [invalid]="!st.title.trim()"
+                    [invalid]="!st.title.trim()" [maxlength]="maxRubricLength"
+                    [hint]="'wiki.rubrics.nameHint' | translate: { count: maxRubricLength }"
                     [ngModel]="st.title" (ngModelChange)="patchSettings({ title: $event })" />
+          @if (newerEdits() && settingsDirty()) {
+            <p class="ds-hint" role="status">{{ 'wiki.rubrics.newerEdits' | translate }}</p>
+          }
           <div class="cat__settings-access">
             <p class="cat__settings-caption ds-caption">{{ 'wiki.rubrics.defaultAccess' | translate }}</p>
             <op-doc-access [options]="settingsAccessOptions()" [ownerOptions]="ownerOptions()"
@@ -363,7 +409,7 @@ const CONTENT_DEBOUNCE_MS = 250;
           </div>
         </div>
         <div class="ds-modal__footer">
-          <ds-button variant="ghost" (click)="settings.set(null)">{{ 'common.cancel' | translate }}</ds-button>
+          <ds-button variant="ghost" (click)="settingsModal.requestClose()">{{ 'common.cancel' | translate }}</ds-button>
           <ds-button variant="primary" [loading]="settingsBusy()"
                      [disabled]="!st.title.trim() || (st.access === 'department' && !st.ownerUnitId)"
                      (click)="saveSettings()">{{ 'common.save' | translate }}</ds-button>
@@ -372,7 +418,8 @@ const CONTENT_DEBOUNCE_MS = 250;
     </ds-modal>
   `,
   styles: [`
-    .cat__error { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--status-blocked-fg); margin: 0; }
+    .cat__announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .cat__error { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: var(--status-blocked-fg); margin: 0; }
     .cat__muted { color: var(--text-muted); margin: 0; }
 
     .cat__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
@@ -396,9 +443,9 @@ const CONTENT_DEBOUNCE_MS = 250;
     }
     .cat__shelf:hover { background: var(--surface-sunken); color: var(--text-primary); }
     .cat__shelf:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    .cat__shelf--on, .cat__shelf--on:hover { background: var(--accent-soft); color: var(--accent); }
+    .cat__shelf--on, .cat__shelf--on:hover { background: var(--accent-soft); color: var(--accent-soft-fg); }
     .cat__shelf ds-icon { flex: none; color: var(--text-muted); }
-    .cat__shelf--on ds-icon { color: var(--accent); }
+    .cat__shelf--on ds-icon { color: var(--accent-soft-fg); }
     .cat__shelf-name { flex: 1 1 auto; min-width: 0; line-height: 1.3; }
     .cat__shelf--sub { padding-left: 1.75rem; }
     .cat__shelf-go { margin-left: -0.25rem; }
@@ -411,7 +458,7 @@ const CONTENT_DEBOUNCE_MS = 250;
     .cat__main { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
     .cat__caption { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; }
     .cat__caption-title { margin: 0; display: inline-flex; align-items: baseline; gap: 0.5rem; }
-    .cat__caption-title:focus { outline: none; }
+    .cat__caption-title:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .cat__settings { display: flex; flex-direction: column; gap: 1rem; }
     .cat__settings-access { display: flex; flex-direction: column; gap: 0.375rem; }
     .cat__settings-caption { margin: 0; color: var(--text-secondary); }
@@ -554,13 +601,24 @@ export class WikiComponent {
 
   /** What the content search is asked ('' below three characters), and the
    *  latest answer with the query it answers. */
-  private readonly contentQ = computed(() => contentQuery(this.query()));
-  private readonly content = signal<{ q: string; hits: DocSearchHit[] }>({ q: '', hits: [] });
+  protected readonly contentQ = computed(() => contentQuery(this.query()));
+  private readonly searchAttempt = signal(0);
+  private readonly content = signal<{ q: string; hits: DocSearchHit[]; failed?: boolean }>({ q: '', hits: [] });
   protected readonly contentPending = computed(() => !!this.contentQ() && this.content().q !== this.contentQ());
 
-  /** On a narrow screen with nothing asked, the rubrics are the content. */
+  protected readonly searchFailed = computed(() => !!this.content().failed && this.content().q === this.contentQ());
+  protected readonly rubricsFailed = signal(false);
+  protected readonly loadingRubrics = signal(false);
+  protected readonly loadingCatalog = computed(() => this.loadingRubrics() || this.documents.loading() || this.wiki.loading());
+  protected readonly incomplete = computed(() => this.loadingCatalog() || !!this.documents.error()
+    || this.rubricsFailed() || this.contentPending() || this.searchFailed());
+
+  // With only one destination the index would be an extra tap. Keep global search.
+  protected readonly singleShelf = computed(() => this.shelves().length === 1
+    && !this.deptCount() && !this.projectsCount() && this.shelves()[0].count > 0);
+
   protected readonly showIndex = computed(() =>
-    this.narrow() && this.shelf() === SHELF_ALL && !this.query().trim() && this.filterCount() === 0);
+    this.narrow() && !this.singleShelf() && this.shelf() === SHELF_ALL && !this.query().trim() && this.filterCount() === 0);
 
   /** The whole index, unsearched, reads shelf by shelf; so does a section
    *  with subsections, its own documents first. */
@@ -600,7 +658,7 @@ export class WikiComponent {
     if (key === SHELF_DEPT) return this.translate.instant('wiki.catalog.dept');
     if (key === SHELF_PROJECTS) return this.translate.instant('wiki.catalog.projects');
     const s = this.shelves().find((x) => x.shelf.key === key)?.shelf;
-    return s ? this.shelfLabel(s) : '';
+    return s ? this.shelfLabel(s) : this.translate.instant('wiki.catalog.shelvesNav');
   });
 
   protected readonly typeOptions = computed<DsSelectOption[]>(() => {
@@ -634,9 +692,30 @@ export class WikiComponent {
     if ('content' in change) this.contentOnly.set(change['content'] === '1');
   }
 
+  protected loadDocuments(force = true): void {
+    this.documents.load(force, ownFailure()).subscribe({ error: () => undefined });
+  }
+
+  protected loadRubrics(force = true): void {
+    this.loadingRubrics.set(true);
+    this.rubricsFailed.set(false);
+    this.rubrics.load(force, ownFailure()).subscribe({
+      next: () => this.loadingRubrics.set(false),
+      error: () => {
+        this.loadingRubrics.set(false);
+        this.rubricsFailed.set(true);
+      },
+    });
+  }
+
+  protected retrySearch(): void {
+    this.content.set({ q: '', hits: [] });
+    this.searchAttempt.update(n => n + 1);
+  }
+
   constructor() {
-    this.documents.load().subscribe({ error: () => undefined });
-    this.rubrics.load().subscribe({ error: () => undefined });
+    this.loadDocuments(false);
+    this.loadRubrics(false);
     this.org.ensureLoaded().subscribe({ error: () => undefined });
     bindQueryParams([
       { key: 'q', get: () => this.query(), set: (v) => this.query.set(v) },
@@ -645,16 +724,14 @@ export class WikiComponent {
       { key: 'src', get: () => this.source(), set: (v) => this.source.set(v) },
       { key: 'content', get: () => (this.contentOnly() ? '1' : ''), set: (v) => this.contentOnly.set(v === '1') },
     ]);
-    toObservable(this.contentQ).pipe(
-      debounce((q) => timer(q ? CONTENT_DEBOUNCE_MS : 0)),
-      distinctUntilChanged(),
-      switchMap((q) => !q
+    toObservable(computed(() => ({ q: this.contentQ(), attempt: this.searchAttempt() }))).pipe(
+      debounce(({ q }) => timer(q ? CONTENT_DEBOUNCE_MS : 0)),
+      distinctUntilChanged((a, b) => a.q === b.q && a.attempt === b.attempt),
+      switchMap(({ q }) => !q
         ? of({ q, hits: [] as DocSearchHit[] })
-        : this.documents.search(q).pipe(
+        : this.documents.search(q, ownFailure()).pipe(
           map((hits) => ({ q, hits: Array.isArray(hits) ? hits : [] })),
-          // The cards' matches stand on their own; a failed content search
-          // only means fewer rows.
-          catchError(() => of({ q, hits: [] as DocSearchHit[] })),
+          catchError(() => of({ q, hits: [] as DocSearchHit[], failed: true })),
         )),
       takeUntilDestroyed(),
     ).subscribe((r) => this.content.set(r));
@@ -707,8 +784,10 @@ export class WikiComponent {
   }
 
   /** The section being set up: its name and its documents' default access. */
+  protected readonly maxRubricLength = MAX_RUBRIC_LEN;
   protected readonly settings = signal<RubricSettings | null>(null);
   private readonly settingsLoaded = signal('');
+  protected readonly newerEdits = signal(false);
   protected readonly settingsBusy = signal(false);
   protected readonly settingsDirty = computed(() => {
     const st = this.settings();
@@ -731,6 +810,7 @@ export class WikiComponent {
     const st: RubricSettings = {
       id: r.id, title: r.title, access: r.access ?? '', ownerUnitId: r.ownerUnitId ?? '', readers: r.readers ?? [],
     };
+    this.newerEdits.set(false);
     this.settingsLoaded.set(JSON.stringify(st));
     this.settings.set(st);
   }
@@ -741,7 +821,8 @@ export class WikiComponent {
 
   protected saveSettings(): void {
     const st = this.settings();
-    if (!st || this.settingsBusy()) return;
+    if (!st || !st.title.trim() || this.settingsBusy()) return;
+    this.newerEdits.set(false);
     this.settingsBusy.set(true);
     this.rubrics.patch(st.id, {
       title: st.title.trim(), access: st.access, ownerUnitId: st.ownerUnitId,
@@ -749,6 +830,13 @@ export class WikiComponent {
     }).subscribe({
       next: () => {
         this.settingsBusy.set(false);
+        // The user can keep editing while PATCH is in flight.
+        if (this.settings()?.id !== st.id) return;
+        this.settingsLoaded.set(JSON.stringify(st));
+        if (this.settingsDirty()) {
+          this.newerEdits.set(true);
+          return;
+        }
         this.settings.set(null);
         this.toast.success(this.translate.instant('wiki.rubrics.saved'));
       },
@@ -798,17 +886,21 @@ export class WikiComponent {
     return foldRows(filterEntries(this.entries(), { shelf, q: '', type: '', source: '', contentOnly: false }, this.lenses)).length;
   }
 
+  protected backToIndex(): void {
+    this.clearAll();
+    this.openShelf('');
+  }
+
   /** Opens a shelf from its top: the list it replaces may have been scrolled
    *  far down (the narrow rubric index, a long shelf group). */
   protected openShelf(key: string): void {
-    const stepping = this.narrow() && !this.query().trim();
+    const stepping = this.narrow() || !!this.query().trim();
     this.shelf.set(key);
     scrollIntoView(this.host.nativeElement, 'start');
-    // On a narrow screen the step swaps the rubric index for a list (and back),
-    // taking the pressed button with it: focus follows to what replaced it.
+    // The index and search-scope buttons disappear when their view changes.
     if (!stepping) return;
     afterNextRender(() => {
-      const target = key ? this.captionRef()?.nativeElement : this.indexRef()?.nativeElement.querySelector('button');
+      const target = !this.showIndex() ? this.captionRef()?.nativeElement : this.indexRef()?.nativeElement.querySelector('button');
       target?.focus({ preventScroll: true });
     }, { injector: this.injector });
   }

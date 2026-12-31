@@ -3137,7 +3137,14 @@
       "forProject": "What you import becomes a material of \"{name}\"."
     },
     "catalog": {
-      "searchPlaceholder": "Title, alias or a phrase from the text",
+      "searchPlaceholder": "Title, synonym or text",
+      "documentsFailed": "Could not load the document list.",
+      "rubricsFailed": "Could not load sections.",
+      "searchFailed": "Full-text search failed. Only document card matches are shown.",
+      "results": "Search results",
+      "searchHint": "Enter at least 3 characters to search document text.",
+      "emptyShelf": "There are no documents in this section yet.",
+      "addDocument": "Add document",
       "shelvesNav": "Rubrics",
       "all": "All documents",
       "mySpace": "My space",
@@ -3207,6 +3214,8 @@
       "discard": "Leave without saving"
     },
     "rubrics": {
+      "nameHint": "Up to {count} characters",
+      "newerEdits": "The previous version was saved. Save your latest changes.",
       "addSection": "Section",
       "addSubsection": "Subsection",
       "addDocument": "Document",

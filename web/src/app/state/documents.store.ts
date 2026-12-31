@@ -1,3 +1,4 @@
+import type { HttpContext } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, from, switchMap, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
@@ -217,7 +218,7 @@ export class DocumentsStore {
     return this.byNormKey().get(norm.key);
   }
 
-  load(force = false): Observable<DocumentMeta[]> {
+  load(force = false, context?: HttpContext): Observable<DocumentMeta[]> {
     if (this.loaded && !force) {
       return new Observable((sub) => {
         sub.next(this._list());
@@ -226,7 +227,7 @@ export class DocumentsStore {
     }
     this._loading.set(true);
     this._error.set(null);
-    return this.api.get<DocumentMeta[]>('/documents').pipe(
+    return this.api.get<DocumentMeta[]>('/documents', undefined, context).pipe(
       tap({
         next: (list) => {
           this._list.set(Array.isArray(list) ? list : []);
@@ -255,8 +256,8 @@ export class DocumentsStore {
 
   /** Full-text search over the documents' content (GET /documents/search):
    *  only documents the caller reads, best first. */
-  search(q: string): Observable<DocSearchHit[]> {
-    return this.api.get<DocSearchHit[]>('/documents/search', { q });
+  search(q: string, context?: HttpContext): Observable<DocSearchHit[]> {
+    return this.api.get<DocSearchHit[]>('/documents/search', { q }, context);
   }
 
   loadDoc(id: string): Observable<PortalDocument> {

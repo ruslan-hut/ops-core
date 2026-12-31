@@ -1,3 +1,4 @@
+import type { HttpContext } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
@@ -18,14 +19,14 @@ export class WikiRubricsStore {
 
   readonly list = this._list.asReadonly();
 
-  load(force = false): Observable<WikiRubric[]> {
+  load(force = false, context?: HttpContext): Observable<WikiRubric[]> {
     if (this.loaded && !force) {
       return new Observable((sub) => {
         sub.next(this._list());
         sub.complete();
       });
     }
-    return this.api.get<WikiRubric[]>('/wiki/rubrics').pipe(
+    return this.api.get<WikiRubric[]>('/wiki/rubrics', undefined, context).pipe(
       tap((list) => {
         this._list.set(Array.isArray(list) ? [...list].sort(bySibling) : []);
         this.loaded = true;

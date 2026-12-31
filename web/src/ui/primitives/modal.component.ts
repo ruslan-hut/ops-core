@@ -187,7 +187,8 @@ export class ModalComponent {
     this.requestClose();
   }
 
-  private requestClose(): void {
+  /** Custom footer actions use the same discard guard as Escape and the scrim. */
+  requestClose(): void {
     if (this.confirmClose) {
       this.confirming = true;
       return;

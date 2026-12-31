@@ -175,6 +175,16 @@ export function paneWidth(area: number): number {
     .ds-record { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem 1.5rem; align-items: start; }
     .ds-page--wide > .ds-page__col > .ds-record { grid-template-columns: minmax(0, 1fr) 340px; }
     .ds-record__main, .ds-record__side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    /* Keep the properties beside the record. Allow for the pinned title,
+       the bottom quick-create button and a little space for card shadows. */
+    .ds-page--wide > .ds-page__col > .ds-record > .ds-record__side:not(.ds-record__side--flow) {
+      position: sticky;
+      top: calc(var(--page-head, 0px) + 0.75rem);
+      max-height: calc(100dvh - var(--page-head, 0px) - 6rem);
+      overflow-y: auto;
+      padding: 0.25rem;
+      margin: -0.25rem;
+    }
     /* Name and value pairs of the reference column. */
     .ds-props {
       display: grid; grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr); gap: 0.5rem 0.75rem;

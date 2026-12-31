@@ -192,8 +192,10 @@ the toolbar row.
 
 A canvas (board, calendar, timeline, graph) takes the window's height and
 scrolls inside itself. A record has the way back to its list before its title,
-its content in the main column and its properties in a 340px one, under the
-content on a narrow page; actions past the second are behind a More menu. Text
+its content in the main column and its properties in a 340px column that
+stays below the pinned header while scrolling. Tall panels scroll internally.
+On a narrow page properties follow the content in normal flow. Actions past
+the second are behind a More menu. Text
 is capped at 48rem.
 
 A summary is a strip of figures over a grid of blocks, 420px at least each. A

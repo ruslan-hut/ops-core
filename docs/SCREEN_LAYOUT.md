@@ -73,6 +73,8 @@ A screen picks a kind; it does not change the kind's rules.
 - `[back]` names the list and links to it, with the filters it was left with where the screen has them. Where the page is under 960px wide only its arrow shows.
 - `.ds-record` is content plus the 340px column; under 960px the column follows the content. Where the column is what the reader needs first (the contents of a review report, a workstation's flags) it goes above.
 - A document's line of text is 48rem; the page around it is not capped.
+- In two columns, keep the properties visible as the main content scrolls. The shared `.ds-record__side` sticks below the measured page header and scrolls internally only when it exceeds the available height. Leave room for quick create at the bottom. In one column, let it flow with the page.
+- Check a long record and a short viewport. The last property and its keyboard focus must stay reachable. Use `.ds-record__side--flow` when a child already sticks independently, as in the review report.
 - **The payment request is the exception:** beside its fields stands the invoice, which needs more than 340px, so it keeps a grid of its own.
 - The Bot-guide is a dialog: a 48rem column on a `[fill]` page, no reference column.
 
