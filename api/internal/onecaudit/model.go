@@ -151,6 +151,7 @@ type Origin struct {
 
 // Acceptance is the owner's answer to the conclusions.
 type Acceptance struct {
+	Version int        `bson:"version,omitempty" json:"version,omitempty"`
 	State   string     `bson:"state" json:"state"`
 	By      string     `bson:"by,omitempty" json:"by,omitempty"`
 	At      *time.Time `bson:"at,omitempty" json:"at,omitempty"`

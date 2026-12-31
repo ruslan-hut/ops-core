@@ -2530,8 +2530,11 @@ undetermined, conclusion, taskId?, runId? }` → `{ check }`. Only an approved
 or checked check (else 409 `bad_status`); it becomes `done`.
 
 ### `POST /onec-audit/objects/{id}/acceptance` — owner
-`{ accept, comment }` → `{ object }`. Only in `conclusions_review`; a return
-needs a comment and puts the object back in `checking`.
+`{ accept, comment, version }` → `{ object }`. Only in `conclusions_review`.
+Both decisions require the displayed stage 6 version (positive integer).
+A stale version returns 409 `state_changed`. Reload and review the current report
+before resubmitting. The decision records `acceptance.version`. A return
+needs a comment and puts the object back in `checking`. Comments are limited to 5000 UTF-8 bytes.
 
 ### `GET /onec-audit/runs?object=&limit=` · `POST /onec-audit/runs`
 Runs newest first (default 100, at most 500). POST (agent) `{ object?, check?, step,

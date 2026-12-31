@@ -1,6 +1,10 @@
 import { findRefs } from '../../shared/audit-refs';
 import { AuditCard, AuditStatus, CheckStatus, Verdict } from '../../state/onec-audit.store';
 
+export function tooLong(text: string): boolean {
+  return text.length > 1250 && new TextEncoder().encode(text.trim()).length > 5000;
+}
+
 /** The chip colour (a --status-* token) of an object's status. */
 export function statusToken(s: AuditStatus): string {
   switch (s) {

@@ -721,6 +721,7 @@ func (s *Service) SetVerdict(ctx context.Context, a Actor, checkID string, in Ve
 
 // AcceptIn is the owner's answer to the conclusions.
 type AcceptIn struct {
+	Version int    `json:"version"`
 	Accept  bool   `json:"accept"`
 	Comment string `json:"comment"`
 }
@@ -731,6 +732,9 @@ func (s *Service) Accept(ctx context.Context, a Actor, ref string, in AcceptIn) 
 	if a.Agent {
 		return Object{}, ErrOwnerOnly
 	}
+	if in.Version < 1 {
+		return Object{}, ErrInvalid{"conclusions version is required"}
+	}
 	comment := strings.TrimSpace(in.Comment)
 	if len(comment) > MaxComment || (!in.Accept && comment == "") {
 		return Object{}, ErrInvalid{"returning the conclusions needs a comment, at most 5000 bytes"}
@@ -740,8 +744,15 @@ func (s *Service) Accept(ctx context.Context, a Actor, ref string, in AcceptIn) 
 		return Object{}, err
 	}
 	defer s.lock(o.ID)()
+	versions, err := s.repo.Reports(ctx, o.ID, StageConclusions, false)
+	if err != nil {
+		return Object{}, err
+	}
+	if len(versions) == 0 || versions[len(versions)-1].Version != in.Version {
+		return Object{}, ErrConflict
+	}
 	now := s.now()
-	acc := &Acceptance{State: AcceptanceAccepted, By: a.Email, At: &now, Comment: comment}
+	acc := &Acceptance{State: AcceptanceAccepted, Version: in.Version, By: a.Email, At: &now, Comment: comment}
 	next := StatusAccepted
 	if !in.Accept {
 		acc.State, next = AcceptanceReturned, StatusChecking

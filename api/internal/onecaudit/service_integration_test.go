@@ -292,10 +292,10 @@ func TestCycle(t *testing.T) {
 	if _, err := s.Accept(ctx, agent, o.ID, AcceptIn{Accept: true}); !errors.Is(err, ErrOwnerOnly) {
 		t.Errorf("agent accepts: %v", err)
 	}
-	if _, err := s.Accept(ctx, owner, o.ID, AcceptIn{}); !isInvalid(err) {
+	if _, err := s.Accept(ctx, owner, o.ID, AcceptIn{Version: 1}); !isInvalid(err) {
 		t.Errorf("return without a comment: %v", err)
 	}
-	obj, err = s.Accept(ctx, owner, o.ID, AcceptIn{Comment: "уточни вывод 2"})
+	obj, err = s.Accept(ctx, owner, o.ID, AcceptIn{Version: 1, Comment: "уточни вывод 2"})
 	if err != nil || obj.Status != StatusChecking || obj.Acceptance.State != AcceptanceReturned {
 		t.Fatalf("return: %+v %v", obj, err)
 	}
@@ -303,10 +303,18 @@ func TestCycle(t *testing.T) {
 		t.Fatalf("conclusions v2: %+v %v", obj, err)
 	}
 	<-n.done
-	if obj, err = s.Accept(ctx, owner, o.ID, AcceptIn{Accept: true}); err != nil || obj.Status != StatusAccepted {
+	if _, err := s.Accept(ctx, owner, o.ID, AcceptIn{Accept: true}); !isInvalid(err) {
+		t.Errorf("missing version: %v", err)
+	}
+	for _, accept := range []bool{true, false} {
+		if _, err := s.Accept(ctx, owner, o.ID, AcceptIn{Version: 1, Accept: accept, Comment: "old"}); !errors.Is(err, ErrConflict) {
+			t.Errorf("stale decision: %v", err)
+		}
+	}
+	if obj, err = s.Accept(ctx, owner, o.ID, AcceptIn{Version: 2, Accept: true}); err != nil || obj.Status != StatusAccepted || obj.Acceptance.Version != 2 {
 		t.Fatalf("accept: %+v %v", obj, err)
 	}
-	if _, err := s.Accept(ctx, owner, o.ID, AcceptIn{Accept: true}); !errors.Is(err, ErrBadStatus) {
+	if _, err := s.Accept(ctx, owner, o.ID, AcceptIn{Version: 2, Accept: true}); !errors.Is(err, ErrBadStatus) {
 		t.Errorf("accept twice: %v", err)
 	}
 

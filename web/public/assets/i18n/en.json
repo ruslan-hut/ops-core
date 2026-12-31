@@ -7836,6 +7836,18 @@
     }
   },
   "onecAudit": {
+    "range": "Enter a whole number from 1 to 99. Lower numbers go first.",
+    "tooLong": "Shorten the text to 5,000 UTF-8 bytes.",
+    "network": "Server unavailable. Check your connection and try again.",
+    "stale": "This card could not be refreshed. Reload before making a decision.",
+    "conflict": "The data changed. Review the refreshed card before trying again.",
+    "archive": "You are reading archived version v{version}. Open the latest version to decide.",
+    "reviewLatest": "Read latest conclusions",
+    "recommendation": "Agent suggestion",
+    "unlink": "Unlink task",
+    "taskSearch": "Task title, ID or link",
+    "noTaskMatch": "Task not found. Check the ID or title.",
+    "taskError": "Could not load tasks. Try the search again.",
     "title": "1C audit",
     "search": "Find an object",
     "loadFailed": "Couldn't load the section",

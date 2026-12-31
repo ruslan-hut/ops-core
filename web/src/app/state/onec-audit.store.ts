@@ -2,6 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { Observable, map, tap } from 'rxjs';
 
 import { ApiService } from '../core/api.service';
+import { taskRefFromQuery } from '../shared/task-ref';
 
 /** Mirrors api/internal/onecaudit/model.go. */
 export type AuditStatus =
@@ -30,7 +31,7 @@ export interface AuditObject {
   origin: { kind: 'owner' | 'found'; fromObject?: string; reason?: string };
   stagesDone: number[];
   taskIds: string[];
-  acceptance?: { state: 'pending' | 'accepted' | 'returned'; by?: string; at?: string; comment?: string };
+  acceptance?: { state: 'pending' | 'accepted' | 'returned'; version?: number; by?: string; at?: string; comment?: string };
   /** Set while the owner has it off the queue; from is the status it goes back to. */
   drop?: { reason: string; by: string; at: string; from: AuditStatus };
   createdAt: string;
@@ -142,6 +143,15 @@ export class OneCAuditStore {
     return this.api.get('/onec-audit/objects');
   }
 
+  findTasks(query: string): Observable<{ id: string; title: string }[]> {
+    const ref = taskRefFromQuery(query);
+    if (ref) {
+      return this.api.get<{ tasks: { id: string; title: string }[] }>(`/tasks/resolve/${encodeURIComponent(ref)}`)
+        .pipe(map(r => r.tasks ?? []));
+    }
+    return this.api.get<{ id: string; title: string }[]>('/tasks', { view: 'summary', search: query, limit: '20' });
+  }
+
   card(id: string): Observable<AuditCard> {
     return this.api.get(`/onec-audit/objects/${encodeURIComponent(id)}`);
   }
@@ -179,8 +189,8 @@ export class OneCAuditStore {
       .pipe(map((r) => r.check));
   }
 
-  accept(id: string, accept: boolean, comment: string): Observable<AuditObject> {
-    return this.api.post<{ object: AuditObject }>(`/onec-audit/objects/${encodeURIComponent(id)}/acceptance`, { accept, comment })
+  accept(id: string, accept: boolean, comment: string, version: number): Observable<AuditObject> {
+    return this.api.post<{ object: AuditObject }>(`/onec-audit/objects/${encodeURIComponent(id)}/acceptance`, { accept, comment, version })
       .pipe(map((r) => r.object));
   }
 
