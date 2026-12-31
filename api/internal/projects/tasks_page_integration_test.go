@@ -77,6 +77,14 @@ func TestProjectTasksPaged(t *testing.T) {
 		return rec.Code
 	}
 	member := &httpx.Claims{Email: "m@x", UnitID: "u1", Dept: []string{"u1"}}
+	var cards []struct {
+		ID            string  `json:"id"`
+		CompletionPct float64 `json:"completionPct"`
+	}
+	if call(h.List, member, "", "progress=1", &cards) != 200 || len(cards) != 1 ||
+		cards[0].ID != "P1" || cards[0].CompletionPct != 1.0/3 {
+		t.Fatalf("unexpected visible project progress: %+v", cards)
+	}
 
 	var d struct {
 		Tasks   json.RawMessage `json:"tasks"`

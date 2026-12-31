@@ -108,6 +108,35 @@ type Tally struct {
 	NearestDeadline *time.Time
 }
 
+// ProjectTallies counts only total and closed for all requested cards at once.
+func (r *Repo) ProjectTallies(ctx context.Context, q Query) (map[string]Tally, error) {
+	cur, err := r.coll.Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$match", Value: q.buildFilter()}},
+		{{Key: "$group", Value: bson.M{
+			"_id":   "$linked_project_id",
+			"total": bson.M{"$sum": 1},
+			"closed": bson.M{"$sum": bson.M{"$cond": bson.A{
+				bson.M{"$eq": bson.A{"$status", StatusClosed}}, 1, 0,
+			}}},
+		}}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		ID            string `bson:"_id"`
+		Total, Closed int
+	}
+	if err := cur.All(ctx, &rows); err != nil {
+		return nil, err
+	}
+	out := make(map[string]Tally, len(rows))
+	for _, row := range rows {
+		out[row.ID] = Tally{Total: row.Total, Closed: row.Closed}
+	}
+	return out, nil
+}
+
 // Tally counts the tasks q matches (Limit, Offset and sort are ignored) in one
 // aggregation, without reading the tasks themselves. The rules are
 // Task.OverdueForDoer and Task.DeadlineOnDoer.

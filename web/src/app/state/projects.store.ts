@@ -102,8 +102,8 @@ export class ProjectsStore {
     this._projects().filter((p) => p.kind === 'product' && p.status === 'active')
   );
 
-  load(): Observable<Project[]> {
-    return this.api.get<Project[]>('/projects').pipe(
+  load(withProgress = false): Observable<(Project & { completionPct?: number })[]> {
+    return this.api.get<(Project & { completionPct?: number })[]>(withProgress ? '/projects?progress=1' : '/projects').pipe(
       tap((ps) => this._projects.set(Array.isArray(ps) ? ps : []))
     );
   }

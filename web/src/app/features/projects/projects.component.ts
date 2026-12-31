@@ -24,6 +24,7 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { markClass } from '../../../ui/colors';
 import { ColorPickerComponent } from '../../../ui/primitives/color-picker.component';
 import { CardComponent } from '../../../ui/primitives/card.component';
+import { ProgressComponent } from '../../../ui/primitives/progress.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { PrioDotComponent } from '../../../ui/primitives/prio-dot.component';
 import { PageComponent } from '../../../ui/primitives/page.component';
@@ -81,7 +82,7 @@ function readProjectsScope(): 'mine' | 'all' {
     PageComponent, ToolbarComponent,
     AccessBlockComponent,
     WhoSeesComponent,
-    ProjectAccessChipComponent,
+    ProjectAccessChipComponent, ProgressComponent,
     DatePipe, FormsModule, RouterLink, TranslateModule,
     ButtonComponent, CardComponent, IconComponent, PrioDotComponent, ModalComponent, SegComponent,
     FieldHelpDirective, HelpTipComponent, PersonPickerComponent, SelectComponent, SearchBoxComponent,
@@ -193,6 +194,13 @@ function readProjectsScope(): 'mine' | 'all' {
                     {{ p.updatedAt | date:'d MMM' }}
                   </span>
                 </div>
+                @let percent = progress().get(p.id);
+                @if (percent !== undefined) {
+                  <div class="pj__progress ds-body-sm ds-tabular">
+                    <ds-progress aria-hidden="true" [value]="percent" />
+                    <span><span class="sr-only">{{ 'projects.detail.completion' | translate }} </span>{{ percent }}%</span>
+                  </div>
+                }
               </a>
             </ds-card>
           }
@@ -442,7 +450,14 @@ function readProjectsScope(): 'mine' | 'all' {
       flex: none; display: inline-flex; align-items: center; gap: 0.25rem;
       color: var(--text-muted);
     }
-    .pj__card-link { display: block; color: inherit; text-decoration: none; }
+    .pj__card-link {
+      display: flex; flex-direction: column; height: 100%; color: inherit; text-decoration: none;
+    }
+    .pj__progress {
+      margin-top: auto; padding-top: 0.75rem;
+      display: grid; grid-template-columns: 1fr 4ch; align-items: center; gap: 0.75rem;
+      text-align: right; font-weight: 600; color: var(--text-primary);
+    }
     .pj__card-head {
       display: flex; align-items: flex-start; justify-content: space-between;
       gap: 0.5rem; margin-bottom: 0.375rem;
@@ -806,11 +821,20 @@ export class ProjectsComponent implements OnInit {
     this.draft.links = this.draft.links.filter((_, idx) => idx !== i);
   }
 
+  protected readonly progress = signal(new Map<string, number>());
+
   protected reload(): void {
     this.loading.set(this.store.projects().length === 0);
     this.loadFailed.set(false);
-    this.store.load().subscribe({
-      next: () => this.loading.set(false),
+    this.store.load(true).subscribe({
+      next: (projects) => {
+        const progress = new Map<string, number>();
+        for (const p of projects) {
+          if (p.completionPct != null) progress.set(p.id, Math.round(p.completionPct * 100));
+        }
+        this.progress.set(progress);
+        this.loading.set(false);
+      },
       error: () => {
         this.loading.set(false);
         // Cached rows are still worth showing; only an empty list turns

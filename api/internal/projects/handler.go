@@ -33,6 +33,7 @@ type TaskReader interface {
 	ListByProjectID(ctx context.Context, projectID string) ([]tasks.Task, error)
 	Page(ctx context.Context, q tasks.Query, p tasks.ListPage) (tasks.TaskPage[tasks.Task], error)
 	Tally(ctx context.Context, q tasks.Query, now time.Time) (tasks.Tally, error)
+	ProjectTallies(context.Context, tasks.Query) (map[string]tasks.Tally, error)
 	ClearProjectID(ctx context.Context, projectID string, keepClosed bool) error
 	SetProjectAccess(ctx context.Context, projectID string, a tasks.ProjectAccess) error
 }
@@ -135,7 +136,33 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	claims, _ := httpx.FromContext(r.Context())
-	httpx.JSON(w, http.StatusOK, visibleTo(claims, ps))
+	ps = visibleTo(claims, ps)
+	if r.URL.Query().Get("progress") != "1" || len(ps) == 0 {
+		httpx.JSON(w, http.StatusOK, ps)
+		return
+	}
+	q := tasks.Query{Visibility: tasks.VisibilityFor(claims, h.tree)}
+	for _, p := range ps {
+		q.LinkedProjectIDs = append(q.LinkedProjectIDs, p.ID)
+	}
+	counts, err := h.tasks.ProjectTallies(r.Context(), q)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "db_error", "project tally failed", nil)
+		return
+	}
+	type card struct {
+		Project
+		CompletionPct *float64 `json:"completionPct,omitempty"`
+	}
+	cards := make([]card, len(ps))
+	for i, p := range ps {
+		cards[i].Project = p
+		if t := counts[p.ID]; t.Total > 0 {
+			s := summaryOf(t)
+			cards[i].CompletionPct = &s.CompletionPct
+		}
+	}
+	httpx.JSON(w, http.StatusOK, cards)
 }
 
 // visibleTo keeps the projects the caller may read. Non-nil, so an empty result
