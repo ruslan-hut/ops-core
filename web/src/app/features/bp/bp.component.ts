@@ -3,7 +3,7 @@ import { SegComponent } from '../../../ui/primitives/seg.component';
 import type { DsSegOption } from '../../../ui/primitives/seg.component';
 import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
 import { matchesQuery } from '../../../ui/search';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -11,6 +11,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { BpStore } from '../../state/bp.store';
 import { OrgStore } from '../../state/org.store';
 import { TasksStore } from '../../state/tasks.store';
+import { TranslationService } from '../../core/i18n/translation.service';
 import { ApiService } from '../../core/api.service';
 import { BusinessProcess, BP_STATUSES, BpStatus, BpCandidate } from '../../shared/models';
 import { BpFormComponent } from './bp-form.component';
@@ -34,14 +35,15 @@ import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
       <ds-button ngProjectAs="[ds-page-actions]" (click)="openCreate()" variant="primary" size="toolbar"
                  [ariaLabel]="'bp.createNew' | translate">
         <ds-icon ds-button-leading name="add" [size]="18" />
-        <span class="ds-label-wide">{{ 'bp.createNew' | translate }}</span>
+        <span class="ds-hide-phone">{{ 'bp.createNew' | translate }}</span>
+        <span class="bp__short">{{ 'bp.createShort' | translate }}</span>
       </ds-button>
 
       @if (missingProcess()) {
         <p role="alert" class="ds-hint">{{ 'dashboard.processMissing' | translate }}</p>
       }
-      <ds-toolbar>
-        <ds-seg ngProjectAs="[ds-toolbar-scope]" class="bp__scope" [inline]="true" iconOnly="mobile"
+      <ds-toolbar class="bp__toolbar ds-tb--stack">
+        <ds-seg ds-toolbar-scope class="bp__scope"
                 [options]="statusOptions()" [value]="activeStatus()"
                 [ariaLabel]="'bp.statusFilter' | translate"
                 (change)="activeStatus.set($any($event))" />
@@ -71,7 +73,7 @@ import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
       } @else {
         <div class="bp__grid">
           @for (b of visible(); track b.id) {
-            <button (click)="open(b)" class="bp__card">
+            <button (click)="open(b)" class="bp__card" [attr.data-bp-id]="b.id">
               <div class="bp__card-main">
                 <div class="bp__card-title">{{ b.title }}</div>
                 @if (b.macroProcess) {
@@ -108,12 +110,22 @@ import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
       }
 
       @if (editing(); as e) {
-        <op-bp-form [bp]="e" (close)="editing.set(null)" />
+        <op-bp-form [bp]="e" (saved)="showSaved($event)" (close)="closeEditor()" />
       }
     </ds-page>
   `,
   styles: [`
-    .bp__scope { --seg-accent: var(--text-primary); }
+    .bp__short { display: none; }
+    @media (max-width: 767.98px) { .bp__short { display: inline; } }
+    .bp__toolbar { container-type: inline-size; }
+    .bp__scope { --seg-accent: var(--text-primary); width: 35rem; }
+    @container (max-width: 51rem) {
+      .bp__scope { width: 100%; --seg-height: 40px; }
+      .bp__toolbar ds-search-box { min-width: 100%; }
+    }
+    @container (max-width: 34rem) {
+      .bp__scope { --seg-columns: repeat(2, minmax(0, 1fr)); }
+    }
 
     .bp__empty {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
@@ -152,7 +164,7 @@ import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
     .bp__bar-fill--good  { background: var(--status-done-fg); }
     .bp__bar-fill--warn  { background: var(--status-review-fg); }
     .bp__bar-fill--muted { background: var(--border-strong); }
-    .bp__card-date  { font-size: 0.625rem; color: var(--text-muted); }
+    .bp__card-date  { font-size: 0.75rem; color: var(--text-muted); }
     .bp__card-uses  { color: var(--accent); font-weight: 500; }
   `]
 })
@@ -164,6 +176,32 @@ export class BpComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly api = inject(ApiService);
   private readonly translate = inject(TranslateService);
+  private readonly i18n = inject(TranslationService);
+  private readonly editor = viewChild(BpFormComponent);
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+
+  protected closeEditor(): void {
+    const id = this.editor()?.bp.id;
+    this.editing.set(null);
+    // A status change replaces the card that opened the CDK focus trap.
+    afterNextRender(() => {
+      const host = this.host.nativeElement;
+      if (document.activeElement !== document.body) return;
+      const card = id && host.querySelector<HTMLElement>(`[data-bp-id="${CSS.escape(id)}"]`);
+      (card || host.querySelector<HTMLElement>('.bp__card, .bp__scope button'))?.focus();
+    }, { injector: this.injector });
+  }
+
+  canLeave(): boolean | Promise<boolean> {
+    return this.editor()?.canLeave() ?? true;
+  }
+
+  protected showSaved(bp: BusinessProcess): void {
+    this.activeStatus.set(bp.status);
+    if (!matchesQuery(this.query(), bp.title, bp.macroProcess)) this.query.set('');
+  }
   readonly statuses = BP_STATUSES;
   readonly activeStatus = signal<BpStatus>('draft');
   readonly query = signal('');
@@ -183,11 +221,13 @@ export class BpComponent implements OnInit {
     return q.trim() ? list.filter((b) => matchesQuery(q, b.title, b.macroProcess)) : list;
   });
 
-  readonly statusOptions = computed<DsSegOption<string>[]>(() => this.statuses.map((s) => ({
-    value: s.key,
-    icon: s.icon,
-    label: `${this.translate.instant(s.labelKey)} · ${this.store.byStatus()[s.key].length}`,
-  })));
+  readonly statusOptions = computed<DsSegOption<string>[]>(() => {
+    this.i18n.lang();
+    return this.statuses.map((s) => ({
+      value: s.key,
+      label: `${this.translate.instant(s.labelKey)} · ${this.store.byStatus()[s.key].length}`,
+    }));
+  });
   protected readonly missingProcess = signal(false);
   readonly editing = signal<BusinessProcess | null>(null);
 

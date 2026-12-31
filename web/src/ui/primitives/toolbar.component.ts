@@ -122,6 +122,10 @@ import { ToggleChipComponent } from './toggle-chip.component';
     .ds-tb { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
     .ds-tb__row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
     .ds-tb__row > ds-search-box { flex: 1 1 auto; }
+    @container (max-width: 51rem) {
+      .ds-tb--stack .ds-tb__row { flex-wrap: wrap; }
+      .ds-tb--stack .ds-tb__row > .ds-tb__space { display: none; }
+    }
     .ds-tb__row > [ds-toolbar-scope] { flex: none; }
     .ds-tb__chips, .ds-tb__space { display: none; }
     @media (max-width: 767.98px) {

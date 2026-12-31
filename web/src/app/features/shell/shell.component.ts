@@ -1000,7 +1000,7 @@ export class ShellComponent {
     });
   }
   private readonly pagePath = signal(routePath(this.router.url));
-  protected readonly createInHeader = computed(() => ['/my-tasks', '/notifications', '/dashboard', '/team'].includes(this.pagePath()));
+  protected readonly createInHeader = computed(() => ['/my-tasks', '/notifications', '/dashboard', '/team', '/bp'].includes(this.pagePath()));
   private readonly main = viewChild<ElementRef<HTMLElement>>('main');
   /** The page shown asks for no FAB on a phone (route data `hideFab`). */
   protected readonly fabHidden = toSignal(

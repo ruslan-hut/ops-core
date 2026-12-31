@@ -1,4 +1,6 @@
-import { Component, EventEmitter, HostListener, Input, OnInit, Output, inject, signal } from '@angular/core';
+import { CdkTrapFocus } from '@angular/cdk/a11y';
+import { firstValueFrom } from 'rxjs';
+import { Component, ElementRef, EventEmitter, HostListener, Input, OnInit, Output, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -41,14 +43,15 @@ interface BpFormData {
   selector: 'op-bp-form',
   standalone: true,
   imports: [
-    DatePipe, FormsModule, TranslateModule,
+    CdkTrapFocus, DatePipe, FormsModule, TranslateModule,
     ButtonComponent, ChipComponent, IconComponent,
     FieldHelpDirective, HelpTipComponent
   ],
   template: `
     <div class="bpf__scrim" (click)="requestClose()" role="presentation"></div>
 
-    <aside class="bpf" role="dialog" aria-modal="true">
+    <div class="bpf" role="dialog" aria-modal="true" aria-labelledby="bp-dialog-title"
+         cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
       <header class="bpf__head">
         <div class="bpf__head-main">
           <div class="bpf__head-row">
@@ -64,11 +67,11 @@ interface BpFormData {
               {{ score() }}/7
             </span>
           </div>
-          <h2 class="ds-h2 bpf__title">
+          <h2 id="bp-dialog-title" class="ds-h2 bpf__title">
             {{ isNew() ? ('bp.createNew' | translate) : (form.title || ('common.untitled' | translate)) }}
           </h2>
         </div>
-        <button class="bpf__close" (click)="requestClose()" [attr.aria-label]="'common.close' | translate">
+        <button type="button" class="bpf__close" [disabled]="busy()" (click)="requestClose()" [attr.aria-label]="'common.close' | translate">
           <ds-icon name="close" [size]="20" />
         </button>
       </header>
@@ -83,10 +86,15 @@ interface BpFormData {
         </div>
       </div>
 
-      <form (submit)="save($event)" class="bpf__form">
+      <form (ngSubmit)="save()" class="bpf__form">
         <label class="bpf__field">
           <span class="ds-caption">{{ 'bp.fields.name' | translate }} *</span>
-          <input required [(ngModel)]="form.title" name="title" class="bpf__input" />
+          <input cdkFocusInitial required [(ngModel)]="form.title" name="title" class="bpf__input"
+                 [class.bpf__input--invalid]="titleInvalid()" [attr.aria-invalid]="titleInvalid()"
+                 [attr.aria-describedby]="titleInvalid() ? 'bp-title-error' : null" />
+          @if (titleInvalid()) {
+            <span id="bp-title-error" class="bpf__field-error" role="alert">{{ 'bp.titleRequired' | translate }}</span>
+          }
           <p class="ds-hint">{{ 'bp.hints.name' | translate }}</p>
         </label>
 
@@ -97,21 +105,24 @@ interface BpFormData {
         </label>
 
         <div class="bpf__checklist">
-          <div class="ds-caption">{{ 'bp.score' | translate }} · 7/7</div>
-          <p class="ds-hint bpf__checklist-hint">{{ 'bp.hints.checklist' | translate }}</p>
+          <div class="ds-caption">{{ 'bp.fields.checklist' | translate }}</div>
+          @if (score() < checklist.length) {
+            <p class="ds-hint bpf__checklist-hint">{{ 'bp.hints.checklist' | translate }}</p>
+          }
 
           @for (item of checklist; track item.key; let i = $index) {
             <div class="bpf__check-item" [dsFieldHelp]="item.helpKey | translate">
-              <label class="bpf__check-label">
+              <div class="bpf__check-label">
                 <ds-icon
                   [name]="isFilled(item.key) ? 'check_circle' : 'radio_button_unchecked'"
                   [size]="16"
                   [class.bpf__check-icon--on]="isFilled(item.key)"
                 />
-                {{ i + 1 }}. {{ item.labelKey | translate }}<ds-help-tip />
-              </label>
+                <label [attr.for]="'bp-' + item.key">{{ i + 1 }}. {{ item.labelKey | translate }}</label>
+                <ds-help-tip />
+              </div>
               @if (item.multiline) {
-                <textarea [(ngModel)]="form[item.key]" [name]="item.key" rows="2"
+                <textarea [(ngModel)]="form[item.key]" [id]="'bp-' + item.key" [name]="item.key" rows="2"
                           [placeholder]="item.placeholderKey ? (item.placeholderKey | translate) : ''"
                           class="bpf__input bpf__textarea"></textarea>
               } @else if (item.key === 'ownerUnitIds') {
@@ -135,7 +146,7 @@ interface BpFormData {
                     </span>
                   }
                   <select
-                    class="bpf__input bpf__owner-add"
+                    id="bp-ownerUnitIds" class="bpf__input bpf__owner-add"
                     [value]="''"
                     [attr.aria-label]="'bp.fields.owner' | translate"
                     (change)="addOwner($event)">
@@ -153,7 +164,7 @@ interface BpFormData {
                   <p class="ds-hint bpf__owner-hint">{{ 'bp.owner.multiHint' | translate }}</p>
                 }
               } @else if (item.key === 'artifactUrl') {
-                <input type="url" [(ngModel)]="form.artifactUrl" name="artifactUrl"
+                <input id="bp-artifactUrl" type="url" [(ngModel)]="form.artifactUrl" name="artifactUrl"
                        [placeholder]="'bp.fields.artifactPlaceholder' | translate"
                        [class.bpf__input--invalid]="!isArtifactUrlValid()"
                        class="bpf__input" />
@@ -164,7 +175,7 @@ interface BpFormData {
                   </p>
                 }
               } @else {
-                <input [(ngModel)]="form[item.key]" [name]="item.key"
+                <input [(ngModel)]="form[item.key]" [id]="'bp-' + item.key" [name]="item.key"
                        [placeholder]="item.placeholderKey ? (item.placeholderKey | translate) : ''"
                        class="bpf__input" />
               }
@@ -193,12 +204,12 @@ interface BpFormData {
               </div>
             </div>
 
-            <label class="bpf__field" [dsFieldHelp]="'fieldHelp.bp.reviewNotes' | translate">
-              <span class="ds-caption">{{ 'bp.review.notesLabel' | translate }}<ds-help-tip /></span>
-              <textarea [(ngModel)]="reviewNotes" name="reviewNotes" rows="2"
+            <div class="bpf__field" [dsFieldHelp]="'fieldHelp.bp.reviewNotes' | translate">
+              <span class="ds-caption"><label for="bp-review-notes">{{ 'bp.review.notesLabel' | translate }}</label><ds-help-tip /></span>
+              <textarea id="bp-review-notes" [(ngModel)]="reviewNotes" name="reviewNotes" rows="2" [readonly]="busy()"
                         [placeholder]="'bp.review.notesPlaceholder' | translate"
                         class="bpf__input bpf__textarea"></textarea>
-            </label>
+            </div>
 
             <p class="bpf__review-hint ds-hint">
               {{ (reviewIsAlive() ? 'bp.review.doneHint' : 'bp.review.deadHint') | translate }}
@@ -221,14 +232,13 @@ interface BpFormData {
           </section>
         }
 
-        @if (err()) {
-          <div class="bpf__error">
-            <ds-icon name="error" [size]="16" />
-            <span>{{ err() }}</span>
-          </div>
-        }
-
         <div class="bpf__actions">
+          @if (err()) {
+            <div class="bpf__error" role="alert">
+              <ds-icon name="error" [size]="16" />
+              <span>{{ err() }}</span>
+            </div>
+          }
           <ds-button type="submit" [loading]="busy()" variant="primary">
             {{ (isNew() ? 'common.create' : 'common.save') | translate }}
           </ds-button>
@@ -237,7 +247,7 @@ interface BpFormData {
             @for (target of allowedMoves(); track target) {
               <ds-button type="button" variant="secondary" size="md"
                          [disabled]="busy() || !canMoveTo(target)"
-                         [disabledReason]="!canMoveTo(target) ? ('disabledReason.bpScoreNotSeven' | translate) : null"
+                         [disabledReason]="moveBlock(target) ? (moveBlock(target) | translate) : null"
                          (click)="move(target)">
                 <ds-icon ds-button-leading name="arrow_forward" [size]="16" />
                 {{ ('bp.status.' + target) | translate }}
@@ -254,7 +264,7 @@ interface BpFormData {
           }
         </div>
       </form>
-    </aside>
+    </div>
   `,
   styles: [`
     .bpf__scrim {
@@ -282,8 +292,9 @@ interface BpFormData {
     }
     .bpf__head-main { flex: 1; min-width: 0; }
     .bpf__head-row  { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; }
-    .bpf__title     { margin: 0; }
+    .bpf__title     { margin: 0; overflow-wrap: anywhere; }
     .bpf__close {
+      align-items: center; justify-content: center; width: 40px; height: 40px; flex: none;
       background: transparent; border: none; cursor: pointer;
       color: var(--text-muted); display: inline-flex; padding: 0.25rem;
       border-radius: var(--radius-sm);
@@ -304,6 +315,7 @@ interface BpFormData {
     .bpf__form { display: flex; flex-direction: column; gap: 0.875rem; padding: 1rem 1.25rem 1.5rem; }
     .bpf__field { display: flex; flex-direction: column; gap: 0.25rem; }
     .bpf__input {
+      min-width: 0; min-height: 40px;
       padding: 0.5rem 0.625rem;
       background: var(--surface-canvas);
       color: var(--text-primary);
@@ -377,11 +389,14 @@ interface BpFormData {
       transition: color var(--motion-fast) var(--motion-ease);
     }
     .bpf__owner-drop:hover { color: var(--status-blocked-fg); }
+    .bpf__owner-name, .bpf__owner-drop { min-height: 40px; }
+    .bpf__owner-drop { min-width: 40px; align-items: center; justify-content: center; }
     .bpf__owner-add { max-width: min(22rem, 100%); }
     .bpf__owner-hint { margin-top: 0.25rem; }
     .bpf__review-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
     .bpf__error {
+      flex-basis: 100%;
       display: flex; align-items: center; gap: 0.5rem;
       padding: 0.5rem 0.75rem;
       background: var(--status-blocked-bg); color: var(--status-blocked-fg);
@@ -396,12 +411,18 @@ interface BpFormData {
       background: var(--surface-overlay);
     }
     .bpf__spacer { flex: 1; }
+    @media (max-width: 480px) {
+      .bpf__actions { padding-block: 0.5rem; gap: 0.375rem; }
+      .bpf__spacer { display: none; }
+    }
   `]
 })
 export class BpFormComponent implements OnInit {
   @Input({ required: true }) bp!: BusinessProcess;
   @Output() close = new EventEmitter<void>();
 
+  @Output() saved = new EventEmitter<BusinessProcess>();
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly store = inject(BpStore);
   /** Public: the template resolves unit ids to names through it. */
   readonly org = inject(OrgStore);
@@ -409,6 +430,11 @@ export class BpFormComponent implements OnInit {
   private readonly dialogs = inject(ConfirmService);
 
   readonly busy = signal(false);
+  protected readonly attempted = signal(false);
+
+  protected titleInvalid(): boolean {
+    return this.attempted() && !this.form.title.trim();
+  }
   readonly err = signal<string | null>(null);
 
   // Liveness review (Phase C). reviewIsAlive tracks which button the user
@@ -457,22 +483,12 @@ export class BpFormComponent implements OnInit {
   }
 
   score(): number {
-    let n = 0;
-    if (this.form.description) n++;
-    if (this.form.trigger) n++;
-    if (this.form.steps) n++;
-    if (this.form.ownerUnitIds.length) n++;
-    if (this.form.controlMethod) n++;
-    if (this.form.consequences) n++;
-    if (this.form.artifactUrl) n++;
-    return n;
+    return this.checklist.filter(item => this.isFilled(item.key)).length;
   }
 
-  /** Truthiness with a list-shaped exception: an empty array is truthy in JS,
-   *  so the owner row would tick itself with no owner picked. */
   isFilled(key: keyof BpFormData): boolean {
     const v = this.form[key];
-    return Array.isArray(v) ? v.length > 0 : !!v;
+    return Array.isArray(v) ? v.length > 0 : !!v?.trim();
   }
 
   addOwner(event: Event): void {
@@ -522,16 +538,27 @@ export class BpFormComponent implements OnInit {
     void this.requestClose();
   }
 
+  private dirty(): boolean {
+    return JSON.stringify(this.form) !== this.pristine || !!this.reviewNotes.trim();
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.busy() || this.dirty()) event.preventDefault();
+  }
+
+  async canLeave(): Promise<boolean> {
+    if (this.busy()) return false;
+    if (!this.dirty()) return true;
+    return this.dialogs.ask({
+      message: this.translate.instant('ds.modal.discardBody'),
+      confirmLabel: this.translate.instant('ds.modal.discard'),
+      danger: true,
+    });
+  }
+
   async requestClose(): Promise<void> {
-    if (JSON.stringify(this.form) !== this.pristine) {
-      const ok = await this.dialogs.ask({
-        message: this.translate.instant('ds.modal.discardBody'),
-        confirmLabel: this.translate.instant('ds.modal.discard'),
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    this.close.emit();
+    if (await this.canLeave()) this.close.emit();
   }
 
   isNew(): boolean { return this.bp.id === ''; }
@@ -548,43 +575,60 @@ export class BpFormComponent implements OnInit {
 
   allowedMoves(): BpStatus[] { return BP_TRANSITIONS[this.bp.status] ?? []; }
 
-  canMoveTo(target: BpStatus): boolean {
-    if (target === 'done') return this.score() === 7;
-    return true;
+  moveBlock(target: BpStatus): string {
+    if (this.reviewNotes.trim()) return 'bp.reviewPending';
+    return target === 'done' && this.score() !== 7 ? 'disabledReason.bpScoreNotSeven' : '';
   }
 
-  save(ev: Event): void {
-    ev.preventDefault();
+  canMoveTo(target: BpStatus): boolean { return !this.moveBlock(target); }
+
+  private focusField(name: string): void {
+    const input = this.host.nativeElement.querySelector<HTMLInputElement>('input[name="' + name + '"]');
+    input?.focus();
+    input?.scrollIntoView({ block: 'center' });
+  }
+
+  async save(target?: BpStatus): Promise<void> {
+    if (this.busy() || (target && !this.canMoveTo(target))) return;
+    this.attempted.set(true);
+    this.err.set(null);
+    if (this.titleInvalid()) return this.focusField('title');
     if (!this.isArtifactUrlValid()) {
       this.err.set(this.translate.instant('bp.fields.artifactInvalid'));
-      return;
+      return this.focusField('artifactUrl');
     }
+
+    const payload = { ...this.form, ownerUnitIds: [...this.form.ownerUnitIds] };
+    const snapshot = JSON.stringify(payload);
     this.busy.set(true);
-    this.err.set(null);
-    const payload = { ...this.form };
-    const obs = this.isNew() ? this.store.create(payload) : this.store.patch(this.bp.id, payload);
-    obs.subscribe({
-      next: (b) => { this.busy.set(false); this.bp = b; this.pristine = JSON.stringify(this.form); },
-      error: (e) => {
-        this.busy.set(false);
-        this.err.set(e?.error?.error ?? this.translate.instant('task.actions.saveError'));
+    let moving = false;
+    try {
+      if (!target || snapshot !== this.pristine) {
+        this.bp = await firstValueFrom(this.isNew() ? this.store.create(payload) : this.store.patch(this.bp.id, payload));
+        // A later keystroke must remain dirty even when this request succeeds.
+        this.pristine = snapshot;
+        this.saved.emit(this.bp);
       }
-    });
+      if (JSON.stringify(this.form) !== snapshot) {
+        this.err.set(this.translate.instant('bp.newerEdits'));
+        return;
+      }
+      if (target) {
+        moving = true;
+        this.bp = await firstValueFrom(this.store.move(this.bp.id, target));
+        this.saved.emit(this.bp);
+      }
+    } catch {
+      this.err.set(this.translate.instant(moving ? 'bp.moveFailed' : 'bp.saveFailed'));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
-  move(target: BpStatus): void {
-    this.busy.set(true);
-    this.err.set(null);
-    this.store.move(this.bp.id, target).subscribe({
-      next: (b) => { this.busy.set(false); this.bp = b; },
-      error: (e) => {
-        this.busy.set(false);
-        this.err.set(e?.error?.error ?? this.translate.instant('task.actions.moveError'));
-      }
-    });
-  }
+  move(target: BpStatus): void { void this.save(target); }
 
   submitReview(isAlive: boolean): void {
+    if (this.busy()) return;
     this.reviewIsAlive.set(isAlive);
     this.busy.set(true);
     this.err.set(null);
@@ -593,13 +637,11 @@ export class BpFormComponent implements OnInit {
         this.busy.set(false);
         this.bp = b;
         this.reviewNotes = '';
-        // If the review reverted the BP to in_progress the section will
-        // disappear on its own (showReview() flips). On "alive" the
-        // rescheduled next_review_at is already on the new BP.
+        this.saved.emit(b);
       },
-      error: (e) => {
+      error: () => {
         this.busy.set(false);
-        this.err.set(e?.error?.error ?? this.translate.instant('common.error'));
+        this.err.set(this.translate.instant('bp.reviewFailed'));
       }
     });
   }

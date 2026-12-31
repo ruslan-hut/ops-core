@@ -1824,6 +1824,13 @@
   },
   "bp": {
     "title": "Business processes",
+    "createShort": "New",
+    "titleRequired": "Enter a process name.",
+    "newerEdits": "An earlier version was saved. Save your latest edits.",
+    "reviewPending": "Submit or clear your review comment before changing status.",
+    "saveFailed": "Could not save this process. Check the fields and try again.",
+    "moveFailed": "The status did not change. Try again.",
+    "reviewFailed": "Could not submit the review. Your comment is still in the form.",
     "createNew": "New process",
     "macroProcess": "Macro process",
     "score": "Score",
@@ -1834,7 +1841,7 @@
       "trigger": "Trigger",
       "steps": "Step-by-step description",
       "checklist": "Checklist",
-      "owner": "Owner",
+      "owner": "Responsible unit",
       "consequences": "Consequences of failure",
       "controlMethod": "Control method",
       "verification": "How we verify execution",
@@ -1844,7 +1851,7 @@
     "hints": {
       "name": "Process name as the team will call it. Shows up in the BP list and reports.",
       "macroProcess": "Category / macro-process from the responsibility map — groups related BPs together.",
-      "checklist": "Each filled item adds 1 point. Only 7/7 lets the BP move to \"done\"."
+      "checklist": "Complete all 7 items to move the process to Done."
     },
     "empty": "No processes in this status",
     "candidate": {
@@ -1879,7 +1886,7 @@
       "multiHint": "Every listed unit’s chief has full authority over this process. The first is primary."
     },
     "search": {
-      "placeholder": "Search processes: name, macro process",
+      "placeholder": "Name or macro process",
       "noMatch": "Nothing found"
     },
     "statusFilter": "Status"

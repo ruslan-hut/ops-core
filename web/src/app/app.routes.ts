@@ -313,6 +313,7 @@ export const routes: Routes = [
       },
       {
         path: 'bp',
+        canDeactivate: [(page: import('./features/bp/bp.component').BpComponent) => page.canLeave()],
         canActivate: [chiefOrAdminGuard],
         loadComponent: () =>
           import('./features/bp/bp.component').then((m) => m.BpComponent)
