@@ -1292,7 +1292,25 @@ func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
 		}
 		push["field_changes"] = bson.M{"$each": edited}
 	}
-	if err := h.repo.Update(r.Context(), id, set, push); err != nil {
+	if expected, ok := r.Context().Value(expectedDependenciesKey{}).([]string); ok && req.DependsOn != nil {
+		cond := bson.M{"depends_on": expected}
+		if len(expected) == 0 {
+			cond = bson.M{"$or": bson.A{bson.M{"depends_on": nil}, bson.M{"depends_on": bson.M{"$size": 0}}}}
+		}
+		update := bson.M{"$set": set}
+		if len(push) > 0 {
+			update["$push"] = push
+		}
+		matched, err := h.repo.UpdateWhere(r.Context(), id, cond, update)
+		if err != nil {
+			httpx.Error(w, http.StatusInternalServerError, "db_error", "update failed", nil)
+			return
+		}
+		if !matched {
+			httpx.Error(w, http.StatusConflict, "dependencies_changed", "dependencies changed, reload the task and retry", nil)
+			return
+		}
+	} else if err := h.repo.Update(r.Context(), id, set, push); err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "update failed", nil)
 		return
 	}

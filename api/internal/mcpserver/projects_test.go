@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -204,5 +205,68 @@ func TestCreateProject(t *testing.T) {
 	}
 	if e := NewTools(fixtureService(), "https://ops.test").CreateProject(ctx, CreateProjectIn{Slug: "x"}); e.Error != ErrUnavailable {
 		t.Fatalf("no writer → unavailable, got %q", e.Error)
+	}
+}
+
+func (f fakeProjects) GetProject(_ context.Context, _ *httpx.Claims, id string) (ProjectDetail, error) {
+	for _, p := range f {
+		if p.ID == id {
+			return ProjectDetail{Project: p}, nil
+		}
+	}
+	return ProjectDetail{}, &WriteError{Status: 404}
+}
+
+type detailSource struct {
+	fakeProjects
+	detail ProjectDetail
+}
+
+func (s detailSource) GetProject(_ context.Context, c *httpx.Claims, id string) (ProjectDetail, error) {
+	if id != s.detail.ID || c.Email != "ops@example.com" {
+		return ProjectDetail{}, &WriteError{Status: 404}
+	}
+	return s.detail, nil
+}
+
+func TestProjectDetailAndPatch(t *testing.T) {
+	ctx := callerCtx("ops@example.com", "Ops")
+	item := Project{ID: "i", Slug: "launch", Name: "Release", Kind: "initiative", ParentID: "p"}
+	src := detailSource{fakeProjects{item, {ID: "p", Kind: "product", Slug: "platform"}}, ProjectDetail{
+		Project: item, Description: "Plan", Why: "Growth", SuccessCriteria: "Live", StartDate: "2027-01-02", EndDate: "2027-02-01", Priority: "high",
+		Links: []map[string]any{{"url": "https://docs.example.com"}}, Tags: []string{"team"},
+		Responsible: []map[string]any{{"email": "ops@example.com"}}, Participants: []map[string]any{{"email": "dev@example.com"}}, Summary: map[string]any{"total": 2},
+	}}
+	w := &fakeProjectWriter{}
+	tl := writeTools(newFakeWriter()).WithProjects(src).WithProjectWriter(w)
+	for _, ref := range []string{"LAUNCH", "Release"} {
+		e := tl.GetProject(ctx, ref)
+		if e.Error != "" || e.Key != "i" || e.Name != "Release" {
+			t.Fatalf("read: %+v", e)
+		}
+		for k, v := range map[string]string{"product": "platform", "parentId": "p", "priority": "high", "description": "Plan", "why": "Growth", "successCriteria": "Live", "startDate": "2027-01-02", "endDate": "2027-02-01"} {
+			if e.Meta[k] != v {
+				t.Errorf("%s = %q", k, e.Meta[k])
+			}
+		}
+		if e.Sections["summary"][0]["total"] != 2 || e.Sections["responsible"][0]["email"] != "ops@example.com" || e.Sections["participants"][0]["email"] != "dev@example.com" || e.Sections["links"][0]["url"] != "https://docs.example.com" || e.Sections["tags"][0]["tag"] != "team" {
+			t.Errorf("sections: %v", e.Sections)
+		}
+	}
+	src.fakeProjects = src.fakeProjects[:1]
+	e := tl.WithProjects(src).GetProject(ctx, "launch")
+	if _, ok := e.Meta["parentId"]; ok || e.Meta["product"] != "" || tl.GetProject(ctx, "platform").Error != ErrNotFound {
+		t.Fatalf("hidden parent: %+v", e)
+	}
+	src.fakeProjects = src.fakeProjects[:2]
+	in := UpdateProjectIn{Project: "launch", Name: "New", Description: "Plan", Why: "Growth", SuccessCriteria: "Live", StartDate: "2027-01-02", EndDate: "2027-02-01", Product: "platform", Tags: []string{"team"}, Links: []ProjectLink{{URL: "https://docs.example.com"}}}
+	want := map[string]any{"name": "New", "description": "Plan", "why": "Growth", "successCriteria": "Live", "startDate": "2027-01-02", "endDate": "2027-02-01", "parentId": "p", "tags": in.Tags, "links": in.Links}
+	if e := tl.WithProjects(src).UpdateProject(ctx, in); e.Error != "" || !reflect.DeepEqual(w.body, want) {
+		t.Fatalf("patch: %v %v", e, w.body)
+	}
+	clear := UpdateProjectIn{Project: "launch", Description: "none", Why: "none", SuccessCriteria: "none", StartDate: "none", EndDate: "none", Product: "none", Tags: []string{}, Links: []ProjectLink{}}
+	want = map[string]any{"description": "", "why": "", "successCriteria": "", "startDate": "", "endDate": "", "parentId": "", "tags": []string{}, "links": []ProjectLink{}}
+	if e := tl.UpdateProject(ctx, clear); e.Error != "" || !reflect.DeepEqual(w.body, want) {
+		t.Fatalf("clear: %v %v", e, w.body)
 	}
 }

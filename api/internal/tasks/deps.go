@@ -9,6 +9,14 @@ import (
 	"github.com/ruslan-hut/ops-core/api/internal/httpx"
 )
 
+type expectedDependenciesKey struct{}
+
+// WithExpectedDependencies makes a replayed PATCH conditional on the list
+// used to merge hidden dependencies. A concurrent edit must trigger a retry.
+func WithExpectedDependencies(ctx context.Context, ids []string) context.Context {
+	return context.WithValue(ctx, expectedDependenciesKey{}, slices.Clone(ids))
+}
+
 // depWalkCap bounds the dep-graph traversal so a malformed cycle
 // (shouldn't be possible after validation, but defence in depth)
 // can't run the goroutine into a wall.

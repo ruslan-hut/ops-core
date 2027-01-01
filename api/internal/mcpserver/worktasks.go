@@ -322,8 +322,13 @@ func (t *Tools) workTaskEnvelope(ctx context.Context, task tasks.Task) Envelope 
 			}
 		}
 	}
-	if len(task.DependsOn) > 0 {
-		meta["dependsOn"] = strings.Join(task.DependsOn, ", ")
+	if c, ok := httpx.FromContext(ctx); ok && t.tasks != nil && len(task.DependsOn) > 0 {
+		visible, _, err := t.splitDependencies(ctx, c, task.DependsOn)
+		if err != nil {
+			slog.Error("mcp.work_tasks.dependencies", "err", err)
+		} else if len(visible) > 0 {
+			meta["dependsOn"] = strings.Join(visible, ", ")
+		}
 	}
 	meta["unpacked"] = boolStr(task.IsUnpacked)
 	if task.Closed() {
