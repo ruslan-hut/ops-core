@@ -78,29 +78,13 @@ func (s *Service) CockpitWorkload(ctx context.Context, viewer *httpx.Claims, use
 	now := time.Now()
 	dueSoonCutoff := now.Add(dueSoonHorizon)
 
-	// Pre-bucket tasks by responsible email so we don't N×M-scan.
-	byEmail := map[string][]tasks.Task{}
-	for _, t := range allTasks {
-		if t.Status == tasks.StatusClosed || t.Status == tasks.StatusArchived {
-			continue
-		}
-		seen := map[string]bool{}
-		for _, p := range t.Responsible {
-			e := strings.ToLower(p.Email)
-			if e == "" || seen[e] {
-				continue
-			}
-			seen[e] = true
-			byEmail[e] = append(byEmail[e], t)
-		}
-		if t.OwnerEmail != "" {
-			e := strings.ToLower(t.OwnerEmail)
-			if !seen[e] {
-				byEmail[e] = append(byEmail[e], t)
-			}
+	byEmail := map[string][]*tasks.Task{}
+	for i := range allTasks {
+		t := &allTasks[i]
+		for _, email := range WorkloadAssignees(t) {
+			byEmail[email] = append(byEmail[email], t)
 		}
 	}
-
 	out := make([]PersonWorkload, 0, len(users))
 	for _, u := range users {
 		if !auth.CanViewPerson(viewer, s.personZone(u)) {

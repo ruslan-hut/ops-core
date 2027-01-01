@@ -17,6 +17,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	"github.com/ruslan-hut/ops-core/api/internal/analytics"
 	"github.com/ruslan-hut/ops-core/api/internal/auth"
 	"github.com/ruslan-hut/ops-core/api/internal/httpx"
 	"github.com/ruslan-hut/ops-core/api/internal/mongox"
@@ -58,6 +59,7 @@ type planEnv struct {
 	t      *testing.T
 	repo   *projects.Repo
 	tasks  *tasks.Repo
+	users  *auth.Repo
 	bus    *busSpy
 	routes http.Handler
 }
@@ -90,7 +92,9 @@ func newPlanEnv(t *testing.T) *planEnv {
 		t.Fatal(err)
 	}
 	e := &planEnv{t: t, repo: projects.NewRepo(db), tasks: tasks.NewRepo(db), bus: &busSpy{}}
-	h := projects.NewHandler(e.repo, e.tasks, e.bus)
+	e.users = auth.NewRepo(db)
+	workload := analytics.NewHandler(analytics.NewService(e.tasks, nil), e.users)
+	h := projects.NewHandler(e.repo, e.tasks, e.bus).WithWorkload(workload.WorkloadEmails, time.UTC)
 	r := chi.NewRouter()
 	h.RoutePlan(r)
 	r.Get("/projects", h.List)
