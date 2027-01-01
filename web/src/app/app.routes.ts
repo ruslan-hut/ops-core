@@ -229,6 +229,10 @@ export const routes: Routes = [
       },
       // Static segments ahead of projects/:id, which would take them for an id.
       {
+        path: 'projects/map',
+        loadComponent: () => import('./features/projects/project-map').then((m) => m.ProjectMapComponent)
+      },
+      {
         path: 'projects/materials',
         loadComponent: () =>
           import('./features/projects/materials.component').then((m) => m.MaterialsComponent)

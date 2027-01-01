@@ -4,6 +4,8 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+- Projects now has a read-only map with milestones by direction, related projects and recent decisions.
+
 ### Added — project map, the data behind it
 
 - A project has a direction, a mode (focus, paused, retiring with a date) and up
