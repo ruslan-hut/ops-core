@@ -45,6 +45,7 @@ const (
 // RoutePlan registers the map's routes. Mount it ahead of /projects/{id}.
 func (h *Handler) RoutePlan(r chi.Router) {
 	r.Get("/projects/map", h.Map)
+	r.Get("/projects/conflicts", h.Conflicts)
 	r.Post("/projects/relations", h.CreateRelation)
 	r.Patch("/projects/relations/{rid}", h.PatchRelation)
 	r.Delete("/projects/relations/{rid}", h.DeleteRelation)

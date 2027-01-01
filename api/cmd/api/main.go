@@ -476,6 +476,8 @@ func main() {
 		}
 	}()
 
+	analyticsH := analytics.NewHandler(analytics.NewService(taskRepo, bpRepo).WithOrgTree(orgResolver), authRepo)
+	projectsH := projects.NewHandler(projectsRepo, taskRepo, hub).WithOrgTree(orgResolver).WithDocuments(docRepo).WithWorkload(analyticsH.WorkloadEmails, loc)
 	// Time logged on tasks over a period: one's own, a person one answers
 	// for, a lead's whole team. Same reporting line as /team/my.
 	timeReportH := timereport.NewHandler(taskRepo, userH, authRepo, projectNames(projectsRepo), loc)
@@ -583,7 +585,7 @@ func main() {
 		mcpTools = mcpserver.NewTools(wikiSvc, cfg.PublicURL).
 			WithLegacy(legacyTools).
 			WithGroups(func() mcpserver.Groups { return mcpserver.Groups(mcpGroups()) })
-		projectReplay := newMCPProjectWriter(projects.NewHandler(projectsRepo, taskRepo, hub).WithOrgTree(orgResolver))
+		projectReplay := newMCPProjectWriter(projectsH)
 		mcpTools.WithTasks(mcpTaskAdapter{repo: taskRepo, org: orgResolver}).
 			WithProjects(mcpProjectAdapter{repo: projectsRepo, routes: projectReplay.routes}).
 			WithPeople(newMCPPeopleDirectory(userH)).
@@ -685,7 +687,6 @@ func main() {
 			graphImportH.WithDrive(graph.NewDriveFetcher(folder, creds))
 		}
 	}
-	analyticsH := analytics.NewHandler(analytics.NewService(taskRepo, bpRepo).WithOrgTree(orgResolver), authRepo)
 	reportsH := reports.NewHandler(reports.NewService(taskRepo, bpRepo).WithOrgTree(orgResolver), loc)
 	dashH := dashboard.NewHandler(dashboard.NewService(taskRepo, bpRepo, bpCandidates)).
 		WithOrgTree(orgResolver).
@@ -700,7 +701,6 @@ func main() {
 	pbRunRepo := playbooks.NewRunRepo(db.DB)
 	pbH := playbooks.NewHandler(pbRepo, pbRunRepo, hub, taskRepo, orgResolver).
 		WithTaskPurger(taskH.PurgeTasks)
-	projectsH := projects.NewHandler(projectsRepo, taskRepo, hub).WithOrgTree(orgResolver).WithDocuments(docRepo)
 	audienceH := audience.NewHandler(taskRepo, projectsRepo, audienceOrg{orgResolver}, audiencePeople{authRepo})
 	sectionsH := sections.NewHandler(sectionsSvc, func(id string) (string, bool) {
 		u, ok := orgResolver.Tree().Lookup(id)

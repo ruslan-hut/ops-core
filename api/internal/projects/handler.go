@@ -30,6 +30,7 @@ type Broadcaster interface {
 // project is deleted. Declared as an interface so the projects
 // package doesn't pull the whole tasks package's surface area.
 type TaskReader interface {
+	ConflictTasks(ctx context.Context, q tasks.Query) ([]tasks.Task, error)
 	ListByProjectID(ctx context.Context, projectID string) ([]tasks.Task, error)
 	Page(ctx context.Context, q tasks.Query, p tasks.ListPage) (tasks.TaskPage[tasks.Task], error)
 	Tally(ctx context.Context, q tasks.Query, now time.Time) (tasks.Tally, error)
@@ -40,10 +41,12 @@ type TaskReader interface {
 }
 
 type Handler struct {
-	repo  *Repo
-	tasks TaskReader
-	bus   Broadcaster
-	org   tasks.UnitLookup // nil-safe; without it units are not resolved
+	workload workloadEmails
+	loc      *time.Location
+	repo     *Repo
+	tasks    TaskReader
+	bus      Broadcaster
+	org      tasks.UnitLookup // nil-safe; without it units are not resolved
 	// tree scopes the project's task list as GET /tasks does
 	// (tasks.VisibilityFor); nil narrows it to what the token grants.
 	tree tasks.OrgTree

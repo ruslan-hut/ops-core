@@ -359,6 +359,11 @@ func CurrentGrants(src GrantSource) func(http.Handler) http.Handler {
 	}
 }
 
+// IsSystemAdminOrChief reports whether the caller can read management endpoints.
+func (c *Claims) IsSystemAdminOrChief() bool {
+	return c != nil && (c.IsSystemAdmin() || c.IsChief() || c.IsTeamLead())
+}
+
 // RequireSystemAdminOrChief gates endpoints visible to the management tier —
 // system admins, anyone who heads an org unit, and team leads, whose team is
 // their whole department. Used for /users (read-only), /org/tree,
@@ -375,7 +380,7 @@ func RequireSystemAdminOrChief(next http.Handler) http.Handler {
 			Error(w, http.StatusUnauthorized, "no_claims", "auth required", nil)
 			return
 		}
-		if !c.IsSystemAdmin() && !c.IsChief() && !c.IsTeamLead() {
+		if !c.IsSystemAdminOrChief() {
 			Error(w, http.StatusForbidden, "forbidden", "admin, unit head or team lead required", nil)
 			return
 		}
