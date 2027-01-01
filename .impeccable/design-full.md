@@ -196,7 +196,9 @@ its content in the main column and its properties in a 340px column that
 stays below the pinned header while scrolling. Tall panels scroll internally.
 On a narrow page properties follow the content in normal flow. Actions past
 the second are behind a More menu. Text
-is capped at 48rem.
+is capped at 48rem. On wide pages, `.ds-record--reading` centers the text
+and reference column together with a 1.5rem gap. The wiki guide uses a
+41rem text track.
 
 A summary is a strip of figures over a grid of blocks, 420px at least each. A
 form keeps its fields to 44rem with its properties and actions in a 340px column

@@ -50,7 +50,7 @@ import { WikiSectionsComponent } from './wiki-sections.component';
         </div>
       }
       @if (doc(); as d) {
-        <div class="ds-record" [class.wd__wide]="page.wide()">
+        <div class="ds-record ds-record--reading" [class.wd__wide]="page.wide()">
           @if (contents().length) {
             <nav class="ds-record__side wd__toc" [attr.aria-label]="'wiki.guide.contents' | translate">
               @if (page.wide()) {
@@ -93,7 +93,8 @@ import { WikiSectionsComponent } from './wiki-sections.component';
     </ds-page>
   `,
   styles: [`
-    .wd__text { max-width: 41rem; grid-column: 1; }
+    .ds-record--reading { --reading-width: 41rem; }
+    .wd__text { max-width: var(--reading-width); grid-column: 1; }
     /* A narrow desktop keeps the shell's floating creation button. */
     @media (min-width: 768px) {
       .ds-record:not(.wd__wide) .wd__text { margin-inline-end: 3rem; }

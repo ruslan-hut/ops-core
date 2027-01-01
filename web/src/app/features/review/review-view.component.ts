@@ -39,7 +39,7 @@ import { ReviewCountsComponent } from './review-counts.component';
   template: `
     <ds-page [heading]="view()?.document?.title ?? ''" [back]="{ label: 'review.title' | translate, link: '/review', query: query() }">
       @if (view(); as v) {
-        <div class="ds-record">
+        <div class="ds-record ds-record--reading">
         <div class="ds-record__main">
           <div class="rr__text">
           @if (taskState() === 'loading') {

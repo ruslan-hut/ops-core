@@ -671,6 +671,7 @@
     "northStar": "Refined editorial",
     "overview": "Warm paper neutrals, a single burnt-orange signal and quiet type: the page recedes and the person's work stands out.",
     "keyCharacteristics": [
+      "Wide reading layouts center a 48rem text track (41rem for the wiki guide) and a 340px reference column with a 1.5rem gap.",
       "Regions are told apart by surface value, not by lines.",
       "One accent; every other hue has a fixed meaning (status, priority, domain, colour mark).",
       "Every screen works from 360px."

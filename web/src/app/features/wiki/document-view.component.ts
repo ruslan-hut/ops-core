@@ -76,7 +76,7 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
         </div>
       }
       @if (doc(); as d) {
-        <div class="ds-record">
+        <div class="ds-record ds-record--reading">
         <div class="ds-record__main">
         @if (readsOpen() && closed(d)) {
           <ds-card padding="md">

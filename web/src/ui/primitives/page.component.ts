@@ -174,6 +174,10 @@ export function paneWidth(area: number): number {
        column; narrower, the column follows the content. */
     .ds-record { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem 1.5rem; align-items: start; }
     .ds-page--wide > .ds-page__col > .ds-record { grid-template-columns: minmax(0, 1fr) 340px; }
+    .ds-page--wide > .ds-page__col > .ds-record--reading {
+      grid-template-columns: minmax(0, var(--reading-width, 48rem)) 340px;
+      justify-content: center;
+    }
     .ds-record__main, .ds-record__side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
     /* Keep the properties beside the record. Allow for the pinned title,
        the bottom quick-create button and a little space for card shadows. */
