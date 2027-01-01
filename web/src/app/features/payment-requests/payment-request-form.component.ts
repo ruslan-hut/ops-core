@@ -181,7 +181,7 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
             <span>{{ 'paymentRequests.form.unavailable.' + blocked() | translate }}</span>
             @if (unavailableMessage()) { <span class="prf__onec">{{ unavailableMessage() }}</span> }
             @if (!noRight()) {
-              <ds-button variant="secondary" size="sm" (click)="loadContext()">{{ 'common.retry' | translate }}</ds-button>
+              <ds-button variant="secondary" size="sm" (click)="loadForm()">{{ 'common.retry' | translate }}</ds-button>
             }
           </div>
         </ds-card>
@@ -320,13 +320,23 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
           <div class="prf__form">
             <div class="prf__field" [dsFieldHelp]="'fieldHelp.paymentRequest.files' | translate">
               <span class="prf__label">{{ 'paymentRequests.form.field.files' | translate }}<ds-help-tip /></span>
-              <ds-file-drop [scope]="fileScope" [scopeRef]="draft()?.id ?? ''" [files]="files()"
+              @if (filesState() === 'failed') {
+                <div class="prf__banner">
+                  <span class="prf__error" role="alert">{{ 'paymentRequests.form.filesFailed' | translate }}</span>
+                  <ds-button variant="secondary" size="sm" [ariaLabel]="'paymentRequests.form.retryFiles' | translate"
+                             (click)="loadFiles()">{{ 'common.retry' | translate }}</ds-button>
+                </div>
+              } @else if (filesState() === 'loading') {
+                <span role="status">{{ 'common.loading' | translate }}</span>
+              } @else {
+                <ds-file-drop [scope]="fileScope" [scopeRef]="draft()?.id ?? ''" [files]="files()"
                             [currentUserEmail]="session.user()?.email || ''"
                             [disabled]="!editable()" [camera]="true" [accept]="fileAccept"
                             [hint]="'paymentRequests.form.filesHint' | translate"
                             [prepare]="prepareUpload"
                             (uploaded)="onUploaded($event)" (deleted)="onDeleted($event)"
                             (pendingChange)="uploading.set($event)" />
+              }
               @if (filesProblem(); as p) { <p class="prf__error">{{ 'paymentRequests.form.filesLimit.' + p | translate }}</p> }
               @if (filesError(); as e) { <p class="prf__error">{{ e }}</p> }
             </div>
@@ -516,7 +526,13 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
                            [placeholder]="(payMethodsLoading() ? 'common.loading' : 'paymentRequests.form.pick') | translate"
                            [ngModel]="payMethod()" (ngModelChange)="pickPayMethod($event)" />
                 @if (err('payMethod'); as e) { <p class="prf__error">{{ e }}</p> }
-                @if (payMethodsFailed()) { <p class="prf__error">{{ payMethodsFailed() }}</p> }
+                @if (payMethodsFailed()) {
+                  <div class="prf__banner">
+                    <span class="prf__error" role="alert">{{ payMethodsFailed() }}</span>
+                    <ds-button variant="secondary" size="sm" [ariaLabel]="'paymentRequests.form.retryMethods' | translate"
+                               (click)="loadPayMethods(false)">{{ 'common.retry' | translate }}</ds-button>
+                  </div>
+                }
               </div>
             }
 
@@ -658,8 +674,15 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
         @if (editable()) {
           <div class="ds-form__side">
           <div class="ds-form__bar">
+            @if (saveFailed()) {
+              <div class="prf__retry">
+                <span class="prf__error" role="alert">{{ 'paymentRequests.form.saveFailed' | translate }}</span>
+                <ds-button variant="secondary" size="sm" [ariaLabel]="'paymentRequests.form.retrySave' | translate"
+                           [disabled]="!!busy() || autosaving()" (click)="autosave()">{{ 'common.retry' | translate }}</ds-button>
+              </div>
+            }
             @if (draft()) {
-              <ds-button variant="ghost" [loading]="busy() === 'delete'" [disabled]="!!busy()" (click)="remove()">
+              <ds-button variant="ghost" [loading]="busy() === 'delete'" [disabled]="!!busy() || autosaving()" (click)="remove()">
                 <ds-icon ds-button-leading name="delete" [size]="18" />
                 {{ 'paymentRequests.form.delete' | translate }}
               </ds-button>
@@ -692,13 +715,14 @@ function pickOf(item: ChoiceItem | undefined): Pick | null {
     .prf__value { font-size: 0.875rem; color: var(--text-primary); }
     .prf__amount { max-width: 16rem; }
     .prf__currency { font-size: 0.8125rem; color: var(--text-muted); white-space: nowrap; }
-    .prf__error { margin: 0; font-size: 0.8125rem; color: var(--status-blocked-fg); }
+    .prf__error { margin: 0; font-size: 0.8125rem; color: var(--status-blocked-fg); overflow-wrap: anywhere; }
     .prf__link { align-self: flex-start; }
     .prf__muted { font-size: 0.8125rem; color: var(--text-secondary); }
     .prf__url { font-size: 0.8125rem; color: var(--accent); overflow-wrap: anywhere; }
     .prf__onec { font-size: 0.8125rem; color: var(--text-primary); overflow-wrap: anywhere; }
     .prf__list { margin: 0.25rem 0 0; padding-left: 1.125rem; display: flex; flex-direction: column; gap: 0.25rem; }
     .prf__banner { display: flex; align-items: flex-start; gap: 0.75rem; }
+    .prf__retry { display: flex; flex: 1 0 100%; align-items: center; justify-content: space-between; gap: 0.5rem; }
     .prf__banner-text { display: flex; flex-direction: column; gap: 0.25rem; flex: 1; min-width: 0; font-size: 0.875rem; }
     .prf__banner-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
     .prf__banner--done > ds-icon { color: var(--status-done-fg); }
@@ -774,6 +798,7 @@ export class PaymentRequestFormComponent implements OnInit {
   /** Files still on their way up; Send waits for them. */
   protected readonly uploading = signal(0);
   protected readonly files = signal<DsFileMeta[]>([]);
+  protected readonly filesState = signal<'loading' | 'failed' | 'ready'>('ready');
   /** What the draft's files, its ZIP archives' included, were read into. */
   protected readonly archive = signal<ArchiveView | null>(null);
   protected readonly archiveShown = computed(() => {
@@ -923,6 +948,8 @@ export class PaymentRequestFormComponent implements OnInit {
    * or a typed value cannot be right. 1C checks again on send.
    */
   protected readonly sendBlock = computed(() => {
+    if (this.autosaving() || this.filesState() === 'loading') return 'common.loading';
+    if (this.filesState() === 'failed') return 'paymentRequests.form.filesFailed';
     // Typed values not checked yet: wait for the answer rather than trust an old one.
     if ((this.supplierKey() && !this.supplierCurrent()) || (this.ibanKey() && !this.ibanCurrent())) {
       return 'paymentRequests.supplier.checking';
@@ -1170,7 +1197,8 @@ export class PaymentRequestFormComponent implements OnInit {
   private destroyed = false;
   /** The fields as last saved or loaded; null until the form has settled, so loading is no edit. */
   private settled: string | null = null;
-  private autosaving = false;
+  protected readonly autosaving = signal(false);
+  protected readonly saveFailed = signal(false);
   private readonly fieldsKey = computed(() => JSON.stringify(this.fields()));
   private readonly autosaveSub = toObservable(this.fieldsKey).pipe(
     debounceTime(AUTOSAVE_MS),
@@ -1194,17 +1222,19 @@ export class PaymentRequestFormComponent implements OnInit {
       this.warehouseSearch.dispose();
       this.accountSearch.dispose();
     });
+    this.loadForm();
+  }
+
+  protected loadForm(): void {
     const id = this.id();
-    if (id) {
+    if (id && !this.draft()) {
+      this.loading.set(true);
       this.store.get(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: (d) => {
           this.hydrate(d);
           this.settled = this.fieldsKey();
           this.loadContext();
-          this.store.files(d.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-            next: (fs) => this.loadedFiles(fs ?? []),
-            error: () => this.loadedFiles([]),
-          });
+          this.loadFiles();
         },
         error: (err: HttpErrorResponse) => {
           if (err.status === 404) {
@@ -1229,7 +1259,7 @@ export class PaymentRequestFormComponent implements OnInit {
         this.unavailable.set(null);
         this.unavailableMessage.set('');
         this.loading.set(false);
-        this.preselectCash();
+        if (!this.draft()) this.preselectCash();
         // A new form opened with the default desk is not a draft yet: the
         // first thing the author does makes it one.
         if (this.settled === null) this.settled = this.fieldsKey();
@@ -1302,7 +1332,18 @@ export class PaymentRequestFormComponent implements OnInit {
   }
 
   /** The draft's files arrive after its fields: they are what its errors were about. */
+  protected loadFiles(): void {
+    const id = this.draft()?.id;
+    if (!id || this.filesState() === 'loading') return;
+    this.filesState.set('loading');
+    this.store.files(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (fs) => this.loadedFiles(fs ?? []),
+      error: () => this.filesState.set('failed'),
+    });
+  }
+
   private loadedFiles(fs: DsFileMeta[]): void {
+    this.filesState.set('ready');
     this.files.set(fs);
     const files = untracked(this.fieldValues)['files'];
     this.errorsAt.update((at) => ({ ...at, files }));
@@ -1429,7 +1470,7 @@ export class PaymentRequestFormComponent implements OnInit {
   }
 
   /** 1C's pay methods for the recipient; one only is picked for the author. */
-  private loadPayMethods(autoPick: boolean): void {
+  protected loadPayMethods(autoPick: boolean): void {
     const a = this.analytics();
     const ownerType = this.draftAnalyticsType();
     if (!a || !ownerType) return;
@@ -1563,28 +1604,32 @@ export class PaymentRequestFormComponent implements OnInit {
    * what changed while it ran is saved after it. `now` skips the pause — the
    * author is leaving.
    */
-  private autosave(now = false): void {
-    if (this.settled === null || this.autosaving || this.busy() || !untracked(this.editable)) return;
+  protected autosave(now = false): void {
+    if (this.settled === null || this.autosaving() || this.busy() || !untracked(this.editable)) return;
     const key = untracked(this.fieldsKey);
-    if (key === this.settled) return;
+    if (key === this.settled) {
+      this.saveFailed.set(false);
+      return;
+    }
     if (!now && this.destroyed) return;
-    this.autosaving = true;
+    this.autosaving.set(true);
     const done = (d?: Draft) => {
-      this.autosaving = false;
+      this.autosaving.set(false);
       // The draft as saved, but the errors of a refused Send stay on screen
       // until their own field is edited (liveErrors), not until any edit.
       if (d && !this.destroyed) this.draft.set(d);
-      if (!this.destroyed) this.autosave();
+      if (key !== this.fieldsKey()) this.autosave(this.destroyed);
     };
     // Not tied to the component: a save started on the way out still lands.
     this.persist().subscribe({
       next: (d) => {
         this.settled = key;
+        this.saveFailed.set(false);
         done(d);
       },
       error: (err: HttpErrorResponse) => {
         // Not retried in a loop: the next edit tries again.
-        this.settled = key;
+        this.saveFailed.set(true);
         if (!this.destroyed) this.failed(err, 'paymentRequests.form.saveFailed');
         done();
       },
@@ -1632,6 +1677,7 @@ export class PaymentRequestFormComponent implements OnInit {
     this.persist().pipe(
       switchMap((d) => {
         this.settled = key;
+        this.saveFailed.set(false);
         this.apply(d);
         return this.store.send(d.id);
       }),
@@ -1696,13 +1742,13 @@ export class PaymentRequestFormComponent implements OnInit {
 
   protected async remove(): Promise<void> {
     const d = this.draft();
-    if (!d || this.busy()) return;
+    if (!d || this.busy() || this.autosaving()) return;
     const ok = await this.dialogs.ask({
       message: this.translate.instant(d.status === 'dispute' ? 'paymentRequests.form.dispute.deleteConfirm' : 'paymentRequests.form.deleteConfirm'),
       confirmLabel: this.translate.instant('common.delete'),
       danger: true,
     });
-    if (!ok || this.destroyed) return;
+    if (!ok || this.destroyed || this.autosaving()) return;
     this.busy.set('delete');
     this.store.remove(d.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
