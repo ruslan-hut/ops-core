@@ -1,5 +1,6 @@
-import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
@@ -13,6 +14,7 @@ import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
 import { DsFilter } from '../../../ui/toolbar-filters';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { bindQueryParams } from '../../core/list-query';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { ProjectsStore } from '../../state/projects.store';
 import { ReviewSummary, ReviewsStore } from '../../state/reviews.store';
 import { ReviewCountsComponent } from './review-counts.component';
@@ -25,7 +27,7 @@ import { ReviewCountsComponent } from './review-counts.component';
 @Component({
   selector: 'op-review-list',
   imports: [
-    DatePipe, RouterLink, TranslateModule,
+    LiveDatePipe, RouterLink, TranslateModule,
     CardComponent, IconComponent, ButtonComponent, PageComponent, SearchBoxComponent, ToolbarComponent,
     ReviewCountsComponent,
   ],
@@ -37,11 +39,17 @@ import { ReviewCountsComponent } from './review-counts.component';
                        [placeholder]="'review.search' | translate" />
       </ds-toolbar>
 
-      @if (loading() && rows().length === 0) {
-        <p class="rv__state">{{ 'common.loading' | translate }}</p>
+      @if (projectsFailed() || optionsFailed()) {
+        <div class="rv__state" role="alert">
+          {{ (projectsFailed() ? 'projects.errors.loadFailed' : 'review.optionsFailed') | translate }}
+          <ds-button variant="secondary" size="sm" [ariaLabel]="'review.retryProjects' | translate" (click)="retryOptions()">{{ 'common.retry' | translate }}</ds-button>
+        </div>
+      }
+      @if (loading()) {
+        <p class="rv__state" role="status">{{ 'common.loading' | translate }}</p>
       } @else if (failed()) {
         <ds-card padding="lg">
-          <div class="rv__state">
+          <div class="rv__state" role="alert">
             <ds-icon name="cloud_off" [size]="32" />
             <span>{{ 'review.loadFailed' | translate }}</span>
             <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
@@ -69,7 +77,7 @@ import { ReviewCountsComponent } from './review-counts.component';
               @for (r of rows(); track r.id) {
                 <tr>
                   <td>
-                    <a class="rv__link" [routerLink]="['/review', r.id]">{{ r.title }}</a>
+                    <a class="rv__link" [routerLink]="['/review', r.id]" queryParamsHandling="preserve">{{ r.title }}</a>
                     @if (r.summary) { <div class="rv__sub">{{ r.summary }}</div> }
                   </td>
                   <td class="rv__sub ds-table__p2">{{ projectNames(r) || '—' }}</td>
@@ -84,7 +92,7 @@ import { ReviewCountsComponent } from './review-counts.component';
         <ul class="rv__mobile">
           @for (r of rows(); track r.id) {
             <li>
-              <a class="rv__card" [routerLink]="['/review', r.id]">
+              <a class="rv__card" [routerLink]="['/review', r.id]" queryParamsHandling="preserve">
                 <span class="rv__card-title">{{ r.title }}</span>
                 <op-review-counts [counts]="r.counts" />
                 <span class="rv__sub">
@@ -117,7 +125,7 @@ import { ReviewCountsComponent } from './review-counts.component';
       transition: box-shadow var(--motion-fast) var(--motion-ease);
     }
     .rv__card:hover { box-shadow: var(--shadow-card-hover); }
-    .rv__card-title { font-weight: 500; color: var(--accent); }
+    .rv__card-title { font-weight: 500; color: var(--accent-soft-fg); }
     @media (min-width: 768px) {
       .rv__desktop { display: block; }
       .rv__mobile { display: none; }
@@ -158,46 +166,86 @@ export class ReviewListComponent {
   });
 
   private searchTimer?: ReturnType<typeof setTimeout>;
-  private generation = 0;
+  private request?: Subscription;
+  private optionsRequest?: Subscription;
+  private optionsLoaded = false;
+  protected readonly optionsFailed = signal(false);
+
+  protected readonly projectsFailed = signal(false);
+
+  protected loadProjects(): void {
+    this.projectsFailed.set(false);
+    this.projects.load().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      error: () => this.projectsFailed.set(true),
+    });
+  }
 
   constructor() {
     bindQueryParams([
       { key: 'q', get: () => this.search(), set: (v) => this.search.set(v) },
       { key: 'project', get: () => this.project(), set: (v) => this.project.set(v) },
     ]);
-    if (this.projects.projects().length === 0) this.projects.load().subscribe({ error: () => {} });
+    if (this.projects.projects().length === 0) this.loadProjects();
     this.destroyRef.onDestroy(() => clearTimeout(this.searchTimer));
     effect(() => {
       this.project();
       this.search();
-      untracked(() => this.load());
+      if (!this.searchTimer) untracked(() => this.load());
     });
   }
 
   /** Typing waits for a pause, so each keystroke is not a request. */
   protected setSearch(text: string): void {
     clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => this.search.set(text), 300);
+    this.request?.unsubscribe();
+    this.loading.set(true);
+    this.search.set(text);
+    this.searchTimer = setTimeout(() => {
+      this.searchTimer = undefined;
+      this.load();
+    }, 300);
   }
 
   protected load(): void {
-    const generation = ++this.generation;
+    this.request?.unsubscribe();
     const unfiltered = !this.filtered();
     this.loading.set(true);
     this.failed.set(false);
-    this.store.list({ projectId: this.project(), search: this.search() }).subscribe({
+    if (!unfiltered && !this.optionsLoaded && !this.optionsFailed() && (!this.optionsRequest || this.optionsRequest.closed)) this.loadOptions();
+    this.request = this.store.list({ projectId: this.project(), search: this.search() })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (rows) => {
-        if (generation !== this.generation) return;
         this.rows.set(rows);
-        if (unfiltered) this.seenProjects.set(new Set(rows.flatMap((r) => r.projectIds ?? [])));
+        if (unfiltered) {
+          this.optionsRequest?.unsubscribe();
+          this.rememberProjects(rows);
+        }
         this.loading.set(false);
       },
       error: () => {
-        if (generation !== this.generation) return;
         this.failed.set(true);
         this.loading.set(false);
       },
     });
+  }
+
+  private rememberProjects(rows: ReviewSummary[]): void {
+    this.optionsLoaded = true;
+    this.optionsFailed.set(false);
+    this.seenProjects.set(new Set(rows.flatMap((r) => r.projectIds ?? [])));
+  }
+
+  private loadOptions(): void {
+    this.optionsFailed.set(false);
+    this.optionsRequest = this.store.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (rows) => this.rememberProjects(rows),
+      error: () => this.optionsFailed.set(true),
+    });
+  }
+
+  protected retryOptions(): void {
+    if (this.projectsFailed()) this.loadProjects();
+    if (this.optionsFailed()) this.loadOptions();
   }
 
   protected projectNames(r: ReviewSummary): string {

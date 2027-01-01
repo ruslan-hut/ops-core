@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { EMPTY, Observable, expand, map, reduce } from 'rxjs';
 
 import { ApiService } from '../core/api.service';
 import { Task } from '../shared/models';
@@ -68,8 +68,24 @@ export class ReviewsStore {
   /** Tasks that link to the report or a section of it, as far as the caller
    *  may see them (GET /tasks is scoped server-side). */
   tasksOf(docId: string): Observable<Task[]> {
-    return this.api.get<Task[]>('/tasks', { wiki_doc: docId, limit: '500' }).pipe(
-      map((rows) => (Array.isArray(rows) ? rows : [])),
+    const limit = 500;
+    const page = (offset: number) => this.api.getWithTotal<Task[]>('/tasks', {
+      wiki_doc: docId, limit: String(limit), offset: String(offset),
+    }).pipe(map(({ items, total }) => {
+      const rows = items ?? [];
+      const next = offset + rows.length;
+      const more = total == null ? rows.length === limit : next < total;
+      if (more && !rows.length) throw new Error('incomplete task list');
+      return { rows, next, more, total };
+    }));
+    return page(0).pipe(
+      expand(({ next, more }) => more ? page(next) : EMPTY),
+      reduce((tasks, { rows, more, total }) => {
+        for (const task of rows) tasks.set(task.id, task);
+        if (!more && total != null && tasks.size < total) throw new Error('incomplete task list');
+        return tasks;
+      }, new Map<string, Task>()),
+      map((tasks) => [...tasks.values()]),
     );
   }
 }

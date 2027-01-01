@@ -275,7 +275,7 @@ export class FilterSheetComponent {
     .ds-ft__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .ds-ft__btn--on {
       background: var(--accent-soft);
-      color: var(--accent);
+      color: var(--accent-soft-fg);
       border-color: var(--accent);
     }
     /* Reset: an icon button the size of the toggle on a phone, icon + word from
@@ -284,7 +284,7 @@ export class FilterSheetComponent {
       display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem;
       min-width: 40px; height: 40px; padding: 0 0.5rem;
       background: var(--surface-raised);
-      color: var(--accent);
+      color: var(--accent-soft-fg);
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-md);
       font: inherit; font-size: 0.8125rem; font-weight: 500;

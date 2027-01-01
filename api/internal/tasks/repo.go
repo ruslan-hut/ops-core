@@ -357,7 +357,11 @@ func (r *Repo) List(ctx context.Context, q Query) ([]Task, error) {
 	if q.SortByClosed {
 		return r.aggregate(ctx, q.closedSortPipeline())
 	}
-	opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}})
+	order := bson.D{{Key: "created_at", Value: -1}}
+	if q.WikiDoc != "" {
+		order = append(order, bson.E{Key: "_id", Value: -1})
+	}
+	opts := options.Find().SetSort(order)
 	if q.Limit > 0 {
 		opts.SetLimit(q.Limit)
 	}

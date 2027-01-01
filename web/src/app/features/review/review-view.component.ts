@@ -1,9 +1,8 @@
-import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, Injector, afterNextRender, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { TranslateModule } from '@ngx-translate/core';
-import { map } from 'rxjs';
+import { Subscription, map } from 'rxjs';
 
 import { BadgeComponent } from '../../../ui/primitives/badge.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
@@ -15,6 +14,7 @@ import { QuickCreateService } from '../../core/quick-create.service';
 import { STATUSES, TaskSummary, TaskStatus } from '../../shared/models';
 import { REVIEW_MARK_ICON, docRef, parseDocRef, tasksByAnchor } from '../../shared/review';
 import { DocSection } from '../../state/documents.store';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { ProjectsStore } from '../../state/projects.store';
 import { ReviewOutlineItem, ReviewView, ReviewsStore } from '../../state/reviews.store';
 import { WikiSectionsComponent } from '../wiki/wiki-sections.component';
@@ -31,22 +31,30 @@ import { ReviewCountsComponent } from './review-counts.component';
 @Component({
   selector: 'op-review-view',
   imports: [
-    DatePipe, RouterLink, TranslateModule,
+    LiveDatePipe, RouterLink, TranslateModule,
     BadgeComponent, ButtonComponent, CardComponent, ChipComponent, IconComponent, PageComponent,
     WikiSectionsComponent, ReviewCountsComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ds-page [heading]="view()?.document?.title ?? ''" [back]="{ label: 'review.title' | translate, link: '/review' }">
+    <ds-page [heading]="view()?.document?.title ?? ''" [back]="{ label: 'review.title' | translate, link: '/review', query: query() }">
       @if (view(); as v) {
         <div class="ds-record">
         <div class="ds-record__main">
           <div class="rr__text">
+          @if (taskState() === 'loading') {
+            <p class="rr__state" role="status">{{ 'review.tasksLoading' | translate }}</p>
+          } @else if (taskState() === 'error') {
+            <div class="rr__state" role="alert">
+              {{ 'review.tasksFailed' | translate }}
+              <ds-button size="sm" variant="secondary" (click)="loadTasks()">{{ 'common.retry' | translate }}</ds-button>
+            </div>
+          }
           @if (v.document.summary; as summary) {
-            <p id="rr-summary" class="rr__summary" [class.rr__summary--clamped]="!summaryOpen()">{{ summary }}</p>
-            @if (summary.length > summaryClampAt) {
+            <p #summaryText id="rr-summary" class="rr__summary" [class.rr__summary--clamped]="!summaryOpen()">{{ summary }}</p>
+            @if (summaryOpen() || clipped()) {
               <ds-button class="rr__more" variant="link" size="sm" (click)="toggleSummary()"
-                         [attr.aria-expanded]="summaryOpen()" aria-controls="rr-summary">
+                         [ariaExpanded]="summaryOpen()" aria-controls="rr-summary">
                 {{ (summaryOpen() ? 'common.showLess' : 'review.showSummary') | translate }}
               </ds-button>
             }
@@ -62,6 +70,12 @@ import { ReviewCountsComponent } from './review-counts.component';
               <dd><op-review-counts [counts]="v.outline.counts" /></dd>
               <dt>{{ 'review.col.updated' | translate }}</dt>
               <dd class="ds-tabular">{{ v.document.updatedAt | date: 'd MMM y, HH:mm' }}</dd>
+              @if (projectsFailed()) {
+                <dt>{{ 'review.col.projects' | translate }}</dt>
+                <dd role="alert">{{ 'projects.errors.loadFailed' | translate }}
+                  <ds-button size="sm" variant="link" (click)="loadProjects()">{{ 'common.retry' | translate }}</ds-button>
+                </dd>
+              }
               @if (projectNames(); as names) {
                 <dt>{{ 'review.col.projects' | translate }}</dt>
                 <dd>{{ names }}</dd>
@@ -117,7 +131,7 @@ import { ReviewCountsComponent } from './review-counts.component';
             <ol id="rr-toc-list" class="rr__toc-list" [class.rr__toc-list--open]="tocOpen()">
               @for (item of v.outline.items; track item.anchor) {
                 <li [class]="'rr__toc-item rr__toc-item--' + (item.kind === 'finding' ? 'finding' : 'h' + item.level)">
-                  <a [routerLink]="[]" [fragment]="item.anchor" (click)="goTo(item.anchor)"
+                  <a [routerLink]="[]" queryParamsHandling="preserve" [fragment]="item.anchor" (click)="goTo(item.anchor)"
                      [class.rr__toc-link--active]="item.anchor === fragment()"
                      [attr.aria-current]="item.anchor === fragment() ? 'location' : null" class="rr__toc-link">
                     @if (markIcon(item); as icon) {
@@ -149,7 +163,9 @@ import { ReviewCountsComponent } from './review-counts.component';
                   <span class="rr__task-title">{{ t.title }}</span>
                 </a>
               }
-              <ds-button variant="ghost" size="sm" (click)="createTask(f)">
+              <ds-button variant="ghost" size="sm"
+                         [disabledReason]="taskState() === 'ready' ? null : ((taskState() === 'error' ? 'review.tasksFailed' : 'review.tasksLoading') | translate)"
+                         [disabled]="taskState() !== 'ready'" (click)="createTask(f)">
                 <ds-icon ds-button-leading name="add_task" [size]="16" />
                 {{ 'review.createTask' | translate }}
               </ds-button>
@@ -168,7 +184,7 @@ import { ReviewCountsComponent } from './review-counts.component';
           </p>
         </ds-card>
       } @else {
-        <p class="rr__state">{{ 'common.loading' | translate }}</p>
+        <p class="rr__state" role="status">{{ 'common.loading' | translate }}</p>
       }
     </ds-page>
   `,
@@ -180,7 +196,7 @@ import { ReviewCountsComponent } from './review-counts.component';
     .rr__text { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; max-width: 48rem; }
     /* The contents come before the report they are of. */
     .rr__side { order: -1; }
-    .rr__summary { margin: 0; color: var(--text-secondary); }
+    .rr__summary { overflow-wrap: anywhere; margin: 0; color: var(--text-secondary); }
     .rr__summary--clamped {
       display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
     }
@@ -260,8 +276,11 @@ export class ReviewViewComponent {
   private readonly injector = inject(Injector);
   /** What the overlay created before this screen opened is not ours to show. */
   private readonly createdBefore = this.quickCreate.created()?.seq ?? 0;
-  /** Answers to an earlier report are dropped once another one is asked for. */
-  private generation = 0;
+  private readonly destroyRef = inject(DestroyRef);
+  private reportRequest?: Subscription;
+  private taskRequest?: Subscription;
+  protected readonly query = toSignal(this.route.queryParams, { initialValue: {} });
+  protected readonly taskState = signal<'loading' | 'ready' | 'error'>('loading');
 
   protected readonly id = toSignal(this.route.paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
   protected readonly fragment = toSignal(this.route.fragment, { initialValue: null });
@@ -273,8 +292,8 @@ export class ReviewViewComponent {
   protected readonly tocOpen = signal(false);
   protected readonly summaryOpen = signal(false);
   protected readonly docTasksOpen = signal(false);
-  /** Shorter than this, three lines hold the summary and no toggle is drawn. */
-  protected readonly summaryClampAt = 220;
+  private readonly summaryText = viewChild<ElementRef<HTMLElement>>('summaryText');
+  protected readonly clipped = signal(false);
 
   protected readonly findings = computed(() => (this.view()?.outline.items ?? []).filter((i) => i.kind === 'finding'));
   private readonly findingByIndex = computed(() => new Map(this.findings().map((f) => [f.index, f])));
@@ -297,11 +316,27 @@ export class ReviewViewComponent {
     .filter((n): n is string => !!n)
     .join(', '));
 
+  protected readonly projectsFailed = signal(false);
+
+  protected loadProjects(): void {
+    this.projectsFailed.set(false);
+    this.projects.load().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      error: () => this.projectsFailed.set(true),
+    });
+  }
+
   constructor() {
-    if (this.projects.projects().length === 0) this.projects.load().subscribe({ error: () => {} });
+    if (this.projects.projects().length === 0) this.loadProjects();
     effect(() => {
       const id = this.id();
       untracked(() => this.fetch(id));
+    });
+    effect((cleanup) => {
+      const el = this.summaryText()?.nativeElement;
+      if (!el || this.summaryOpen()) return;
+      const observer = new ResizeObserver(() => this.clipped.set(el.scrollHeight > el.clientHeight));
+      observer.observe(el);
+      cleanup(() => observer.disconnect());
     });
     // A task filed from here appears under its finding without a reload.
     effect(() => {
@@ -322,27 +357,33 @@ export class ReviewViewComponent {
 
   protected fetch(id: string): void {
     if (!id) return;
-    const generation = ++this.generation;
+    this.reportRequest?.unsubscribe();
+    this.taskRequest?.unsubscribe();
+    this.clipped.set(false);
     this.view.set(null);
     this.tasks.set([]);
     this.tocOpen.set(false);
     this.summaryOpen.set(false);
     this.docTasksOpen.set(false);
     this.state.set('loading');
-    this.store.get(id).subscribe({
+    this.reportRequest = this.store.get(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (v) => {
-        if (generation === this.generation) this.view.set(v);
+        this.view.set(v);
+        this.loadTasks();
       },
-      error: (e) => {
-        if (generation === this.generation) this.state.set(e?.status === 404 ? 'notFound' : 'error');
-      },
+      error: (e) => this.state.set(e?.status === 404 ? 'notFound' : 'error'),
     });
-    // A task created while this is on its way stays: the answer is merged in.
-    this.store.tasksOf(id).subscribe({
+  }
+
+  protected loadTasks(): void {
+    this.taskRequest?.unsubscribe();
+    this.taskState.set('loading');
+    this.taskRequest = this.store.tasksOf(this.id()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (tasks) => {
-        if (generation === this.generation) this.tasks.update((list) => mergeTasks(tasks, list));
+        this.tasks.update((list) => mergeTasks(tasks, list));
+        this.taskState.set('ready');
       },
-      error: () => {},
+      error: () => this.taskState.set('error'),
     });
   }
 
@@ -393,12 +434,14 @@ export class ReviewViewComponent {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Clear of the pinned header.
     el.style.scrollMarginTop = 'calc(var(--page-head, 0px) + 1rem)';
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
     el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
   }
 
   protected createTask(f: ReviewOutlineItem): void {
     const d = this.view()?.document;
-    if (!d) return;
+    if (!d || this.taskState() !== 'ready') return;
     this.quickCreate.open({
       title: f.text,
       linkedProjectId: d.projectIds?.[0],
