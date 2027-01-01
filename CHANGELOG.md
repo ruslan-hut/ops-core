@@ -4,6 +4,11 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Fixed — creating tasks
+
+- Quick creation carries edits to the full form without putting task text in the URL. Both forms protect unsaved edits and offer a retry when a directory fails to load.
+- Split tasks keep the selected reviewer on the parent and report partial results. The full form prevents duplicate submissions, clears dependencies when the project changes and retries failed attachments on the saved task.
+
 ### Added — a translation that may be out of date
 
 - When the text of a material's Ukrainian version changes, its other language

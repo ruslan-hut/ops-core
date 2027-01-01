@@ -1,9 +1,11 @@
 import {
-  ChangeDetectionStrategy, Component, ElementRef, HostListener, ViewChild,
+  ChangeDetectionStrategy, Component, ElementRef, viewChild,
   computed, effect, inject, signal,
 } from '@angular/core';
 import { CdkTrapFocus } from '@angular/cdk/a11y';
-import { DatePipe } from '@angular/common';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
+import { CreationDraft, CreationReads, confirmDiscard } from '../tasks/task-creation';
+import { accessErrorText } from '../../core/access-errors';
 import { FormsModule } from '@angular/forms';
 import { NavigationStart, Router } from '@angular/router';
 import { filter } from 'rxjs';
@@ -48,13 +50,13 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
  */
 @Component({
   selector: 'op-quick-create',
-  standalone: true,
-  imports: [CdkTrapFocus, DatePipe, FormsModule, TranslateModule, ButtonComponent, HelpComponent, HelpTipComponent, TooltipDirective, IconComponent, FieldHelpDirective, PersonPickerComponent, SelectComponent],
+  host: { '(document:keydown)': 'onGlobalKey($event)', '(window:beforeunload)': 'beforeUnload($event)' },
+  imports: [CdkTrapFocus, LiveDatePipe, FormsModule, TranslateModule, ButtonComponent, HelpComponent, HelpTipComponent, TooltipDirective, IconComponent, FieldHelpDirective, PersonPickerComponent, SelectComponent],
   template: `
     @if (open()) {
       <div class="qc__scrim" (click)="close()"></div>
       <ds-help topic="task-quick-create" [trigger]="false" [(open)]="helpOpen" />
-      <div class="qc" role="dialog" aria-modal="true"
+      <div class="qc" [attr.inert]="busy() ? '' : null" [attr.aria-busy]="busy()" role="dialog" aria-modal="true"
            [style.--qc-kb]="viewport() ? viewport()!.bottomInset + 'px' : null"
            [style.--qc-vvh]="viewport() ? viewport()!.height + 'px' : null"
            [style.--qc-safe-bottom]="viewport()?.bottomInset ? '0px' : null"
@@ -79,6 +81,15 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
           </button>
         </div>
 
+        @if (reads.failed().length) {
+          <div class="qc__error qc__sources" role="alert">
+            {{ 'createTask.readFailed' | translate }}
+            @for (key of reads.failed(); track key) {
+              <span>{{ ('createTask.source.' + key) | translate }}</span>
+            }
+            <ds-button type="button" size="sm" variant="secondary" (click)="reads.retry()">{{ 'common.retry' | translate }}</ds-button>
+          </div>
+        }
         <!-- Template — first, because picking one fills the title and the
              priority below. Shown only when there is something to pick. -->
         @if (templates.list().length > 0) {
@@ -150,7 +161,7 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
                      itself; the row below stays for the time or a typed
                      date, and the chip reads back the day picked. -->
                 <span class="qc__datechip">
-                  <button type="button" class="qc__chip" [class.qc__chip--on]="deadlineKey() === 'custom'"
+                  <button type="button" class="qc__chip" [attr.aria-pressed]="deadlineKey() === 'custom'" [class.qc__chip--on]="deadlineKey() === 'custom'"
                           (click)="pickDeadline('custom'); openChipCalendar($event)">
                     <ds-icon name="calendar_month" [size]="14" />
                     @if (deadlineKey() === 'custom' && customParsedDate(); as day) {
@@ -165,7 +176,7 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
               } @else {
                 <button type="button"
                         class="qc__chip"
-                        [class.qc__chip--on]="deadlineKey() === p.key"
+                        [attr.aria-pressed]="deadlineKey() === p.key" [class.qc__chip--on]="deadlineKey() === p.key"
                         (click)="pickDeadline(p.key)">
                   {{ ('quickCreate.deadline.' + p.key) | translate }}
                 </button>
@@ -176,7 +187,7 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
         @if (deadlineKey() === 'custom') {
           <div class="qc__row qc__row--custom" [dsFieldHelp]="'fieldHelp.quickCreate.customDeadline' | translate">
             <div class="qc__custom-field">
-              <input type="text" class="qc__custom-date"
+              <input type="text" class="qc__custom-date" [attr.aria-label]="'task.fields.deadline' | translate"
                      [ngModel]="customDeadline()"
                      (ngModelChange)="customDeadline.set($event)"
                      [placeholder]="'quickCreate.deadline.customPlaceholder' | translate"
@@ -218,7 +229,7 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
             <span class="qc__chips-label">{{ 'quickCreate.start.label' | translate }}</span>
             @for (k of startKeys; track k) {
               <button type="button" class="qc__chip"
-                      [class.qc__chip--on]="startKey() === k"
+                      [attr.aria-pressed]="startKey() === k" [class.qc__chip--on]="startKey() === k"
                       (click)="startKey.set(startKey() === k ? 'none' : k)">
                 {{ ('quickCreate.start.' + k) | translate }}
               </button>
@@ -226,7 +237,7 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
             <!-- "Date...": the calendar opens on the chip, the chip reads
                  back the day; clearing it in the calendar means "no start". -->
             <span class="qc__datechip">
-              <button type="button" class="qc__chip" [class.qc__chip--on]="startKey() === 'date'"
+              <button type="button" class="qc__chip" [attr.aria-pressed]="startKey() === 'date'" [class.qc__chip--on]="startKey() === 'date'"
                       [attr.aria-label]="'quickCreate.start.date' | translate"
                       (click)="openChipCalendar($event)">
                 <ds-icon name="calendar_month" [size]="14" />
@@ -260,10 +271,10 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
             <ds-icon name="call_split" [size]="16" class="qc__row-icon" />
             <div class="qc__chips">
               <span class="qc__chips-label">{{ 'taskParts.mode.label' | translate }}</span>
-              <button type="button" class="qc__chip" [class.qc__chip--on]="!split()" (click)="split.set(false)">
+              <button type="button" class="qc__chip" [attr.aria-pressed]="!split()" [class.qc__chip--on]="!split()" (click)="split.set(false)">
                 {{ 'taskParts.mode.together' | translate }}
               </button>
-              <button type="button" class="qc__chip" [class.qc__chip--on]="split()" (click)="split.set(true)">
+              <button type="button" class="qc__chip" [attr.aria-pressed]="split()" [class.qc__chip--on]="split()" (click)="split.set(true)">
                 {{ 'taskParts.mode.split' | translate }}
               </button>
             </div>
@@ -327,11 +338,11 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
             </div>
             <input type="text" class="qc__delegate-input"
                    [dsFieldHelp]="'createTask.hints.why' | translate"
-                   [(ngModel)]="why" name="qcWhy"
+                   [(ngModel)]="why" name="qcWhy" [attr.aria-label]="'task.fields.why' | translate"
                    [placeholder]="'quickCreate.delegate.whyPlaceholder' | translate" />
             <input type="text" class="qc__delegate-input"
                    [dsFieldHelp]="'createTask.hints.successCriteria' | translate"
-                   [(ngModel)]="successCriteria" name="qcCriteria"
+                   [(ngModel)]="successCriteria" name="qcCriteria" [attr.aria-label]="'task.fields.successCriteria' | translate"
                    [placeholder]="'quickCreate.delegate.criteriaPlaceholder' | translate" />
           </div>
         }
@@ -354,7 +365,7 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
             <div class="qc__chips">
               @for (p of priorities; track p.key) {
                 <button type="button" class="qc__chip"
-                        [class.qc__chip--on]="priority === p.key"
+                        [attr.aria-pressed]="priority === p.key" [class.qc__chip--on]="priority === p.key"
                         (click)="priority = p.key">
                   {{ p.labelKey | translate }}
                 </button>
@@ -364,15 +375,15 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
         }
 
         @if (error()) {
-          <div class="qc__error">{{ error() }}</div>
+          <div class="qc__error" role="alert">{{ error() }}</div>
         }
 
         <div class="qc__footer">
-          <button type="button" class="qc__more" (click)="moreOpen.set(!moreOpen())">
+          <button type="button" class="qc__more" [attr.aria-expanded]="moreOpen()" (click)="moreOpen.set(!moreOpen())">
             <ds-icon [name]="moreOpen() ? 'expand_less' : 'expand_more'" [size]="14" />
             {{ (moreOpen() ? 'quickCreate.lessFields' : 'quickCreate.moreFields') | translate }}
           </button>
-          <button type="button" class="qc__full" (click)="openFullForm()">
+          <button type="button" class="qc__full" [disabled]="busy()" (click)="openFullForm()">
             {{ 'quickCreate.fullForm' | translate }}
           </button>
           <ds-button variant="secondary" size="sm"
@@ -653,6 +664,7 @@ import { catchError, concatMap, from, of, tap, toArray } from 'rxjs';
     }
     .qc__delegate-input:focus { border-color: var(--accent); }
 
+    .qc__sources { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
     .qc__error {
       font-size: 0.75rem;
       color: var(--status-blocked-fg);
@@ -743,7 +755,7 @@ export class QuickCreateComponent {
   private readonly router = inject(Router);
   private readonly requests = inject(QuickCreateService);
 
-  @ViewChild('titleInput') private titleInput?: ElementRef<HTMLInputElement>;
+  private readonly titleInput = viewChild<ElementRef<HTMLInputElement>>('titleInput');
 
   /** Opens the overlay whenever anything asks the service for it — which is
    *  how a routed screen reaches it, the shell's template being out of reach
@@ -818,8 +830,8 @@ export class QuickCreateComponent {
       .map(({ id, title, status }) => ({ id, title, status }));
   });
 
-  protected openExisting(id: string): void {
-    this.open.set(false);
+  protected async openExisting(id: string): Promise<void> {
+    if (!await this.close()) return;
     this.router.navigate(['/work', 'board'], { queryParams: { open: id } });
   }
 
@@ -834,22 +846,26 @@ export class QuickCreateComponent {
    *  else the doer's team lead, else nobody — and then whoever does it closes it. */
   protected reviewer: { email: string; name: string }[] = [];
 
-  /** The picked template and what it carries beyond the visible fields
-   *  (description, process placement, steps) — sent on submit, handed to
-   *  the full form by id. */
+  /** Process placement and steps travel with the editable template fields. */
   protected readonly templateId = signal('');
   private templateFields: TemplateTaskFields | null = null;
-  private templatesRequested = false;
-  private projectsRequested = false;
+  protected readonly reads = new CreationReads();
+  private readonly discard = confirmDiscard();
+  private initial = '';
+  private confirming = false;
 
   protected pickTemplate(id: string): void {
     const t = id ? this.templates.list().find((x) => x.id === id) : undefined;
     this.templateId.set(t ? id : '');
+    const previous = this.templateFields;
     this.templateFields = t ? taskFieldsFromTemplate(t) : null;
+    if (!this.description || this.description === previous?.description) {
+      this.description = this.templateFields?.description ?? '';
+    }
     if (!this.templateFields) return;
-    this.title = this.templateFields.title;
+    if (!this.title.trim() || this.title === previous?.title) this.title = this.templateFields.title;
     this.titleS.set(this.title);
-    this.priority = this.templateFields.priority;
+    if (this.priority === 'medium' || this.priority === previous?.priority) this.priority = this.templateFields.priority;
   }
   protected responsible: { email: string; name: string }[] = [];
   protected participants: { email: string; name: string }[] = [];
@@ -1017,7 +1033,6 @@ export class QuickCreateComponent {
   protected readonly meEmail = computed(() => this.session.user()?.email ?? '');
 
   // ---- Global open shortcut: 'C' when nothing is focused ----
-  @HostListener('document:keydown', ['$event'])
   onGlobalKey(e: KeyboardEvent): void {
     if (e.key !== 'c' && e.key !== 'C') return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1036,7 +1051,11 @@ export class QuickCreateComponent {
    *  link, which would otherwise open the wiki underneath it. */
   private readonly closeOnNav = this.router.events
     .pipe(filter((e) => e instanceof NavigationStart), takeUntilDestroyed())
-    .subscribe(() => { if (this.open()) this.close(); });
+    .subscribe((event) => {
+      if (!this.open()) return;
+      if (event.url.split('?')[0] === '/login') this.open.set(false);
+      else void this.close();
+    });
 
   /** Esc closes the overlay — unless the help opened from it is on top;
    *  that modal takes the key and closes itself. */
@@ -1049,6 +1068,7 @@ export class QuickCreateComponent {
   /** Public entry — called by global shortcut, the command palette's
    *  "New task" action, and any floating "+" trigger. */
   show(): void {
+    if (this.busy() || this.open()) return;
     this.resetForm();
     const prefill = this.requests.takePrefill();
     if (prefill) {
@@ -1057,34 +1077,39 @@ export class QuickCreateComponent {
       this.linkedProjectId = prefill.linkedProjectId ?? '';
       this.wikiLinks = prefill.wikiLinks?.slice() ?? [];
     }
+    this.initial = this.snapshot();
     this.open.set(true);
-    // Warm the cache so the duplicate guard has something to match
-    // against even when this is the session's first screen.
-    if (this.tasks.tasks().length === 0) this.tasks.load().subscribe({ error: () => {} });
-    // The directory behind the responsible picker — once per session.
-    this.people.ensureLoaded().subscribe({ error: () => {} });
-    // Once per session: the picker row stays hidden until templates exist.
-    if (!this.templatesRequested && this.templates.list().length === 0) {
-      this.templatesRequested = true;
-      this.templates.load().subscribe({ error: () => {} });
-    }
-    // Same for projects. The overlay lives in the shell and opens over any
-    // screen, so without this the project row is there or not depending on
-    // whether something else happened to load the list — and with it goes the
-    // reach of the project's own people, who are assignable only once the task
-    // is filed under their project.
-    if (!this.projectsRequested && this.projects.projects().length === 0) {
-      this.projectsRequested = true;
-      this.projects.load().subscribe({ error: () => {/* the row stays hidden */} });
-    }
-    // Autofocus title after the view is in the DOM.
-    setTimeout(() => { if (this.titleInput) focusQuietly(this.titleInput.nativeElement); }, 0);
+    if (!this.tasks.tasks().length && !this.tasks.loading()) this.reads.load('tasks', () => this.tasks.load());
+    this.reads.load('people', () => this.people.ensureLoaded());
+    if (!this.templates.list().length) this.reads.load('templates', () => this.templates.load());
+    if (!this.projects.projects().length) this.reads.load('projects', () => this.projects.load());
+    setTimeout(() => {
+      const field = this.titleInput()?.nativeElement;
+      if (field) focusQuietly(field);
+    });
   }
 
-  protected close(): void {
-    if (this.busy()) return;
+  private snapshot(): string {
+    return JSON.stringify([this.title, this.description, this.priority, this.templateId(), this.linkedProjectId,
+      this.why, this.successCriteria, this.responsible, this.participants, this.reviewer, this.deadlineKey(),
+      this.customDeadline(), this.startKey(), this.startDateValue(), this.split(), this.partTitles(), this.partDues()]);
+  }
+
+  protected beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.open() && (this.busy() || this.snapshot() !== this.initial)) event.preventDefault();
+  }
+
+  protected async close(): Promise<boolean> {
+    if (this.busy() || this.confirming) return false;
+    if (this.snapshot() !== this.initial) {
+      this.confirming = true;
+      const leave = await this.discard();
+      this.confirming = false;
+      if (!leave) return false;
+    }
     this.open.set(false);
     this.error.set(null);
+    return true;
   }
 
   private resetForm(): void {
@@ -1155,25 +1180,36 @@ export class QuickCreateComponent {
   }
 
   // ---- Actions ----
-  protected openFullForm(): void {
-    // Carry across whatever has been typed. The delegation block in
-    // particular is easy to fill and then want more room for — losing it on
-    // the way to the bigger form would teach people not to use it.
-    const params: Record<string, string | string[]> = {};
-    const carry = (key: string, value: string) => {
-      const v = value.trim();
-      if (v) params[key] = v;
+  protected async openFullForm(): Promise<void> {
+    if (this.busy()) return;
+    if (this.router.url.split(/[?#]/)[0] === '/tasks/new') {
+      this.error.set(this.translate.instant('createTask.alreadyOpen'));
+      return;
+    }
+    if (this.split() && this.responsible.length >= 2) {
+      this.error.set(this.translate.instant('createTask.splitHere'));
+      return;
+    }
+    const deadline = this.resolveDeadline();
+    if (!deadline && this.customDeadline().trim()) {
+      this.error.set(this.translate.instant('quickCreate.errors.noDeadline'));
+      return;
+    }
+    const start = this.resolveStart();
+    const taskDraft: CreationDraft = {
+      title: this.title, why: this.why, successCriteria: this.successCriteria, description: this.description,
+      priority: this.priority, linkedProjectId: this.linkedProjectId, wikiLinks: [...this.wikiLinks],
+      responsible: [...this.responsible], participants: [...this.participants], reviewer: [...this.reviewer],
+      deadline: deadline ? localDateTime(new Date(deadline)) : '', startDate: start ? localDateTime(new Date(start)) : '',
+      templateId: this.templateId(), processName: this.templateFields?.processName ?? '',
+      processMacro: this.templateFields?.processMacro ?? '', steps: this.templateFields?.steps.slice() ?? [],
     };
-    carry('title', this.title);
-    carry('why', this.why);
-    carry('successCriteria', this.successCriteria);
-    carry('template', this.templateId());
-    // A prefill's project and its link (a review finding) travel too, or the
-    // bigger form would drop the very thing the task was opened for.
-    carry('project', this.linkedProjectId);
-    if (this.wikiLinks.length > 0) params['wiki'] = this.wikiLinks.slice();
     this.open.set(false);
-    this.router.navigate(['/tasks/new'], { queryParams: params });
+    const opened = await this.router.navigate(['/tasks/new'], { info: { taskDraft } }).catch(() => false);
+    if (!opened) {
+      this.open.set(true);
+      this.error.set(this.translate.instant('createTask.transferFailed'));
+    }
   }
 
   /** The template fields this overlay has no input for. Empty when no
@@ -1182,7 +1218,6 @@ export class QuickCreateComponent {
     const f = this.templateFields;
     if (!f) return {};
     return {
-      description: f.description || undefined,
       processName: f.processName || undefined,
       processMacro: f.processMacro || undefined,
       steps: f.steps.length > 0 ? f.steps : undefined,
@@ -1240,16 +1275,18 @@ export class QuickCreateComponent {
       tap((created) => this.requests.markCreated(created)),
       concatMap((created) => release ? this.release(created) : of(created)),
     ).subscribe({
-      next: () => {
+      next: (result) => {
         this.busy.set(false);
         this.open.set(false);
-        this.toasts.success(this.translate.instant(release ? 'quickCreate.created' : 'quickCreate.createdDraft'));
+        if (!release || result.status !== 'draft') {
+          this.toasts.success(this.translate.instant(release ? 'quickCreate.created' : 'quickCreate.createdDraft'));
+        }
       },
       error: (e) => {
         this.busy.set(false);
         this.error.set(e?.error?.code === 'assign_forbidden'
           ? this.translate.instant('errors.assignTaskForbidden')
-          : e?.error?.error ?? this.translate.instant('quickCreate.errors.createFailed'));
+          : accessErrorText(this.translate, e) ?? this.translate.instant('quickCreate.errors.createFailed'));
       },
     });
   }
@@ -1258,9 +1295,8 @@ export class QuickCreateComponent {
    *  the task a draft — it exists, so the dialog still closes, with a warning. */
   private release(t: Task) {
     const to: TaskStatus = this.perms.needsAcceptance(t) ? 'awaiting_acceptance' : 'awaiting_start';
-    return this.tasks.move(t.id, to).pipe(catchError((e) => {
-      this.toasts.warning(this.translate.instant('quickCreate.releaseFailed', { title: t.title })
-        + (e?.error?.error ? ' ' + e.error.error : ''));
+    return this.tasks.move(t.id, to, undefined, undefined, { ownFailure: true }).pipe(catchError(() => {
+      this.toasts.warning(this.translate.instant('quickCreate.releaseFailed', { title: t.title }));
       return of(t);
     }));
   }
@@ -1269,6 +1305,7 @@ export class QuickCreateComponent {
    *  are created one by one after the job; a part that fails says whose. */
   private submitSplit(title: string, deadline: string, startDate: string | undefined, release: boolean): void {
     const drafts = this.partDrafts(deadline);
+    const priority = this.priority;
     const problem = splitProblem(drafts, deadline);
     if (problem) {
       this.error.set(this.translate.instant('taskParts.problem.' + problem));
@@ -1282,6 +1319,7 @@ export class QuickCreateComponent {
       title, startDate, why: this.why.trim(), successCriteria: this.successCriteria.trim(),
       description: this.description.trim() || undefined, deadline,
       responsible: [{ email: me.email, name: me.name || me.email }],
+      reviewer: this.reviewer[0],
       // Whoever does a part follows the whole job: they see it, and its
       // comments, even from another department.
       participants: watchersWith(this.participants, drafts.filter((d) => d.email.toLowerCase() !== me.email.toLowerCase())),
@@ -1295,10 +1333,9 @@ export class QuickCreateComponent {
       concatMap((parent) => from(drafts).pipe(
         concatMap((d) => this.tasks.create({
           title: d.title.trim(), why: '', successCriteria: '', deadline: d.deadline, parentId: parent.id,
-          responsible: [{ email: d.email, name: d.name }], priority: this.priority,
-        }).pipe(concatMap((part) => release ? this.release(part) : of(part)), catchError((e) => {
-          this.toasts.danger(this.translate.instant('taskParts.partFailed', { name: d.name || d.email })
-            + ' ' + (e?.error?.error ?? ''));
+          responsible: [{ email: d.email, name: d.name }], priority,
+        }).pipe(concatMap((part) => release && parent.status !== 'draft' ? this.release(part) : of(part)), catchError(() => {
+          this.toasts.danger(this.translate.instant('taskParts.partFailed', { name: d.name || d.email }));
           return of(null);
         }))),
         toArray(),
@@ -1307,11 +1344,19 @@ export class QuickCreateComponent {
       next: (made) => {
         this.busy.set(false);
         this.open.set(false);
-        this.toasts.success(this.translate.instant('taskParts.created', { count: made.filter(Boolean).length }));
+        const created = made.filter((part) => part !== null);
+        const sent = created.filter((part) => part.status !== 'draft').length;
+        if (created.length !== drafts.length || (release && sent !== drafts.length)) {
+          this.toasts.warning(this.translate.instant('createTask.partial', {
+            total: drafts.length, created: created.length, sent,
+          }));
+        } else {
+          this.toasts.success(this.translate.instant(release ? 'taskParts.created' : 'createTask.partsDraft', { count: created.length }));
+        }
       },
       error: (e) => {
         this.busy.set(false);
-        this.error.set(e?.error?.error ?? this.translate.instant('quickCreate.errors.createFailed'));
+        this.error.set(accessErrorText(this.translate, e) ?? this.translate.instant('quickCreate.errors.createFailed'));
       },
     });
   }

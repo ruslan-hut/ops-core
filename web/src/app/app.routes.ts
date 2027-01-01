@@ -1,9 +1,13 @@
 import { inject } from '@angular/core';
-import { Router, Routes, UrlMatchResult, UrlSegment } from '@angular/router';
+import { CanDeactivateFn, Router, Routes, UrlMatchResult, UrlSegment } from '@angular/router';
+import type { TaskNewComponent } from './features/tasks/task-new.component';
 import { taskPaneRoute } from './features/work/task-pane';
 import { lastWorkView } from './features/work/work.view';
 import { lastLibraryView } from './features/library/library.view';
 import { authGuard, changePasswordGuard, chiefOrAdminGuard, graphEditorGuard, matrixEditorGuard, paymentRequestsGuard, sectionGuard, systemAdminGuard, teamGuard } from './core/auth.guard';
+
+const leaveCreation: CanDeactivateFn<TaskNewComponent> = (form, _route, _current, next) =>
+  next.url.split('?')[0] === '/login' || form.canLeave();
 
 export const routes: Routes = [
   {
@@ -213,6 +217,7 @@ export const routes: Routes = [
       },
       {
         path: 'tasks/new',
+        canDeactivate: [leaveCreation],
         data: { hideFab: true },
         loadComponent: () =>
           import('./features/tasks/task-new.component').then((m) => m.TaskNewComponent)

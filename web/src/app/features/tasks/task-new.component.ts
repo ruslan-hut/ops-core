@@ -1,4 +1,6 @@
-import { Component, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
+import { catchError, forkJoin, map, of } from 'rxjs';
+import { CreationDraft, CreationReads, confirmDiscard } from './task-creation';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -37,7 +39,8 @@ import { namePastedFile } from '../../../ui/stored-file';
 
 @Component({
   selector: 'op-task-new',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(window:beforeunload)': 'beforeUnload($event)' },
   imports: [
     AccessBlockComponent,
     WhoSeesComponent,
@@ -59,7 +62,17 @@ import { namePastedFile } from '../../../ui/stored-file';
       }
 
       <form (submit)="submit($event)" class="ds-form" novalidate>
-        <div class="ds-form__main">
+        <div class="ds-form__main" [attr.inert]="busy() || createdId() ? '' : null">
+        @if (reads.failed().length) {
+          <div class="tn__error" role="alert">
+            {{ 'createTask.readFailed' | translate }}
+            @for (key of reads.failed(); track key) {
+              <span>{{ ('createTask.source.' + key) | translate }}</span>
+            }
+            <ds-button type="button" size="sm" variant="secondary" (click)="reads.retry()">{{ 'common.retry' | translate }}</ds-button>
+          </div>
+        }
+
 
         <!-- Template picker — first, because picking one fills most of what
              follows. It used to sit behind "Show advanced", where nobody
@@ -113,6 +126,13 @@ import { namePastedFile } from '../../../ui/stored-file';
                                 (valueChange)="participants = $event" />
               <p class="ds-hint">{{ 'createTask.hints.participants' | translate }}</p>
             </div>
+            <div class="tn__field">
+              <label class="tn__label">{{ 'taskPanel.labels.reviewer' | translate }}</label>
+              <ds-person-picker [people]="people.options()" [value]="reviewer" [multiple]="false" [replaceable]="true"
+                                [ariaLabel]="'taskPanel.labels.reviewer' | translate"
+                                [placeholder]="'quickCreate.reviewerDefault' | translate"
+                                (valueChange)="reviewer = $event" />
+            </div>
             @if (perms.canChooseUnit()) {
               <!-- Admins and chiefs file the task under a department; left
                    empty, it goes to the unit of the first responsible (the
@@ -147,7 +167,7 @@ import { namePastedFile } from '../../../ui/stored-file';
                     }
                   </ul>
                 }
-                <select class="tn__input" [ngModel]="''" name="depPick"
+                <select class="tn__input" [attr.aria-label]="'createTask.sections.dependsOn' | translate" [ngModel]="''" name="depPick"
                         (ngModelChange)="$event && toggleDep($event)">
                   <option value="">{{ 'createTask.dependsOnPick' | translate }}</option>
                   @for (s of projectSiblings(); track s.id) {
@@ -166,8 +186,8 @@ import { namePastedFile } from '../../../ui/stored-file';
         <ds-section data-part="details" [heading]="'createTask.sections.details' | translate">
           <ds-card padding="md">
             <div class="tn__field">
-              <label class="tn__label">{{ 'task.fields.title' | translate }} *</label>
-              <input required [(ngModel)]="title" name="title" class="tn__input" />
+              <label class="tn__label" for="tn-title">{{ 'task.fields.title' | translate }} *</label>
+              <input required [(ngModel)]="title" name="title" id="tn-title" class="tn__input" />
               <p class="ds-hint">{{ 'createTask.hints.title' | translate }}</p>
             </div>
             @if (projectSelectOptions().length > 0) {
@@ -185,20 +205,20 @@ import { namePastedFile } from '../../../ui/stored-file';
               </div>
             }
             <div class="tn__field" [dsFieldHelp]="'fieldHelp.taskNew.why' | translate">
-              <label class="tn__label">{{ 'task.fields.why' | translate }}<ds-help-tip /></label>
-              <textarea [(ngModel)]="why" name="why" rows="3"
+              <label class="tn__label" for="tn-why">{{ 'task.fields.why' | translate }}<ds-help-tip /></label>
+              <textarea [(ngModel)]="why" name="why" id="tn-why" rows="3"
                         class="tn__input tn__textarea"></textarea>
               <p class="ds-hint">{{ 'createTask.hints.why' | translate }}</p>
             </div>
             <div class="tn__field" [dsFieldHelp]="'fieldHelp.taskNew.successCriteria' | translate">
-              <label class="tn__label">{{ 'task.fields.successCriteria' | translate }}<ds-help-tip /></label>
-              <input [(ngModel)]="successCriteria" name="criteria" class="tn__input" />
+              <label class="tn__label" for="tn-criteria">{{ 'task.fields.successCriteria' | translate }}<ds-help-tip /></label>
+              <input [(ngModel)]="successCriteria" name="criteria" id="tn-criteria" class="tn__input" />
               <p class="ds-hint">{{ 'createTask.hints.successCriteria' | translate }}</p>
             </div>
 
             <div class="tn__field">
               <label class="tn__label">{{ 'task.fields.description' | translate }}</label>
-              <ds-rich-textarea [(ngModel)]="description" name="desc"
+              <ds-rich-textarea [ariaLabel]="'task.fields.description' | translate" [(ngModel)]="description" (ngModelChange)="descriptionEdited = true" name="desc"
                                 [placeholder]="'createTask.descriptionPlaceholder' | translate"
                                 (filesPasted)="addFiles($event.files)" />
               <p class="ds-hint">{{ 'createTask.hints.description' | translate }}</p>
@@ -209,12 +229,12 @@ import { namePastedFile } from '../../../ui/stored-file';
               <p class="tn__hint">{{ 'task.targetMetric.hint' | translate }}</p>
               @for (m of metrics; track $index) {
                 <div class="tn__metric-row">
-                  <input [(ngModel)]="m.name" [name]="'mname' + $index" class="tn__input tn__metric-name"
+                  <input [(ngModel)]="m.name" [attr.aria-label]="'task.targetMetric.namePlaceholder' | translate" [name]="'mname' + $index" class="tn__input tn__metric-name"
                     [placeholder]="'task.targetMetric.namePlaceholder' | translate" />
-                  <input [(ngModel)]="m.value" [name]="'mvalue' + $index" type="number" step="any"
+                  <input [(ngModel)]="m.value" [attr.aria-label]="'task.targetMetric.valuePlaceholder' | translate" [name]="'mvalue' + $index" type="number" step="any"
                     class="tn__input tn__metric-value"
                     [placeholder]="'task.targetMetric.valuePlaceholder' | translate" />
-                  <input [(ngModel)]="m.unit" [name]="'munit' + $index" class="tn__input tn__metric-unit"
+                  <input [(ngModel)]="m.unit" [attr.aria-label]="'task.targetMetric.unitPlaceholder' | translate" [name]="'munit' + $index" class="tn__input tn__metric-unit"
                     [placeholder]="'task.targetMetric.unitPlaceholder' | translate" />
                   @if (metrics.length > 1) {
                     <button type="button" class="tn__metric-remove" (click)="removeMetric($index)"
@@ -237,19 +257,19 @@ import { namePastedFile } from '../../../ui/stored-file';
           <ds-card padding="md">
             <div class="tn__row">
               <div class="tn__field">
-                <label class="tn__label">{{ 'task.fields.startDate' | translate }}</label>
-                <input type="datetime-local" [(ngModel)]="startDate" name="sd" class="tn__input" [min]="todayLocal" />
+                <label class="tn__label" for="tn-sd">{{ 'task.fields.startDate' | translate }}</label>
+                <input type="datetime-local" [(ngModel)]="startDate" name="sd" id="tn-sd" class="tn__input" [min]="todayLocal" />
                 <p class="ds-hint">{{ 'createTask.hints.startDate' | translate }}</p>
               </div>
               <div class="tn__field">
-                <label class="tn__label">{{ 'task.fields.deadline' | translate }}@if (!opsTask()) { *}</label>
-                <input [required]="!opsTask()" type="datetime-local" [(ngModel)]="deadline" name="dl" class="tn__input" [min]="todayLocal" />
+                <label class="tn__label" for="tn-dl">{{ 'task.fields.deadline' | translate }}@if (!opsTask()) { *}</label>
+                <input [required]="!opsTask()" type="datetime-local" [(ngModel)]="deadline" name="dl" id="tn-dl" class="tn__input" [min]="todayLocal" />
                 <p class="ds-hint">{{ 'createTask.hints.deadline' | translate }}</p>
               </div>
               @if (!fromProject()) {
                 <div class="tn__field">
-                  <label class="tn__label">{{ 'task.fields.priority' | translate }}</label>
-                  <select [(ngModel)]="priority" name="pr" class="tn__input">
+                  <label class="tn__label" for="tn-pr">{{ 'task.fields.priority' | translate }}</label>
+                  <select [(ngModel)]="priority" (ngModelChange)="priorityEdited = true" name="pr" id="tn-pr" class="tn__input">
                     @for (p of priorities; track p.key) {
                       <option [value]="p.key">{{ p.labelKey | translate }}</option>
                     }
@@ -277,7 +297,7 @@ import { namePastedFile } from '../../../ui/stored-file';
         </ds-access-block>
 
         @if (!fromProject()) {
-          <button type="button" class="tn__advanced-toggle" (click)="advancedOpen.set(!advancedOpen())">
+          <button type="button" class="tn__advanced-toggle" [attr.aria-expanded]="advancedOpen()" (click)="advancedOpen.set(!advancedOpen())">
             <ds-icon [name]="advancedOpen() ? 'expand_less' : 'expand_more'" [size]="16" />
             {{ (advancedOpen() ? 'createTask.hideAdvanced' : 'createTask.showAdvanced') | translate }}
           </button>
@@ -289,8 +309,8 @@ import { namePastedFile } from '../../../ui/stored-file';
             <!-- Cascade: Macro → Process → Subprocess. Each level
                  narrows the next; clearing a parent clears children. -->
             <div class="tn__field" [dsFieldHelp]="'fieldHelp.taskNew.processMacro' | translate">
-              <label class="tn__label">{{ 'createTask.processMacro' | translate }}<ds-help-tip /></label>
-              <select [(ngModel)]="processMacro" name="macro" class="tn__input"
+              <label class="tn__label" for="tn-macro">{{ 'createTask.processMacro' | translate }}<ds-help-tip /></label>
+              <select [(ngModel)]="processMacro" name="macro" id="tn-macro" class="tn__input"
                       (ngModelChange)="onMacroChange($event)">
                 <option value="">{{ 'createTask.processMacroAny' | translate }}</option>
                 @for (m of macroOptions(); track m.name) {
@@ -313,8 +333,8 @@ import { namePastedFile } from '../../../ui/stored-file';
 
             @if (processOptions().length > 0) {
               <div class="tn__field">
-                <label class="tn__label">{{ 'createTask.process' | translate }}</label>
-                <select [(ngModel)]="processName" name="proc" class="tn__input"
+                <label class="tn__label" for="tn-proc">{{ 'createTask.process' | translate }}</label>
+                <select [(ngModel)]="processName" name="proc" id="tn-proc" class="tn__input"
                         (ngModelChange)="onProcessChange($event)">
                   <option value="">{{ 'createTask.processAny' | translate }}</option>
                   @for (p of processOptions(); track p.name) {
@@ -327,8 +347,8 @@ import { namePastedFile } from '../../../ui/stored-file';
 
             @if (subprocessOptions().length > 0) {
               <div class="tn__field">
-                <label class="tn__label">{{ 'createTask.subprocess' | translate }}</label>
-                <select [(ngModel)]="subprocess" name="subproc" class="tn__input">
+                <label class="tn__label" for="tn-subproc">{{ 'createTask.subprocess' | translate }}</label>
+                <select [(ngModel)]="subprocess" name="subproc" id="tn-subproc" class="tn__input">
                   <option value="">{{ 'createTask.subprocessAny' | translate }}</option>
                   @for (s of subprocessOptions(); track s) {
                     <option [value]="s">{{ s }}</option>
@@ -344,13 +364,13 @@ import { namePastedFile } from '../../../ui/stored-file';
           <ds-card padding="md">
             @if (canSetKpi()) {
               <div class="tn__field" [dsFieldHelp]="'fieldHelp.taskNew.kpiBonus' | translate">
-                <label class="tn__label">{{ 'createTask.kpiBonus' | translate }}<ds-help-tip /></label>
-                <input type="number" min="0" [(ngModel)]="kpiBonus" name="kpi" class="tn__input" />
+                <label class="tn__label" for="tn-kpi">{{ 'createTask.kpiBonus' | translate }}<ds-help-tip /></label>
+                <input type="number" min="0" [(ngModel)]="kpiBonus" name="kpi" id="tn-kpi" class="tn__input" />
                 <p class="ds-hint">{{ 'createTask.hints.kpiBonus' | translate }}</p>
               </div>
             }
             <div class="tn__field">
-              <label class="tn__label">{{ 'createTask.tagsLabel' | translate }}</label>
+              <label class="tn__label" for="tn-tags">{{ 'createTask.tagsLabel' | translate }}</label>
               @if (tags.length > 0) {
                 <ul class="tn__people">
                   @for (tag of tags; track tag) {
@@ -367,7 +387,7 @@ import { namePastedFile } from '../../../ui/stored-file';
               }
               <div class="tn__person-combo">
                 <input type="text" class="tn__input"
-                       [(ngModel)]="tagInput" name="tags"
+                       [(ngModel)]="tagInput" name="tags" id="tn-tags"
                        (keydown)="onTagKeydown($event)"
                        (focus)="tagPickerOpen.set(true)"
                        (blur)="onTagBlur()"
@@ -455,12 +475,18 @@ import { namePastedFile } from '../../../ui/stored-file';
               <span>{{ err() }}</span>
             </div>
           }
+          @if (createdId()) {
+            <div class="tn__error" role="status">
+              {{ (busy() ? 'createTask.uploading' : 'createTask.filesPending') | translate }}
+              <span class="ds-tabular">{{ pendingFiles.length }}</span>
+            </div>
+          }
           <ds-button type="button" variant="ghost" (click)="back()" [disabled]="busy()">
-            {{ 'common.cancel' | translate }}
+            {{ (createdId() ? 'ds.pane.leave' : 'common.cancel') | translate }}
           </ds-button>
           <ds-button type="submit" variant="primary" [loading]="busy()">
-            <ds-icon ds-button-leading name="add" [size]="18" />
-            {{ 'common.create' | translate }}
+            <ds-icon ds-button-leading [name]="createdId() ? 'refresh' : 'add'" [size]="18" />
+            {{ (createdId() ? 'common.retry' : 'common.create') | translate }}
           </ds-button>
         </div>
         </div>
@@ -640,6 +666,7 @@ import { namePastedFile } from '../../../ui/stored-file';
     .tn__grey ul { list-style: disc; margin: 0; padding-left: 1.125rem; display: flex; flex-direction: column; gap: 0.125rem; }
 
     .tn__error {
+      overflow-wrap: anywhere; flex-wrap: wrap;
       display: flex; align-items: center; gap: 0.5rem; flex-basis: 100%;
       padding: 0.5rem 0.75rem;
       background: var(--status-blocked-bg);
@@ -678,7 +705,7 @@ export class TaskNewComponent implements OnInit {
   /** Other tasks already in this project — candidates for the
    *  "depends on" picker. Empty until a project is chosen. */
   readonly projectSiblings = computed<{ id: string; title: string }[]>(() => {
-    const pid = this.linkedProjectId;
+    const pid = this.projectId();
     if (!pid) return [];
     return this.store.tasks()
       .filter((t) => t.linkedProjectId === pid)
@@ -722,7 +749,8 @@ export class TaskNewComponent implements OnInit {
    *  off-screen. The department follows the project on the server unless one
    *  is chosen. A chief reassigns afterwards like any task. */
   pickProject(id: string): void {
-    this.linkedProjectId = id;
+    if (this.linkedProjectId !== id) this.projectDeps = [];
+    this.projectId.set(id);
     const p = this.projects.projects().find((x) => x.id === id);
     if (p?.responsible?.length && responsibleUntouched(this.responsible, this.session.user()?.email)) {
       this.responsible = p.responsible.map((r) => ({ email: r.email, name: r.name || r.email }));
@@ -735,7 +763,7 @@ export class TaskNewComponent implements OnInit {
   /** Who the form as it stands would admit. */
   audience(): string {
     return taskDraftAudience({
-      access: this.access, responsible: this.responsible, participants: this.participants,
+      access: this.access, responsible: this.responsible, participants: this.participants, reviewer: this.reviewer[0],
       unitId: this.unitId, linkedProjectId: this.linkedProjectId,
     });
   }
@@ -829,7 +857,9 @@ export class TaskNewComponent implements OnInit {
   tags: string[] = [];
   tagInput = '';
   readonly tagPickerOpen = signal(false);
-  linkedProjectId = '';
+  private readonly projectId = signal('');
+  get linkedProjectId(): string { return this.projectId(); }
+  reviewer: { email: string; name: string }[] = [];
   wikiLinks: string[] = [];
   /** Who sees the task: closed, or a visibility level ('' — the department). */
   access: AccessChoice = '';
@@ -852,57 +882,83 @@ export class TaskNewComponent implements OnInit {
   readonly busy = signal(false);
   readonly err = signal<string | null>(null);
 
+  protected readonly reads = new CreationReads();
+  protected readonly createdId = signal('');
+  private readonly discard = confirmDiscard();
+  private readonly draft = (this.router.getCurrentNavigation()?.extras.info as { taskDraft?: CreationDraft } | undefined)?.taskDraft;
+  private initial = '';
+  private saved = false;
+
+  private snapshot(): string {
+    return JSON.stringify([this.title, this.why, this.successCriteria, this.description, this.deadline, this.startDate,
+      this.priority, this.kpiBonus, this.processMacro, this.processName, this.subprocess, this.stepTitles, this.tags,
+      this.tagInput, this.linkedProjectId, this.projectDeps, this.wikiLinks, this.access, this.unitId, this.responsible,
+      this.participants, this.reviewer, this.metrics, this.pendingFiles.map((p) => p.key)]);
+  }
+
+  private dirty(): boolean {
+    return !this.saved && (!!this.draft || !!this.createdId() || this.snapshot() !== this.initial);
+  }
+
+  canLeave(): boolean | Promise<boolean> {
+    if (this.busy()) return false;
+    return !this.dirty() || this.discard(!!this.createdId());
+  }
+
+  protected beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.busy() || this.dirty()) event.preventDefault();
+  }
+
   ngOnInit(): void {
-    // ?template=<id> — "Create task" on a Library row, or the quick-create
-    // overlay handing over to this form. Applied once the list is in hand.
-    const tpl = this.route.snapshot.queryParamMap.get('template');
-    const applyRequested = () => { if (tpl) this.applyTemplate(tpl, true); };
-    if (this.templatesStore.list().length === 0) {
-      this.templatesStore.load().subscribe({ next: applyRequested, error: () => {/* picker hides itself */} });
+    const params = this.route.snapshot.queryParamMap;
+    const d = this.draft;
+    const user = this.session.user();
+    this.title = d?.title ?? params.get('title') ?? '';
+    this.why = d?.why ?? params.get('why') ?? '';
+    this.successCriteria = d?.successCriteria ?? params.get('successCriteria') ?? '';
+    this.wikiLinks = d?.wikiLinks ?? params.getAll('wiki').map((r) => r.trim()).filter(Boolean);
+    this.responsible = d?.responsible ?? (user ? [{ email: user.email, name: user.name || user.email }] : []);
+    if (d) {
+      this.description = d.description;
+      this.priority = d.priority;
+      this.startDate = d.startDate;
+      this.deadline = d.deadline;
+      this.reviewer = d.reviewer;
+      this.participants = d.participants;
+      this.processName = d.processName;
+      this.processMacro = d.processMacro;
+      this.stepTitles = d.steps;
+      this.templateId.set(d.templateId);
     }
-    this.responsibilityStore.load().subscribe({ error: () => {/* picker just stays empty */} });
-    if (this.projects.projects().length === 0) {
-      this.projects.load().subscribe({ error: () => {/* picker hides itself */} });
-    }
-    // The directory behind the responsible picker, readable by everyone.
-    this.people.ensureLoaded().subscribe({ error: () => {/* picker stays empty */} });
-    if (this.perms.canChooseUnit()) {
-      this.org.ensureLoaded().subscribe({ error: () => {/* select stays empty */} });
-    }
-    // ?project=<id> — opens the form pre-linked to a project so the
-    // "Add task" CTA on the project detail page can deep-link here
-    // with the picker already filled in.
-    const prj = this.route.snapshot.queryParamMap.get('project');
-    if (prj) {
-      this.linkedProjectId = prj;
-      this.fromProject.set(true);
-      // The project's people once the list is in hand (a deep link may
-      // arrive before it).
-      if (this.projects.projects().length > 0) this.pickProject(prj);
-      else this.projects.load().subscribe({ next: () => this.pickProject(prj), error: () => {} });
-    }
-    // ?title=<text> — opened from the quick-create overlay's "Full
-    // form" link, which forwards whatever the user already typed.
-    const t = this.route.snapshot.queryParamMap.get('title');
-    if (t) this.title = t;
-    // …along with the two commitment fields, when the overlay's delegation
-    // block was showing and filled before the user asked for more room.
-    const w = this.route.snapshot.queryParamMap.get('why');
-    if (w) this.why = w;
-    const sc = this.route.snapshot.queryParamMap.get('successCriteria');
-    if (sc) this.successCriteria = sc;
-    // ?wiki=<ref> (repeatable) — documentation refs the overlay was opened
-    // with, e.g. the review finding a task is filed for.
-    const wiki = this.route.snapshot.queryParamMap.getAll('wiki').map((r) => r.trim()).filter(Boolean);
-    if (wiki.length > 0) this.wikiLinks = wiki;
-    if (tpl && this.templatesStore.list().length > 0) this.applyTemplate(tpl, true);
-    // Pre-fill responsible with self so the form is valid out-of-the-
-    // box. User can swap to the suggested owner via the "Use suggestion"
-    // button under processMacro, or add others via the chip-list form.
-    const u = this.session.user();
-    if (u && this.responsible.length === 0) {
-      this.responsible = [{ email: u.email, name: u.name || u.email }];
-    }
+    const project = d?.linkedProjectId ?? params.get('project') ?? '';
+    this.projectId.set(project);
+    this.fromProject.set(!!project && !d);
+    this.initial = this.snapshot();
+
+    const applyProject = () => {
+      if (!project || d || this.linkedProjectId !== project || this.busy() || this.createdId()) return;
+      const clean = !this.dirty();
+      if (clean) {
+        this.pickProject(project);
+        this.initial = this.snapshot();
+      }
+    };
+    const tpl = d ? null : params.get('template');
+    const applyRequested = () => {
+      if (!tpl || this.templateId() || this.busy() || this.createdId()) return;
+      const clean = !this.dirty();
+      this.applyTemplate(tpl, true);
+      if (clean) this.initial = this.snapshot();
+    };
+    if (this.templatesStore.list().length) applyRequested();
+    else this.reads.load('templates', () => this.templatesStore.load(), applyRequested);
+    if (this.projects.projects().length) applyProject();
+    else this.reads.load('projects', () => this.projects.load(), applyProject);
+    this.reads.load('processes', () => this.responsibilityStore.load());
+    this.reads.load('people', () => this.people.ensureLoaded());
+    if (this.perms.canChooseUnit()) this.reads.load('units', () => this.org.ensureLoaded());
+    if (project && !this.store.tasks().length && !this.store.loading()) this.reads.load('tasks', () => this.store.load());
+
     // ?parent=<id> — opens the form pre-bound to a parent task.
     // We store the id and try to resolve a title from the loaded
     // tasks store. If the parent isn't loaded (e.g. user came in
@@ -969,6 +1025,9 @@ export class TaskNewComponent implements OnInit {
    *  "don't use" clears only the marker and the template's steps — whatever
    *  the user typed over the pre-fill stays theirs. */
   readonly templateId = signal('');
+  protected descriptionEdited = false;
+  protected priorityEdited = false;
+  private previousDescription = '';
 
   /** `keepTitle` — a title carried in from quick-create wins over the
    *  template's name; a pick made on this form overwrites as before. */
@@ -979,10 +1038,13 @@ export class TaskNewComponent implements OnInit {
     if (!t) { this.templateId.set(''); return; }
     const f = taskFieldsFromTemplate(t);
     if (!keepTitle || !this.title.trim()) this.title = f.title;
-    this.description = f.description;
-    this.priority = f.priority;
-    this.processName = f.processName;
-    this.processMacro = f.processMacro;
+    if (!this.descriptionEdited && (!this.description || this.description === this.previousDescription)) this.description = f.description;
+    this.previousDescription = f.description;
+    if (!this.priorityEdited && (!keepTitle || this.priority === 'medium')) this.priority = f.priority;
+    if (!keepTitle || (!this.processName && !this.processMacro)) {
+      this.processName = f.processName;
+      this.processMacro = f.processMacro;
+    }
     this.stepTitles = f.steps;
   }
 
@@ -1110,23 +1172,44 @@ export class TaskNewComponent implements OnInit {
     this.pendingFiles = this.pendingFiles.filter((pf) => pf.key !== key);
   }
 
-  /** Upload the pending blobs to the freshly-created task. Best-effort
-   *  per file — a failed upload toasts but doesn't block navigation
-   *  (the task is already saved). */
-  private uploadPendingFiles(taskId: string): void {
-    for (const pf of this.pendingFiles) {
+  private finish(): void {
+    this.saved = true;
+    this.busy.set(false);
+    this.toast.success(this.translate.instant('createTask.created'));
+    this.back();
+  }
+
+  private uploadPendingFiles(): void {
+    this.busy.set(true);
+    forkJoin(this.pendingFiles.map((pf) => {
       const fd = new FormData();
       fd.append('scope', 'task');
-      fd.append('scopeRef', taskId);
+      fd.append('scopeRef', this.createdId());
       fd.append('file', pf.file, pf.file.name);
-      this.api.post('/files', fd).subscribe({
-        error: () => this.toast.danger(this.translate.instant('ds.fileDrop.uploadFailed')),
-      });
-    }
+      return this.api.post('/files', fd).pipe(map(() => null), catchError(() => of(pf)));
+    })).subscribe((results) => {
+      this.pendingFiles = results.filter((pf) => pf !== null);
+      if (!this.pendingFiles.length) this.finish();
+      else this.busy.set(false);
+    });
+  }
+
+  private invalid(key: string, selector: string): void {
+    this.err.set(this.translate.instant(key));
+    this.host.querySelector<HTMLElement>(selector)?.focus();
   }
 
   submit(ev: Event): void {
     ev.preventDefault();
+    if (this.busy() || this.saved) return;
+    if (this.createdId()) {
+      this.uploadPendingFiles();
+      return;
+    }
+    if (!this.title.trim()) {
+      this.invalid('disabledReason.titleRequired', '#tn-title');
+      return;
+    }
     const user = this.session.user();
     if (!user) {
       this.err.set(this.translate.instant('auth.session.notFound'));
@@ -1135,11 +1218,11 @@ export class TaskNewComponent implements OnInit {
     const tags = this.commitPendingTag();
     // Ops tasks may be undated (tasks.OpsTag on the server).
     if (!this.deadline && !isOpsTags(tags)) {
-      this.err.set(this.translate.instant('createTask.deadlineRequired'));
+      this.invalid('createTask.deadlineRequired', '#tn-dl');
       return;
     }
     if (this.responsible.length === 0) {
-      this.err.set(this.translate.instant('createTask.responsibleRequired'));
+      this.invalid('createTask.responsibleRequired', 'ds-person-picker input');
       return;
     }
     // Deadline can't be in the past — comparing against the start of
@@ -1151,11 +1234,11 @@ export class TaskNewComponent implements OnInit {
     if (this.deadline) {
       deadlineMs = new Date(this.deadline).getTime();
       if (Number.isNaN(deadlineMs)) {
-        this.err.set(this.translate.instant('errors.deadlineFormat'));
+        this.invalid('errors.deadlineFormat', '#tn-dl');
         return;
       }
       if (deadlineMs < startOfToday.getTime()) {
-        this.err.set(this.translate.instant('errors.deadlinePast'));
+        this.invalid('errors.deadlinePast', '#tn-dl');
         return;
       }
       deadlineIso = new Date(deadlineMs).toISOString();
@@ -1168,15 +1251,15 @@ export class TaskNewComponent implements OnInit {
     if (this.startDate) {
       const startMs = new Date(this.startDate).getTime();
       if (Number.isNaN(startMs)) {
-        this.err.set(this.translate.instant('errors.startDateFormat'));
+        this.invalid('errors.startDateFormat', '#tn-sd');
         return;
       }
       if (startMs < startOfToday.getTime()) {
-        this.err.set(this.translate.instant('errors.startDatePast'));
+        this.invalid('errors.startDatePast', '#tn-sd');
         return;
       }
       if (startMs >= deadlineMs) {
-        this.err.set(this.translate.instant('errors.startAfterDeadline'));
+        this.invalid('errors.startAfterDeadline', '#tn-sd');
         return;
       }
       startDateIso = new Date(startMs).toISOString();
@@ -1207,6 +1290,7 @@ export class TaskNewComponent implements OnInit {
       tags,
       targetMetrics: targetMetrics.length > 0 ? targetMetrics : undefined,
       responsible: this.responsible.slice(),
+      reviewer: this.reviewer[0],
       participants: this.participants.length > 0 ? this.participants.slice() : undefined,
       parentId: this.parentId() ?? undefined,
       linkedProjectId: this.linkedProjectId || undefined,
@@ -1219,12 +1303,10 @@ export class TaskNewComponent implements OnInit {
 
     this.store.create(payload).subscribe({
       next: (created) => {
-        this.busy.set(false);
-        if (this.pendingFiles.length > 0 && created?.id) {
-          this.uploadPendingFiles(created.id);
-        }
-        this.toast.success(this.translate.instant('createTask.created'));
-        this.back();
+        if (this.pendingFiles.length) {
+          this.createdId.set(created.id);
+          this.uploadPendingFiles();
+        } else this.finish();
       },
       error: (e) => {
         this.busy.set(false);
@@ -1238,10 +1320,7 @@ export class TaskNewComponent implements OnInit {
           this.err.set(denied);
           return;
         }
-        const msg = body?.error || body?.message
-          || (typeof body === 'string' ? body : null)
-          || (e?.status ? `HTTP ${e.status}` : this.translate.instant('createTask.createFailed'));
-        this.err.set(msg);
+        this.err.set(this.translate.instant('quickCreate.errors.createFailed'));
       }
     });
   }

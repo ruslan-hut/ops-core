@@ -190,13 +190,13 @@ In the board header:
 
 ### 6.2. Creating a task
 
-The **"New task"** button in the top right corner. The form:
+Use **New task** or press **C** outside a text field to open quick creation.
 
-- **Title**, **Why**, **Success criteria**, **Deadline**, **Assignees** — mandatory.
-- **From template** — a drop-down list of previously saved blanks.
-- **Priority**, **KPI bonus**, **Tags** (comma-separated) — optional.
+- Enter a **title**, check the **assignees** and choose a **deadline**. In the full form, tasks tagged `ops` can have no deadline. **Why** and **Success criteria** can wait until unpacking.
+- **Full form** carries the current values in memory, including the reviewer and any edits to a template. Finish a split task in quick creation to keep the separate instructions and dates for each person.
+- **Draft** saves the task for later. **Create** in quick creation also tries to send it to the assignees. If the parent stays in draft, its parts stay in draft too.
 
-You can save only when all mandatory fields are filled in — this is a server rule and cannot be shortened.
+The full form saves the task before uploading attachments. If an upload fails, **Retry** sends only the remaining files to that task. Leaving the form at this point keeps the saved task and its successful attachments.
 
 ### 6.3. Moving a card
 

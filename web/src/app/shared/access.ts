@@ -144,12 +144,14 @@ const emailsOnly = (people: { email: string }[]) => people.map((p) => ({ email: 
 
 export function taskDraftAudience(d: {
   access: AccessChoice; responsible: { email: string }[]; participants: { email: string }[];
+  reviewer?: { email: string };
   unitId: string; linkedProjectId: string;
 }): string {
   return JSON.stringify({
     path: '/tasks/audience',
     body: {
       access: d.access, responsible: emailsOnly(d.responsible), participants: emailsOnly(d.participants),
+      reviewer: d.reviewer ? { email: d.reviewer.email } : undefined,
       unitId: d.unitId, linkedProjectId: d.linkedProjectId,
     },
   } satisfies AudienceSource);

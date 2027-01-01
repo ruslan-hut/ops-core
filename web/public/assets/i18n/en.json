@@ -1554,6 +1554,23 @@
     "running": "A timer is running"
   },
   "createTask": {
+    "alreadyOpen": "The full form is already open. Finish the current task before switching forms.",
+    "transferFailed": "Couldn’t open the full form. Your edits are still here.",
+    "readFailed": "Couldn’t load the following data",
+    "source": {
+      "projects": "Projects",
+      "templates": "Templates",
+      "people": "People",
+      "units": "Units",
+      "processes": "Processes",
+      "tasks": "Tasks"
+    },
+    "filesPending": "Task saved. Retry these attachments.",
+    "leaveFiles": "Leave without attaching the remaining files? The task will stay saved.",
+    "uploading": "Task saved. Uploading files…",
+    "splitHere": "Create the separate parts here. The full form only supports one shared task.",
+    "partial": "Task saved. Parts created: {created} of {total}. Sent to assignees: {sent}.",
+    "partsDraft": "Task saved as a draft with {count} draft parts.",
     "title": "New task",
     "created": "Task created",
     "showAdvanced": "Advanced fields: process, template, KPI, tags",
