@@ -106,6 +106,20 @@ type Project struct {
 	// project keep their own independent deadlines.
 	StartDate *time.Time `bson:"start_date,omitempty" json:"startDate,omitempty"`
 	EndDate   *time.Time `bson:"end_date,omitempty"   json:"endDate,omitempty"`
+	// Direction is a free label saying where the project is headed, up to
+	// maxDirection characters. An initiative without one shows its product's —
+	// resolved by whoever displays it, never copied. Not a knowledge-graph
+	// direction (graph_directions).
+	Direction string `bson:"direction,omitempty" json:"direction,omitempty"`
+	// Mode is how the project is being run (Mode*), beside its status. Empty is
+	// the ordinary mode.
+	Mode string `bson:"mode,omitempty" json:"mode,omitempty"`
+	// RetireOn is when a retiring project goes away. Only with ModeRetiring;
+	// leaving that mode clears it.
+	RetireOn *time.Time `bson:"retire_on,omitempty" json:"retireOn,omitempty"`
+	// Milestones change only through their own routes (milestones.go), one
+	// element at a time.
+	Milestones []Milestone `bson:"milestones,omitempty" json:"milestones,omitempty"`
 	// Department — legacy free-text label, superseded by OwnerUnitID (the
 	// list filters by unit now). Kept so values MigrateDepartmentUnits could
 	// not match to a unit stay visible; still written by the Notion import.

@@ -35,6 +35,8 @@ var personEmailPaths = map[string][]emailPath{
 		{Array: "deadline_requests", Field: "decided_by"},
 	},
 	"projects":                   {{Field: "created_by"}},
+	"project_relations":          {{Field: "created_by"}},
+	"project_decisions":          {{Field: "created_by"}, {Field: "reviewed_by"}, {Array: "readers", Field: "email"}},
 	"recurring":                  {{Field: "owner_email"}, {Field: "created_by"}},
 	"templates":                  {{Field: "created_by"}},
 	"playbooks":                  {{Field: "created_by"}},

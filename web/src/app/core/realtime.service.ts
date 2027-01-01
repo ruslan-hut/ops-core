@@ -99,6 +99,7 @@ export class RealtimeService {
       if (this.reconnected) {
         this.pbStore.runChanged.next(null);
         this.tasksStore.load().subscribe({ error: () => undefined });
+        this.projectsStore.refreshMap();
       }
       this.reconnected = false;
       this.attempts = 0;
@@ -220,6 +221,10 @@ export class RealtimeService {
         this.projectsStore.applyUpdated(payload as Project); break;
       case 'project.deleted':
         this.projectsStore.applyDeleted((payload as { id: string }).id); break;
+      case 'project.map':
+        // No payload: relations or decisions changed, and what of them this
+        // person may read only the server can say.
+        this.projectsStore.refreshMap(); break;
 
       case 'document.created':
         this.docsStore.applyCreated(payload as DocumentMeta); break;

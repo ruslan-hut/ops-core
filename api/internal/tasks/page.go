@@ -108,33 +108,83 @@ type Tally struct {
 	NearestDeadline *time.Time
 }
 
-// ProjectTallies counts only total and closed for all requested cards at once.
-func (r *Repo) ProjectTallies(ctx context.Context, q Query) (map[string]Tally, error) {
+// ProjectTallies is Tally for every project at once, keyed by project id, in
+// one aggregation. A project none of whose tasks match has no entry.
+func (r *Repo) ProjectTallies(ctx context.Context, q Query, now time.Time) (map[string]Tally, error) {
+	count := func(match bson.M) bson.A {
+		return bson.A{
+			bson.M{"$match": match},
+			bson.M{"$group": bson.M{"_id": "$linked_project_id", "n": bson.M{"$sum": 1}}},
+		}
+	}
 	cur, err := r.coll.Aggregate(ctx, mongo.Pipeline{
 		{{Key: "$match", Value: q.buildFilter()}},
-		{{Key: "$group", Value: bson.M{
-			"_id":   "$linked_project_id",
-			"total": bson.M{"$sum": 1},
-			"closed": bson.M{"$sum": bson.M{"$cond": bson.A{
-				bson.M{"$eq": bson.A{"$status", StatusClosed}}, 1, 0,
-			}}},
+		{{Key: "$project", Value: bson.M{"status": 1, "deadline": 1, "linked_project_id": 1}}},
+		{{Key: "$facet", Value: bson.M{
+			"total":    count(bson.M{}),
+			"closed":   count(bson.M{"status": StatusClosed}),
+			"archived": count(bson.M{"status": StatusArchived}),
+			"blocked":  count(bson.M{"status": StatusBlocked}),
+			"overdue":  count(DoerOverdueFilter(now)),
+			"nearest": bson.A{
+				bson.M{"$match": nearestDeadlineFilter()},
+				bson.M{"$group": bson.M{"_id": "$linked_project_id", "at": bson.M{"$min": "$deadline"}}},
+			},
 		}}},
 	})
 	if err != nil {
 		return nil, err
 	}
+	type n struct {
+		ID string `bson:"_id"`
+		N  int    `bson:"n"`
+	}
 	var rows []struct {
-		ID            string `bson:"_id"`
-		Total, Closed int
+		Total    []n `bson:"total"`
+		Closed   []n `bson:"closed"`
+		Archived []n `bson:"archived"`
+		Blocked  []n `bson:"blocked"`
+		Overdue  []n `bson:"overdue"`
+		Nearest  []struct {
+			ID string    `bson:"_id"`
+			At time.Time `bson:"at"`
+		} `bson:"nearest"`
 	}
 	if err := cur.All(ctx, &rows); err != nil {
 		return nil, err
 	}
-	out := make(map[string]Tally, len(rows))
-	for _, row := range rows {
-		out[row.ID] = Tally{Total: row.Total, Closed: row.Closed}
+	out := map[string]Tally{}
+	if len(rows) == 0 {
+		return out, nil
+	}
+	put := func(ns []n, set func(*Tally, int)) {
+		for _, x := range ns {
+			t := out[x.ID]
+			set(&t, x.N)
+			out[x.ID] = t
+		}
+	}
+	f := rows[0]
+	put(f.Total, func(t *Tally, v int) { t.Total = v })
+	put(f.Closed, func(t *Tally, v int) { t.Closed = v })
+	put(f.Archived, func(t *Tally, v int) { t.Archived = v })
+	put(f.Blocked, func(t *Tally, v int) { t.Blocked = v })
+	put(f.Overdue, func(t *Tally, v int) { t.Overdue = v })
+	for _, x := range f.Nearest {
+		t := out[x.ID]
+		at := x.At
+		t.NearestDeadline = &at
+		out[x.ID] = t
 	}
 	return out, nil
+}
+
+// nearestDeadlineFilter keeps the tasks whose deadline is still the doer's.
+func nearestDeadlineFilter() bson.M {
+	return bson.M{
+		"deadline": bson.M{"$ne": nil},
+		"status":   bson.M{"$nin": bson.A{StatusClosed, StatusArchived, StatusAwaitingReview}},
+	}
 }
 
 // Tally counts the tasks q matches (Limit, Offset and sort are ignored) in one
@@ -154,10 +204,7 @@ func (r *Repo) Tally(ctx context.Context, q Query, now time.Time) (Tally, error)
 			"blocked":  count(bson.M{"status": StatusBlocked}),
 			"overdue":  count(DoerOverdueFilter(now)),
 			"nearest": bson.A{
-				bson.M{"$match": bson.M{
-					"deadline": bson.M{"$ne": nil},
-					"status":   bson.M{"$nin": bson.A{StatusClosed, StatusArchived, StatusAwaitingReview}},
-				}},
+				bson.M{"$match": nearestDeadlineFilter()},
 				bson.M{"$group": bson.M{"_id": nil, "at": bson.M{"$min": "$deadline"}}},
 			},
 		}}},

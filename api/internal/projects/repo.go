@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -11,9 +12,25 @@ import (
 
 var ErrNotFound = errors.New("project not found")
 
-type Repo struct{ coll *mongo.Collection }
+type Repo struct {
+	coll      *mongo.Collection
+	relations *mongo.Collection
+	decisions *mongo.Collection
+	// planMu serialises the writes that check other rows first: a relation or a
+	// decision against cycles and the projects it names, a milestone's tasks
+	// against the ones its editor can't see, and the delete of a project those
+	// point at. On the repo and not the handler, since MCP has a handler of its
+	// own.
+	planMu sync.Mutex
+}
 
-func NewRepo(db *mongo.Database) *Repo { return &Repo{coll: db.Collection("projects")} }
+func NewRepo(db *mongo.Database) *Repo {
+	return &Repo{
+		coll:      db.Collection("projects"),
+		relations: db.Collection("project_relations"),
+		decisions: db.Collection("project_decisions"),
+	}
+}
 
 // List returns every non-archived project newest-updated first. The
 // archived split happens in the handler (one query returns the whole
@@ -50,6 +67,10 @@ func (r *Repo) Update(ctx context.Context, id string, set bson.M) error {
 	if len(set) == 0 {
 		return nil
 	}
+	// Not while the project is being deleted (DeleteWithPlan): closing it
+	// half-way would leave its decisions open.
+	r.planMu.Lock()
+	defer r.planMu.Unlock()
 	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": set})
 	return err
 }
@@ -135,9 +156,4 @@ func (r *Repo) MigrateDepartmentUnits(ctx context.Context, unitByName func(strin
 		updated++
 	}
 	return updated, unmatched, nil
-}
-
-func (r *Repo) Delete(ctx context.Context, id string) error {
-	_, err := r.coll.DeleteOne(ctx, bson.M{"_id": id})
-	return err
 }

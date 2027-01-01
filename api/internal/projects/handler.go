@@ -33,7 +33,8 @@ type TaskReader interface {
 	ListByProjectID(ctx context.Context, projectID string) ([]tasks.Task, error)
 	Page(ctx context.Context, q tasks.Query, p tasks.ListPage) (tasks.TaskPage[tasks.Task], error)
 	Tally(ctx context.Context, q tasks.Query, now time.Time) (tasks.Tally, error)
-	ProjectTallies(context.Context, tasks.Query) (map[string]tasks.Tally, error)
+	ProjectTallies(ctx context.Context, q tasks.Query, now time.Time) (map[string]tasks.Tally, error)
+	MatchingIDs(ctx context.Context, q tasks.Query) ([]string, error)
 	ClearProjectID(ctx context.Context, projectID string, keepClosed bool) error
 	SetProjectAccess(ctx context.Context, projectID string, a tasks.ProjectAccess) error
 }
@@ -86,6 +87,9 @@ const (
 	EventProjectCreated = "project.created"
 	EventProjectUpdated = "project.updated"
 	EventProjectDeleted = "project.deleted"
+	// EventProjectMap carries nothing: relations or decisions changed, read the
+	// map again.
+	EventProjectMap = "project.map"
 )
 
 // broadcastProject ships a project only to those who may read it: the payload
@@ -136,7 +140,11 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	claims, _ := httpx.FromContext(r.Context())
-	ps = visibleTo(claims, ps)
+	ps, err = h.withMilestones(r.Context(), claims, visibleTo(claims, ps))
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "db_error", "milestone tasks failed", nil)
+		return
+	}
 	if r.URL.Query().Get("progress") != "1" || len(ps) == 0 {
 		httpx.JSON(w, http.StatusOK, ps)
 		return
@@ -145,7 +153,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	for _, p := range ps {
 		q.LinkedProjectIDs = append(q.LinkedProjectIDs, p.ID)
 	}
-	counts, err := h.tasks.ProjectTallies(r.Context(), q)
+	counts, err := h.tasks.ProjectTallies(r.Context(), q, nowUTC())
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "project tally failed", nil)
 		return
@@ -216,6 +224,10 @@ type createReq struct {
 	Visibility string `json:"visibility"`
 	// Restricted — see Project.Restricted.
 	Restricted bool `json:"restricted"`
+	// Direction, Mode, RetireOn — see Project.
+	Direction string `json:"direction"`
+	Mode      string `json:"mode"`
+	RetireOn  string `json:"retireOn"`
 }
 
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -299,6 +311,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 			"end date must be on or after start date", nil)
 		return
 	}
+	plan, ok := applyPlan(w, Project{}, &req.Direction, &req.Mode, &req.RetireOn)
+	if !ok {
+		return
+	}
 	newID := "pj" + uuid.NewString()
 	claims, _ := httpx.FromContext(r.Context())
 	parent, err := h.checkParent(r.Context(), claims, newID, parentID)
@@ -368,6 +384,9 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		ProcessName:     strings.TrimSpace(req.ProcessName),
 		KPIBonus:        req.KPIBonus,
 		TargetMetrics:   cleanTargetMetrics(req.TargetMetrics),
+		Direction:       plan.Direction,
+		Mode:            plan.Mode,
+		RetireOn:        plan.RetireOn,
 		Status:          StatusActive,
 		CreatedBy:       claims.Email,
 		CreatedAt:       now,
@@ -440,6 +459,9 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if p, ok = h.withOwnMilestones(w, r, claims, p); !ok {
+		return
+	}
 	t, err := h.tasks.Tally(r.Context(), h.taskQuery(claims, id), nowUTC())
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "task summary failed", nil)
@@ -455,7 +477,11 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 			httpx.Error(w, http.StatusInternalServerError, "db_error", "initiative list failed", nil)
 			return
 		}
-		d.Initiatives = visibleTo(claims, children)
+		d.Initiatives, err = h.withMilestones(r.Context(), claims, visibleTo(claims, children))
+		if err != nil {
+			httpx.Error(w, http.StatusInternalServerError, "db_error", "milestone tasks failed", nil)
+			return
+		}
 	}
 	httpx.JSON(w, http.StatusOK, d)
 }
@@ -552,6 +578,11 @@ type patchReq struct {
 	Visibility *string `json:"visibility"`
 	// Restricted — close or open the project; creator or admin only.
 	Restricted *bool `json:"restricted"`
+	// Direction and Mode — "" clears. RetireOn — only while the mode is
+	// retiring; any other mode clears it.
+	Direction *string `json:"direction"`
+	Mode      *string `json:"mode"`
+	RetireOn  *string `json:"retireOn"`
 }
 
 func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
@@ -838,6 +869,21 @@ func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
 		}
 		set["status"] = *req.Status
 	}
+	if req.Direction != nil || req.Mode != nil || req.RetireOn != nil {
+		plan, ok := applyPlan(w, cur, req.Direction, req.Mode, req.RetireOn)
+		if !ok {
+			return
+		}
+		if req.Direction != nil {
+			set["direction"] = plan.Direction
+		}
+		if req.Mode != nil {
+			set["mode"] = plan.Mode
+		}
+		if req.RetireOn != nil || req.Mode != nil {
+			set["retire_on"] = plan.RetireOn
+		}
+	}
 	if req.Department != nil {
 		set["department"] = strings.TrimSpace(*req.Department)
 	}
@@ -902,6 +948,9 @@ func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
 	if !reflect.DeepEqual(cur.Access(), p.Access()) {
 		h.broadcastAccessMoved(p)
 	}
+	if p, ok = h.withOwnMilestones(w, r, claims, p); !ok {
+		return
+	}
 	httpx.JSON(w, http.StatusOK, p)
 }
 
@@ -949,10 +998,11 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.repo.Delete(r.Context(), id); err != nil {
+	if err := h.repo.DeleteWithPlan(r.Context(), id); err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "delete failed", nil)
 		return
 	}
+	h.broadcastMap()
 	if h.bus != nil {
 		h.bus.Broadcast(EventProjectDeleted, map[string]string{"id": id})
 	}

@@ -57,7 +57,10 @@ type Query struct {
 	Tags []string
 	// IDPrefix narrows to the tasks whose id starts with it — a normalised
 	// TaskRefPrefix, for GET /tasks/resolve/{ref}.
-	IDPrefix   string
+	IDPrefix string
+	// IDs, when not nil, keeps only these tasks (full ids). Exclusive with
+	// IDPrefix.
+	IDs        []string
 	LinkedBpID string
 	// LinkedProjectID narrows to the tasks of one project.
 	LinkedProjectID string
@@ -227,6 +230,8 @@ func (q Query) baseFilter() bson.M {
 	}
 	if q.IDPrefix != "" {
 		filter["_id"] = idPrefixFilter(q.IDPrefix)["_id"]
+	} else if q.IDs != nil {
+		filter["_id"] = bson.M{"$in": q.IDs}
 	}
 	if q.Tag != "" {
 		filter["tags"] = q.Tag
@@ -440,6 +445,26 @@ func (r *Repo) aggregate(ctx context.Context, p mongo.Pipeline) ([]Task, error) 
 // Offset are ignored). Used to emit X-Total-Count for pagination.
 func (r *Repo) Count(ctx context.Context, q Query) (int64, error) {
 	return r.coll.CountDocuments(ctx, q.buildFilter())
+}
+
+// MatchingIDs returns the ids of the tasks q matches, in no order, without
+// reading the tasks.
+func (r *Repo) MatchingIDs(ctx context.Context, q Query) ([]string, error) {
+	cur, err := r.coll.Find(ctx, q.buildFilter(), options.Find().SetProjection(bson.M{"_id": 1}))
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		ID string `bson:"_id"`
+	}
+	if err := cur.All(ctx, &rows); err != nil {
+		return nil, err
+	}
+	out := make([]string, len(rows))
+	for i, row := range rows {
+		out[i] = row.ID
+	}
+	return out, nil
 }
 
 func (r *Repo) Get(ctx context.Context, id string) (Task, error) {

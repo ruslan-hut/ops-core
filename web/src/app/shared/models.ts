@@ -808,6 +808,69 @@ export function projectCircle(p: {
   return out;
 }
 
+/** How a project is being run, beside its status; "" is the ordinary mode. */
+export type ProjectMode = '' | 'focus' | 'paused' | 'retiring';
+
+/** A dated point a project means to reach. Changed only through its own routes. */
+export interface ProjectMilestone {
+  id: string;
+  title: string;
+  date: string;
+  doneAt?: string;
+  /** Only the tasks the caller may open. Absent from `project.*` events. */
+  taskIds?: string[];
+  /** How many more of its tasks are out of the caller's sight. */
+  hiddenTasks?: number;
+}
+
+/** `from` can't finish before `to` · decisions in `from` change the tasks of
+ *  `to` · `from` replaces `to`. */
+export type ProjectRelationType = 'depends_on' | 'affects' | 'replaces';
+
+export interface ProjectRelation {
+  id: string;
+  from: string;
+  to: string;
+  type: ProjectRelationType;
+  /** Why the projects are related. */
+  note: string;
+  fromMilestoneId?: string;
+  toMilestoneId?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** An entry of the decision log. Served only to whoever may read every one of
+ *  its projects. */
+export interface ProjectDecision {
+  id: string;
+  date: string;
+  title: string;
+  text?: string;
+  projectIds: string[];
+  /** As on `ProjectMilestone`. */
+  taskIds?: string[];
+  hiddenTasks?: number;
+  status: 'active' | 'superseded';
+  /** Absent on a superseded decision whose successor is closed to the caller. */
+  supersededBy?: string;
+  /** The tasks it touches were gone over; cleared when it changes. */
+  reviewedAt?: string;
+  reviewedBy?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** GET /projects/map — the active projects, and every relation and decision the
+ *  caller may read (those of completed and archived projects included). */
+export interface ProjectMap {
+  projects: (Project & { summary: ProjectSummary })[];
+  relations: ProjectRelation[];
+  decisions: ProjectDecision[];
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -848,6 +911,14 @@ export interface Project {
   visibility?: Visibility;
   /** Closed to its author, responsible, participants and admins (Project.Restricted). */
   restricted?: boolean;
+  /** Free label of where it is headed. An initiative without one shows its
+   *  product's. Not a knowledge-graph direction. */
+  direction?: string;
+  mode?: ProjectMode;
+  /** Only with `mode: 'retiring'`. */
+  retireOn?: string;
+  /** Nearest first. */
+  milestones?: ProjectMilestone[];
   status: ProjectStatus;
   createdBy: string;
   createdAt: string;

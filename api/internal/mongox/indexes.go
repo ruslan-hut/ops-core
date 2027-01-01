@@ -113,6 +113,11 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 			name:          "slug_key_unique",
 			partialFilter: bson.D{{Key: "slug_key", Value: bson.D{{Key: "$gt", Value: ""}}}},
 		},
+		// One relation of a type per ordered pair of projects; the second index
+		// serves the delete of the project on the other side.
+		{coll: "project_relations", keys: bson.D{{Key: "from", Value: 1}, {Key: "to", Value: 1}, {Key: "type", Value: 1}}, unique: true, name: "from_to_type_unique"},
+		{coll: "project_relations", keys: bson.D{{Key: "to", Value: 1}}, name: "to"},
+		{coll: "project_decisions", keys: bson.D{{Key: "project_ids", Value: 1}}, name: "project_ids"},
 		{coll: "recurring", keys: bson.D{{Key: "active", Value: 1}, {Key: "last_created", Value: 1}}, name: "active_lastcreated"},
 		{coll: "templates", keys: bson.D{{Key: "created_by", Value: 1}}, name: "created_by"},
 		{coll: "business_processes", keys: bson.D{{Key: "status", Value: 1}}, name: "status"},

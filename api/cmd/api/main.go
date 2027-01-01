@@ -1625,6 +1625,7 @@ func main() {
 			r.Get("/projects", projectsH.List)
 			r.Post("/projects", projectsH.Create)
 			r.Post("/projects/audience", audienceH.ProjectDraft)
+			projectsH.RoutePlan(r)
 			r.Get("/projects/{id}", projectsH.Get)
 			r.Get("/projects/{id}/tasks", projectsH.Tasks)
 			r.Get("/projects/{id}/audience", audienceH.Project)

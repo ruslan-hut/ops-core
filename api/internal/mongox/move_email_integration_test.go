@@ -43,6 +43,10 @@ func TestMoveEmail(t *testing.T) {
 		"created_by":   old,
 		"participants": bson.A{bson.M{"email": other}, bson.M{"email": old}},
 	})
+	mustInsert(ctx, t, db, "project_decisions", bson.M{
+		"_id": "D1", "created_by": other, "reviewed_by": old,
+		"readers": bson.A{bson.M{"email": other}, bson.M{"email": old}},
+	})
 	mustInsert(ctx, t, db, "notifications", bson.M{"_id": "N1", "recipient_email": old, "actor_email": other})
 	// A user row is the source of truth for who this is: left alone.
 	mustInsert(ctx, t, db, "users", bson.M{"_id": "U1", "email": moved, "manager_email": old})
@@ -67,6 +71,12 @@ func TestMoveEmail(t *testing.T) {
 	check(t, task, moved, "history", "1", "by")
 	check(t, task, other, "history", "0", "by")
 	check(t, task, moved, "steps", "0", "done_by")
+
+	decision := mustFind(ctx, t, db, "project_decisions", "D1")
+	check(t, decision, other, "created_by")
+	check(t, decision, moved, "reviewed_by")
+	check(t, decision, other, "readers", "0", "email")
+	check(t, decision, moved, "readers", "1", "email")
 
 	project := mustFind(ctx, t, db, "projects", "P1")
 	check(t, project, moved, "created_by")

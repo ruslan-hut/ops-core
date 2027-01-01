@@ -4,6 +4,16 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Added — project map, the data behind it
+
+- A project has a direction, a mode (focus, paused, retiring with a date) and up
+  to 30 milestones with the tasks behind them.
+- Projects can be linked — depends on, affects, replaces — with the reason, and
+  decisions that touch several projects are kept in a log, with a mark that
+  their tasks were gone over.
+- `GET /projects/map` returns all of it as the caller may read it. Nothing about
+  a closed project reaches anyone outside it. No screens yet.
+
 ### Fixed — creating tasks
 
 - Quick creation carries edits to the full form without putting task text in the URL. Both forms protect unsaved edits and offer a retry when a directory fails to load.
