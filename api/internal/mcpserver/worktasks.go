@@ -40,6 +40,7 @@ var openStatuses = []string{
 type TaskSource interface {
 	ListTasks(ctx context.Context, c *httpx.Claims, q tasks.Query) ([]tasks.Task, int64, error)
 	GetTask(ctx context.Context, c *httpx.Claims, id string) (tasks.Task, error)
+	VisibleTaskIDs(ctx context.Context, c *httpx.Claims, ids []string) ([]string, error)
 }
 
 // WorkTaskFilter is the list_work_tasks input after defaults.
@@ -420,6 +421,9 @@ func (t *Tools) workTaskEnvelope(ctx context.Context, task tasks.Task) Envelope 
 			"kind": "field", "field": ch.Field, "from": truncate(ch.From, maxTextLen), "to": truncate(ch.To, maxTextLen),
 			"by": ch.ByName, "byEmail": ch.By, "at": ch.At.UTC().Format(time.RFC3339),
 		}
+		if ch.Field == tasks.FieldDependsOn {
+			row["from"], row["to"] = ch.From, ch.To
+		}
 		stampRow(row, ch.Status, ch.Role)
 		activity = append(activity, row)
 	}
@@ -427,6 +431,10 @@ func (t *Tools) workTaskEnvelope(ctx context.Context, task tasks.Task) Envelope 
 	sort.Slice(activity, func(i, j int) bool { return activityAt(activity[i]) > activityAt(activity[j]) })
 	if len(activity) > maxActivityRows {
 		activity = activity[:maxActivityRows]
+	}
+	if err := t.filterDependencyChanges(ctx, activity); err != nil {
+		e.Fail(ErrUnavailable, "dependency lookup failed")
+		return e
 	}
 	rows = append(rows, activity...)
 

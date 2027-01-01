@@ -20,6 +20,7 @@ type Project struct {
 	Status   string // active | completed | archived
 	// Restricted: closed to its circle and system admins.
 	Restricted bool
+	Direction  string
 }
 
 // ProjectSource lists and reads projects visible to the caller.
@@ -287,6 +288,9 @@ type CreateProjectIn struct {
 
 // UpdateProjectIn is the update_project input: only the fields given change.
 type UpdateProjectIn struct {
+	Direction       *string
+	Mode            *string
+	RetireOn        *string
 	Name            string
 	Description     string
 	Why             string
@@ -371,6 +375,11 @@ func (t *Tools) UpdateProject(ctx context.Context, in UpdateProjectIn) Envelope 
 		return e
 	}
 	body := map[string]any{}
+	for key, value := range map[string]*string{"direction": in.Direction, "mode": in.Mode, "retireOn": in.RetireOn} {
+		if value != nil {
+			body[key] = *value
+		}
+	}
 	for key, value := range map[string]string{
 		"name": in.Name, "description": in.Description, "why": in.Why,
 		"successCriteria": in.SuccessCriteria, "startDate": in.StartDate, "endDate": in.EndDate,

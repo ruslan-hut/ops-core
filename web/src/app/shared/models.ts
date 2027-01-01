@@ -178,7 +178,7 @@ export type EditRole = 'responsible' | 'reviewer' | 'author' | 'project_lead' | 
 /** A field whose edits a task logs (tasks.Field*). */
 export type LoggedField =
   | 'title' | 'description' | 'why' | 'successCriteria' | 'priority'
-  | 'startDate' | 'tags' | 'project' | 'unitId' | 'linkedBpId';
+  | 'startDate' | 'tags' | 'project' | 'unitId' | 'linkedBpId' | 'dependsOn';
 
 /**
  * One edit of one field of a task (tasks.FieldChange): before and after as

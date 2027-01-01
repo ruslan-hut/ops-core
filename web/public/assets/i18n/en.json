@@ -1391,7 +1391,8 @@
           "tags": "changed the tags: {from} → {to}",
           "project": "changed the project: {from} → {to}",
           "unitId": "changed the unit: {from} → {to}",
-          "linkedBpId": "changed the business process: {from} → {to}"
+          "linkedBpId": "changed the business process: {from} → {to}",
+          "dependsOn": "changed the task dependencies"
         }
       },
       "role": {
@@ -2810,6 +2811,7 @@
         "project": "Project",
         "unitId": "Unit",
         "linkedBpId": "Business process",
+        "dependsOn": "Task dependencies",
         "deadline": "Deadline",
         "responsible": "Assignees",
         "reviewer": "Reviewer",

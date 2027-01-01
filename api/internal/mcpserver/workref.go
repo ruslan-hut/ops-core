@@ -106,3 +106,60 @@ func (t *Tools) splitDependencies(ctx context.Context, c *httpx.Claims, ids []st
 	}
 	return visible, hidden, nil
 }
+
+func (t *Tools) filterDependencyChanges(ctx context.Context, rows []map[string]any) error {
+	var ids []string
+	var changes []map[string]any
+	for _, row := range rows {
+		if row["kind"] != "field" || row["field"] != tasks.FieldDependsOn {
+			continue
+		}
+		if row["from"] == "" && row["to"] == "" {
+			// A replayed REST write carries the change without the snapshots.
+			delete(row, "from")
+			delete(row, "to")
+			continue
+		}
+		changes = append(changes, row)
+		for _, side := range []string{"from", "to"} {
+			if raw := row[side].(string); raw != "" {
+				ids = append(ids, strings.Split(raw, ", ")...)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	c, ok := httpx.FromContext(ctx)
+	if !ok || t.tasks == nil {
+		return errors.New("missing task reader")
+	}
+	allowed, err := t.tasks.VisibleTaskIDs(ctx, c, ids)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, id := range allowed {
+		seen[id] = true
+	}
+	for _, row := range changes {
+		for _, side := range []string{"from", "to"} {
+			raw := row[side].(string)
+			var visible []string
+			hidden := 0
+			for _, id := range strings.Split(raw, ", ") {
+				if id == "" {
+					continue
+				}
+				if seen[id] {
+					visible = append(visible, id)
+				} else {
+					hidden++
+				}
+			}
+			row[side] = strings.Join(visible, ", ")
+			row[side+"Hidden"] = hidden
+		}
+	}
+	return nil
+}

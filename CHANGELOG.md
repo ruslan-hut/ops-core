@@ -4,6 +4,13 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Added — project map in MCP
+
+- Read and filter the project map, update direction and retirement plans,
+  and manage milestones, relations and decisions with the work-task tools.
+- Task history records dependency changes. MCP shows visible task IDs and
+  counts hidden ones on each side of the change.
+
 ### Added — project map, the data behind it
 
 - A project has a direction, a mode (focus, paused, retiring with a date) and up

@@ -43,6 +43,16 @@ func (f *fakeTasks) GetTask(_ context.Context, _ *httpx.Claims, id string) (task
 	return tasks.Task{}, tasks.ErrNotFound
 }
 
+func (f *fakeTasks) VisibleTaskIDs(_ context.Context, _ *httpx.Claims, ids []string) ([]string, error) {
+	var visible []string
+	for _, id := range ids {
+		if f.visible[id] {
+			visible = append(visible, id)
+		}
+	}
+	return visible, nil
+}
+
 func workFixture() *fakeTasks {
 	past := time.Now().Add(-48 * time.Hour)
 	future := time.Now().Add(72 * time.Hour)

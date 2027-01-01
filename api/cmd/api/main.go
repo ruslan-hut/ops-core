@@ -591,6 +591,7 @@ func main() {
 			WithTimeReports(newMCPTimeReports(timeReportH)).
 			WithTaskWriter(newMCPTaskWriter(taskH, authRepo), loc).
 			WithProjectWriter(projectReplay).
+			WithProjectMap(projectReplay.plan).
 			WithFiles(newMCPFileStore(fileH))
 		mcpTools.WithGraphWriter(newMCPGraphWriter(graph.NewHandler(
 			graph.Deps{Catalog: respCatalogRepo, Rows: respMatrixRepo, Docs: docRepo, Graph: graphRepoForIndex},
@@ -2237,7 +2238,7 @@ func (a wikiUsers) ListUsers(ctx context.Context) ([]wikigraph.UserRef, error) {
 }
 
 func mcpProjectOf(p projects.Project) mcpserver.Project {
-	return mcpserver.Project{ID: p.ID, Slug: p.Slug, Name: p.Name, Kind: p.Kind, ParentID: p.ParentID, Status: p.Status, Restricted: p.Restricted}
+	return mcpserver.Project{ID: p.ID, Slug: p.Slug, Name: p.Name, Kind: p.Kind, ParentID: p.ParentID, Status: p.Status, Restricted: p.Restricted, Direction: p.Direction}
 }
 
 // mcpProjectWriter satisfies mcpserver.ProjectWriter by replaying POST
@@ -2247,10 +2248,15 @@ type mcpProjectWriter struct{ routes http.Handler }
 
 func newMCPProjectWriter(h *projects.Handler) mcpProjectWriter {
 	r := chi.NewRouter()
+	h.RoutePlan(r)
 	r.Get("/projects/{id}", h.Get)
 	r.Post("/projects", h.Create)
 	r.Patch("/projects/{id}", h.Patch)
 	return mcpProjectWriter{routes: r}
+}
+
+func (a mcpProjectWriter) plan(ctx context.Context, c *httpx.Claims, method, path string, body any) ([]byte, error) {
+	return replayREST(ctx, a.routes, c, method, path, body)
 }
 
 func (a mcpProjectWriter) CreateProject(ctx context.Context, c *httpx.Claims, body map[string]any) (mcpserver.Project, error) {
@@ -2390,6 +2396,10 @@ func (a mcpTaskAdapter) ListTasks(ctx context.Context, c *httpx.Claims, q tasks.
 	}
 	ts, err := a.repo.List(ctx, q)
 	return ts, total, err
+}
+
+func (a mcpTaskAdapter) VisibleTaskIDs(ctx context.Context, c *httpx.Claims, ids []string) ([]string, error) {
+	return a.repo.MatchingIDs(ctx, tasks.Query{IDs: ids, Visibility: tasks.VisibilityFor(c, a.org)})
 }
 
 func (a mcpTaskAdapter) GetTask(ctx context.Context, c *httpx.Claims, id string) (tasks.Task, error) {

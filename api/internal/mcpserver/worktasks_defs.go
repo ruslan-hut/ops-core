@@ -114,6 +114,9 @@ type getProjectIn struct {
 
 // updateProjectIn converts to UpdateProjectIn: keep both field lists identical.
 type updateProjectIn struct {
+	Direction       *string       `json:"direction,omitempty" jsonschema:"project direction, empty string clears"`
+	Mode            *string       `json:"mode,omitempty" jsonschema:"focus, paused, retiring or empty string for ordinary"`
+	RetireOn        *string       `json:"retireOn,omitempty" jsonschema:"YYYY-MM-DD in retiring mode, empty string clears"`
 	Name            string        `json:"name,omitempty" jsonschema:"new display name, cannot be cleared"`
 	Description     string        `json:"description,omitempty" jsonschema:"description or none to clear"`
 	Why             string        `json:"why,omitempty" jsonschema:"purpose or none to clear"`
@@ -231,6 +234,9 @@ func (t *Tools) workTaskDefs() []ToolDef {
 			func(ctx context.Context, in workTaskIn) Envelope { return t.GetWorkTask(ctx, in.ID) }),
 	}
 	if t.projects != nil {
+		if t.projectMap != nil {
+			defs = append(defs, t.projectMapReadDef())
+		}
 		defs = append(defs, def("list_projects", "OpsCore projects visible to the caller: key, slug, name, kind, status, for an initiative its product (slug), and materials — how many project materials (list_materials) the caller may read, when there are any. A product is a standing system (a service, an app) with no end; an initiative is work with a goal and an end, optionally inside a product. The slug (or, failing that, the name) is what the project parameter of list/create/update_work_task takes. Archived projects are left out.",
 			func(ctx context.Context, _ emptyIn) Envelope { return t.ListProjects(ctx) }),
 			def("get_project", "Read a visible project by slug or name. Meta has its brief, priority, dates and visible parent. Sections hold summary, responsible, participants, tags and links. List shows visible initiatives of a product.",
@@ -334,6 +340,9 @@ func (t *Tools) workTaskDefs() []ToolDef {
 		)
 	}
 	if t.projectWriter != nil {
+		if t.projectMap != nil && t.projects != nil {
+			defs = append(defs, t.projectMapWriteDefs()...)
+		}
 		defs = append(defs,
 			def("create_project", "Create a project: a product (a standing system — a service, an app — no dates, never completes) or an initiative (work with a goal and an end, optionally inside a product). slug is the stable handle tasks link by — the repository name for a product — unique and never changed after create; name is for people. Initiative-only fields (successCriteria, dates, product) are refused for a product. Check list_projects first: a slug can't be reused."+writeNote,
 				func(ctx context.Context, in createProjectIn) Envelope {

@@ -26,6 +26,7 @@ type Tools struct {
 	projects    ProjectSource
 	// projectWriter creates projects (create_project); nil = not offered.
 	projectWriter ProjectWriter
+	projectMap    projectMapReplay
 	// files attaches and lists files (attach_file, list_files); nil = not
 	// offered.
 	files FileStore

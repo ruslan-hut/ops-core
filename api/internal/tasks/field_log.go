@@ -1,6 +1,8 @@
 package tasks
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,6 +23,7 @@ const (
 	FieldProject         = "project"
 	FieldUnit            = "unitId"
 	FieldBP              = "linkedBpId"
+	FieldDependsOn       = "dependsOn"
 )
 
 // FieldTextMax is where the long texts are cut in the log: it records that
@@ -44,6 +47,23 @@ var loggedFields = []struct {
 	{FieldProject, "linked_project_id", false, func(t Task) string { return t.LinkedProjectID }},
 	{FieldUnit, "unit_id", false, func(t Task) string { return t.UnitID }},
 	{FieldBP, "linked_bp_id", false, func(t Task) string { return t.LinkedBpID }},
+	{FieldDependsOn, "depends_on", false, func(t Task) string { return dependencyText(t.DependsOn) }},
+}
+
+func dependencyText(ids []string) string {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	return strings.Join(slices.Compact(ids), ", ")
+}
+
+// MarshalJSON keeps historical dependency IDs out of shared task payloads.
+// Only a caller-scoped read can disclose them.
+func (ch FieldChange) MarshalJSON() ([]byte, error) {
+	type change FieldChange
+	if ch.Field == FieldDependsOn {
+		ch.From, ch.To = "", ""
+	}
+	return json.Marshal(change(ch))
 }
 
 // fieldChanges lists what a pending patch does to the logged fields of t — one
@@ -58,6 +78,10 @@ func fieldChanges(t Task, set map[string]any, c *httpx.Claims, now time.Time) []
 			continue
 		}
 		from, to := f.text(t), setText(v)
+		if f.field == FieldDependsOn {
+			ids, _ := v.([]string)
+			to = dependencyText(ids)
+		}
 		if from == to {
 			continue
 		}

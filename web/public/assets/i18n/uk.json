@@ -1391,7 +1391,8 @@
           "tags": "змінив теги: {from} → {to}",
           "project": "змінив проєкт: {from} → {to}",
           "unitId": "змінив підрозділ: {from} → {to}",
-          "linkedBpId": "змінив бізнес-процес: {from} → {to}"
+          "linkedBpId": "змінив бізнес-процес: {from} → {to}",
+          "dependsOn": "змінив залежності задачі"
         }
       },
       "role": {
@@ -2810,6 +2811,7 @@
         "project": "Проєкт",
         "unitId": "Підрозділ",
         "linkedBpId": "Бізнес-процес",
+        "dependsOn": "Залежності задачі",
         "deadline": "Дедлайн",
         "responsible": "Виконавці",
         "reviewer": "Перевіряючий",
