@@ -1,4 +1,7 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable } from 'rxjs';
+import { ownFailure } from '../../core/api-error.interceptor';
 import { DecimalPipe, PercentPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -22,7 +25,8 @@ import { TaskChangesComponent } from './task-changes.component';
 
 @Component({
   selector: 'op-analytics',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [AnalyticsStore],
   imports: [
     DecimalPipe, PercentPipe, RouterLink, TranslateModule,
     CardComponent, SectionComponent, IconComponent, ChipComponent, PageComponent,
@@ -42,13 +46,14 @@ import { TaskChangesComponent } from './task-changes.component';
 
 
       @if (store.loading() && !store.exec()) {
-        <p class="anl__muted">{{ 'common.loading' | translate }}</p>
+        <p class="anl__muted" role="status">{{ 'common.loading' | translate }}</p>
       }
       @if (store.error()) {
         <ds-card padding="md">
-          <p class="anl__error">
+          <p class="anl__error" role="alert">
             <ds-icon name="error" [size]="20" />
             {{ errorKey(store.error()!) | translate }}
+            <ds-button size="sm" variant="secondary" (click)="loadSummary()">{{ 'common.retry' | translate }}</ds-button>
           </p>
         </ds-card>
       }
@@ -58,7 +63,7 @@ import { TaskChangesComponent } from './task-changes.component';
         <div class="anl__metrics">
           <ds-card padding="md">
             <div class="ds-caption">{{ 'analytics.metrics.completionRate' | translate: { days: e.windowDays } }}</div>
-            <div class="ds-metric anl__metric anl__metric--good">
+            <div class="ds-metric anl__metric">
               {{ e.taskCompletionRate30d | percent:'1.0-0' }}
             </div>
           </ds-card>
@@ -89,6 +94,22 @@ import { TaskChangesComponent } from './task-changes.component';
         </div>
 
         <div class="ds-blocks">
+          @for (section of sections; track section.key) {
+            @if (section.state() === 'failed') {
+              <ds-card class="ds-blocks__wide" padding="md">
+                <div class="anl__error">
+                  <span role="alert">{{ 'analytics.sectionFailed' | translate: { section: (section.key | translate) } }}</span>
+                  <ds-button size="sm" variant="secondary" (click)="section.load()"
+                             [ariaLabel]="('common.retry' | translate) + ' — ' + (section.key | translate)">
+                    {{ 'common.retry' | translate }}
+                  </ds-button>
+                </div>
+              </ds-card>
+            }
+          }
+          @if (loadingSections()) {
+            <span class="anl__muted ds-blocks__wide" role="status">{{ 'common.loading' | translate }}</span>
+          }
           <!-- How much deadlines move -->
           @if (e.deadlineSlips; as slips) {
             <ds-section [heading]="'analytics.sections.deadlineSlips' | translate" class="ds-blocks__wide">
@@ -118,18 +139,28 @@ import { TaskChangesComponent } from './task-changes.component';
                         <span class="ds-caption">{{ chart.label | translate }}</span>
                         <span class="ds-tabular anl__trend-latest">{{ chart.latest }}</span>
                       </div>
-                      <svg class="anl__trend-svg" viewBox="0 0 240 60" preserveAspectRatio="none">
+                      <svg class="anl__trend-svg" aria-hidden="true" viewBox="0 0 240 60" preserveAspectRatio="none">
                         @for (bar of chart.bars; track $index) {
                           <rect [attr.x]="bar.x" [attr.y]="bar.y"
                                 [attr.width]="bar.w" [attr.height]="bar.h"
                                 [attr.class]="'anl__trend-bar anl__trend-bar--' + chart.tone" />
                         }
                       </svg>
-                      <div class="anl__trend-axis">
-                        @for (m of t.months; track m; let i = $index) {
-                          <span [class.anl__trend-axis-now]="i === t.months.length - 1">{{ formatMonthShort(m) }}</span>
+                      <div class="anl__trend-axis" aria-hidden="true" [style.--n]="chart.bars.length">
+                        @for (bar of chart.bars; track $index) {
+                          <span [class.anl__trend-axis-now]="$last">{{ bar.month }}</span>
                         }
                       </div>
+                      <details class="anl__values">
+                        <summary [attr.aria-label]="('analytics.monthlyValues' | translate) + ' — ' + (chart.label | translate)">
+                          {{ 'analytics.monthlyValues' | translate }}
+                        </summary>
+                        <dl>
+                          @for (bar of chart.bars; track $index) {
+                            <dt>{{ bar.period }}</dt><dd class="ds-tabular">{{ bar.value }}</dd>
+                          }
+                        </dl>
+                      </details>
                     </div>
                   }
                 </div>
@@ -152,7 +183,7 @@ import { TaskChangesComponent } from './task-changes.component';
                 } @else {
                   <ul class="anl__load">
                     @for (p of w.rows | preview: expanded.workload(); track p.email) {
-                      <li class="anl__load-row" [class]="loadToneClass(p, w.rows)">
+                      <li class="anl__load-row">
                         <div class="anl__load-head">
                           <a class="anl__load-name anl__load-link" [routerLink]="['/people', p.email]">
                             <span>{{ p.name || p.email }}</span>
@@ -162,7 +193,7 @@ import { TaskChangesComponent } from './task-changes.component';
                           </a>
                         </div>
                         <div class="anl__load-bar">
-                          <div class="anl__load-fill" [style.width.%]="loadPct(p, w.rows)"></div>
+                          <div class="anl__load-fill" [style.width.%]="100 * p.loadScore / maxLoad()"></div>
                         </div>
                         <div class="anl__load-counts">
                           <span class="anl__load-count">
@@ -614,7 +645,7 @@ import { TaskChangesComponent } from './task-changes.component';
   styles: [`
     .anl__muted { color: var(--text-muted); }
     .anl__error {
-      display: flex; align-items: center; gap: 0.5rem;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
       color: var(--status-blocked-fg);
     }
 
@@ -628,7 +659,7 @@ import { TaskChangesComponent } from './task-changes.component';
       margin-top: 0.5rem;
       color: var(--text-primary);
     }
-    .anl__metric--good { color: var(--status-done-fg); }
+    .anl__esc-cell .ds-caption { color: var(--text-primary); }
     .anl__metric-unit {
       font-size: 0.75rem;
       color: var(--text-muted);
@@ -855,8 +886,6 @@ import { TaskChangesComponent } from './task-changes.component';
         gap: 0.5rem 0.75rem;
       }
     }
-    .anl__load-row--warn { background: var(--status-review-bg); }
-    .anl__load-row--bad  { background: var(--status-blocked-bg); }
     .anl__load-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; }
     .anl__load-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
     .anl__load-name > span:first-child {
@@ -878,11 +907,9 @@ import { TaskChangesComponent } from './task-changes.component';
     }
     .anl__load-fill {
       height: 100%;
-      background: var(--accent);
+      background: var(--text-secondary);
       transition: width var(--motion-base) var(--motion-ease);
     }
-    .anl__load-row--warn .anl__load-fill { background: var(--status-review-fg); }
-    .anl__load-row--bad  .anl__load-fill { background: var(--status-blocked-fg); }
     .anl__load-counts {
       display: inline-flex; flex-wrap: wrap; gap: 0.5rem 0.875rem;
       align-items: center; justify-content: flex-end;
@@ -920,12 +947,13 @@ import { TaskChangesComponent } from './task-changes.component';
       grid-template-columns: 1fr;
       gap: 0.875rem 1rem;
     }
-    @media (min-width: 640px) {
-      .anl__trends { grid-template-columns: repeat(2, 1fr); }
+    @media (min-width: 768px) {
+      .anl__trends { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
     }
-    @media (min-width: 1024px) {
-      .anl__trends { grid-template-columns: repeat(5, 1fr); }
-    }
+    .anl__values { font-size: 0.8125rem; color: var(--text-secondary); }
+    .anl__values summary { cursor: pointer; padding-block: 0.5rem; }
+    .anl__values dl { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem; margin: 0; }
+    .anl__values dd { margin: 0; text-align: end; }
     .anl__trend {
       display: flex; flex-direction: column; gap: 0.25rem;
       padding: 0.625rem;
@@ -957,8 +985,7 @@ import { TaskChangesComponent } from './task-changes.component';
       font-size: 0.6875rem;
       color: var(--text-muted);
       text-align: center;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
+      font-family: var(--font-compact-narrow);
     }
     .anl__trend-axis > span { white-space: nowrap; overflow: hidden; }
     .anl__trend-axis-now { color: var(--accent); font-weight: 600; }
@@ -979,6 +1006,17 @@ export class AnalyticsComponent implements OnInit {
   private readonly session = inject(SessionStore);
 
   readonly isAdmin = computed(() => this.session.isSystemAdmin());
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly maxLoad = computed(() => this.store.workload()?.rows.reduce((max, row) => Math.max(max, row.loadScore), 1) ?? 1);
+  protected readonly sections = [
+    this.section('trends', () => this.store.loadTrends()),
+    this.section('workload', () => this.store.loadWorkload(ownFailure())),
+    this.section('performance', () => this.store.loadPerformance()),
+    this.section('bonuses', () => this.store.loadBonuses()),
+    this.section('kudosLeaderboard', () => this.store.loadKudosBoard()),
+    ...(this.isAdmin() ? [this.section('managementHealth', () => this.store.loadManagement())] : []),
+  ];
+  protected readonly loadingSections = computed(() => this.sections.some(s => s.state() === 'loading'));
 
   protected readonly protocolOpen = signal(false);
   protected readonly expanded = {
@@ -1021,27 +1059,35 @@ export class AnalyticsComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.org.ensureLoaded().subscribe();
-    this.store.loadExec().subscribe();
-    if (this.isAdmin()) {
-      this.store.loadManagement().subscribe({ error: () => {/* server is authoritative; failure leaves the section empty */} });
-    }
-    // Bonuses are admin/manager-gated server-side. Silent on error so a
-    // dev environment without the collection just hides the section.
-    this.store.loadBonuses().subscribe({ error: () => {/* hide silently */} });
-    this.store.loadKudosBoard().subscribe({ error: () => {/* hide silently */} });
-    // Cockpit views — server filters per-person rows by visibility.
-    this.store.loadWorkload().subscribe({ error: () => {/* hide silently */} });
-    this.store.loadPerformance().subscribe({ error: () => {/* hide silently */} });
-    this.store.loadTrends().subscribe({ error: () => {/* hide silently */} });
+    this.org.ensureLoaded().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => undefined });
+    this.loadSummary();
   }
 
-  /** Renderable bar+latest tuples for the 5 trend charts. Each chart
-   *  auto-scales to its own max so closures (count) and on-time rate
-   *  (0..1) both fill the box. Empty months render as a tiny floor
-   *  bar so the axis stays readable. */
+  protected loadSummary(): void {
+    if (this.store.loading()) return;
+    this.store.loadExec().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => this.sections.forEach(section => section.load()),
+      error: () => undefined,
+    });
+  }
+
+  private section(name: string, request: () => Observable<unknown>) {
+    const state = signal<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+    const load = () => {
+      if (state() === 'loading') return;
+      state.set('loading');
+      request().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: () => state.set('ready'),
+        error: () => state.set('failed'),
+      });
+    };
+    return { key: 'analytics.sections.' + name, state, load };
+  }
+
   protected readonly trendCharts = computed(() => {
-    this.i18n.lang(); // the "days" suffix is translated below
+    const locale = this.i18n.lang();
+    const monthFormat = new Intl.DateTimeFormat(locale, { month: 'short' });
+    const days = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const t = this.store.trends();
     if (!t) return [];
     return [
@@ -1053,57 +1099,27 @@ export class AnalyticsComponent implements OnInit {
     ].map((c) => {
       const max = Math.max(0.0001, ...c.values);
       const n = c.values.length;
-      // viewBox is 240×60; leave 2px gutters on x-axis, 4px floor.
+      const format = (v: number) => {
+        if (c.format === 'percent') return `${Math.round(v * 100)}%`;
+        if (c.format === 'days') return this.translate.instant('common.duration.days', { n: days.format(v) });
+        return String(v);
+      };
       const innerW = 240;
       const slot = innerW / Math.max(1, n);
       const barW = Math.max(4, slot - 4);
       const bars = c.values.map((v, i) => {
         const ratio = v / max;
-        const h = Math.max(2, Math.round(ratio * 52));
+        const h = v === 0 ? 0 : Math.max(2, Math.round(ratio * 52));
         const y = 56 - h;
         const x = Math.round(i * slot + (slot - barW) / 2);
-        return { x, y, w: Math.round(barW), h };
+        const period = t.months[i];
+        const [year, month] = period.split('-').map(Number);
+        return { x, y, w: Math.round(barW), h, period, month: monthFormat.format(new Date(year, month - 1, 1)), value: format(v) };
       });
-      const last = c.values[c.values.length - 1] ?? 0;
-      let latest = '—';
-      if (n > 0) {
-        if (c.format === 'percent') latest = `${Math.round(last * 100)}%`;
-        else if (c.format === 'days') latest = this.translate.instant('common.duration.days', { n: last.toFixed(1) });
-        else latest = String(last);
-      }
+      const latest = bars.at(-1)?.value ?? '—';
       return { key: c.key, label: c.label, tone: c.tone, bars, latest };
     });
   });
-
-  /** Render "2026-04" as "Apr". Uses the user's locale via Intl;
-   *  matches what Angular's date pipe does for 'MMM' but works on a
-   *  bare YYYY-MM string without re-parsing as a full date. */
-  protected formatMonthShort(ym: string): string {
-    const [y, m] = ym.split('-').map(Number);
-    if (!y || !m) return ym;
-    return new Date(y, m - 1, 1).toLocaleString(undefined, { month: 'short' });
-  }
-
-  /** Workload bar fill — relative to the most-loaded peer so the
-   *  heatmap stays meaningful for both small and big teams. Returns
-   *  a number in [4, 100]; the floor keeps an empty bar from being
-   *  invisible on a "no work yet" row. */
-  protected loadPct(p: { loadScore: number }, all: { loadScore: number }[]): number {
-    const max = Math.max(1, ...all.map((x) => x.loadScore));
-    const pct = (p.loadScore / max) * 100;
-    return Math.max(4, Math.round(pct));
-  }
-
-  /** Tone class for a workload row — top quartile = bad, second = warn,
-   *  rest = neutral. Pure visual; the LoadScore itself is hidden. */
-  protected loadToneClass(p: { loadScore: number }, all: { loadScore: number }[]): string {
-    if (all.length === 0) return '';
-    const max = Math.max(1, ...all.map((x) => x.loadScore));
-    const ratio = p.loadScore / max;
-    if (ratio >= 0.75) return 'anl__load-row--bad';
-    if (ratio >= 0.5)  return 'anl__load-row--warn';
-    return '';
-  }
 
   /** Compact human-friendly duration: "3 d 4 h", "5 h 12 min", "47 min".
    *  Caller passes seconds. Units come from common.duration.*. */

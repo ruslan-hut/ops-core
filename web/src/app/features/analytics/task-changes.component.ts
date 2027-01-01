@@ -6,10 +6,12 @@ import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { AnalyticsStore, TaskChanges, TaskChangesFilter } from '../../state/analytics.store';
+import { TranslationService } from '../../core/i18n/translation.service';
 import { OrgStore } from '../../state/org.store';
 import { PeopleStore } from '../../state/people.store';
 import { ProjectsStore } from '../../state/projects.store';
 import { CardComponent } from '../../../ui/primitives/card.component';
+import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { DsSelectOption, SelectComponent } from '../../../ui/primitives/select.component';
 import { ShowMoreComponent } from '../../../ui/primitives/show-more.component';
@@ -27,10 +29,9 @@ import { changeBars, changeListFilter, ChangePick, defaultPeriod, periodPatch } 
  */
 @Component({
   selector: 'op-task-changes',
-  standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, DecimalPipe, PercentPipe, FormsModule, RouterLink, TranslateModule,
-    CardComponent, IconComponent, SelectComponent, ShowMoreComponent, PreviewPipe],
+    ButtonComponent, CardComponent, IconComponent, SelectComponent, ShowMoreComponent, PreviewPipe],
   template: `
     <div class="tc__filters">
       <label class="tc__field">
@@ -53,10 +54,15 @@ import { changeBars, changeListFilter, ChangePick, defaultPeriod, periodPatch } 
     </div>
 
     @if (error()) {
-      <ds-card padding="md"><p class="tc__error"><ds-icon name="error" [size]="20" />{{ 'analytics.changes.error' | translate }}</p></ds-card>
+      <ds-card padding="md">
+        <div class="tc__error">
+          <span role="alert">{{ 'analytics.changes.error' | translate }}</span>
+          <ds-button size="sm" variant="secondary" (click)="fetch()">{{ 'common.retry' | translate }}</ds-button>
+        </div>
+      </ds-card>
     } @else {
     @if (data(); as d) {
-      <div class="tc__body" [class.tc__body--busy]="loading()" [attr.aria-busy]="loading()">
+      <div class="tc__body">
       <div class="tc__tiles">
         <ds-card padding="md">
           <div class="ds-caption">{{ 'analytics.changes.changedShare' | translate }}</div>
@@ -190,17 +196,22 @@ import { changeBars, changeListFilter, ChangePick, defaultPeriod, periodPatch } 
       }
       </div>
     } @else {
-      <p class="tc__muted">{{ 'common.loading' | translate }}</p>
+      <p class="tc__muted" role="status">{{ 'common.loading' | translate }}</p>
     }
     }
   `,
   styles: [`
-    :host { display: grid; gap: 1rem; }
+    :host { display: grid; gap: 1rem; container-type: inline-size; }
     .tc__filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; align-items: end; }
     .tc__pick { grid-column: 1 / -1; }
-    @media (min-width: 768px) {
+    @container (min-width: 28rem) {
+      .tc__filters { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+      .tc__field { grid-column: span 3; }
+      .tc__pick { grid-column: span 2; }
+    }
+    @container (min-width: 52rem) {
       .tc__filters { grid-template-columns: 9.5rem 9.5rem repeat(3, minmax(0, 1fr)); }
-      .tc__pick { grid-column: auto; }
+      .tc__field, .tc__pick { grid-column: auto; }
     }
     .tc__field { display: grid; gap: 0.25rem; }
     .tc__date {
@@ -243,7 +254,6 @@ import { changeBars, changeListFilter, ChangePick, defaultPeriod, periodPatch } 
     .tc__person-n { font-weight: 600; text-align: right; }
     .tc__person-n--muted { font-weight: 400; font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
     .tc__body { display: grid; gap: 1rem; }
-    .tc__body--busy { opacity: 0.6; transition: opacity var(--motion-base); }
     .tc__weeks { display: flex; align-items: flex-end; gap: 0.25rem; overflow-x: auto; padding-bottom: 0.25rem; }
     .tc__week { flex: 1 0 2rem; display: grid; justify-items: center; gap: 0.125rem; }
     .tc__week-col { position: relative; width: 100%; max-width: 2.25rem; height: 5rem; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
@@ -272,7 +282,7 @@ import { changeBars, changeListFilter, ChangePick, defaultPeriod, periodPatch } 
     .tc__dl { display: inline-flex; align-items: center; gap: 0.125rem; font-size: 0.8125rem; font-weight: 600; color: var(--status-review-fg); }
     .tc__none, .tc__muted { padding: 1rem; color: var(--text-muted); font-size: 0.8125rem; }
     .tc__empty { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 1.5rem; margin: 0; color: var(--text-muted); }
-    .tc__error { display: flex; align-items: center; gap: 0.5rem; margin: 0; color: var(--status-blocked-fg); }
+    .tc__error { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; color: var(--status-blocked-fg); }
   `],
 })
 export class TaskChangesComponent implements OnInit {
@@ -282,11 +292,11 @@ export class TaskChangesComponent implements OnInit {
   private readonly people = inject(PeopleStore);
   private readonly projects = inject(ProjectsStore);
   private readonly translate = inject(TranslateService);
+  private readonly i18n = inject(TranslationService);
 
   protected readonly filter = signal<TaskChangesFilter>(defaultPeriod(new Date()));
   protected readonly data = signal<TaskChanges | null>(null);
   protected readonly error = signal(false);
-  protected readonly loading = signal(false);
   private request?: Subscription;
   /** The bar or person picked to narrow the drill-down list. */
   protected readonly pick = signal<ChangePick | null>(null);
@@ -301,6 +311,7 @@ export class TaskChangesComponent implements OnInit {
     this.people.people().map((p) => ({ value: p.email.toLowerCase(), label: p.name || p.email, hint: p.departmentName })));
 
   protected readonly blocks = computed(() => {
+    this.i18n.lang();
     const d = this.data();
     if (!d) return [];
     const label = (kind: string, key: string) => this.barLabel(kind, key);
@@ -335,13 +346,13 @@ export class TaskChangesComponent implements OnInit {
   }
 
   /** Only the latest filter's answer lands: a slower earlier one is dropped. */
-  private fetch(): void {
+  protected fetch(): void {
     this.request?.unsubscribe();
+    this.data.set(null);
     this.error.set(false);
-    this.loading.set(true);
     this.request = this.store.loadTaskChanges(this.filter()).subscribe({
-      next: (d) => { this.data.set(d); this.loading.set(false); },
-      error: () => { this.error.set(true); this.loading.set(false); },
+      next: (d) => this.data.set(d),
+      error: () => this.error.set(true),
     });
   }
 

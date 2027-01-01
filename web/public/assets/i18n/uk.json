@@ -2617,6 +2617,8 @@
   "analytics": {
     "eyebrow": "Виконавчий огляд",
     "title": "Аналітика",
+    "sectionFailed": "Не вдалося завантажити розділ «{section}».",
+    "monthlyValues": "Значення за місяцями",
     "metrics": {
       "completionRate": "Виконано вчасно · останні {days} дн",
       "avgTimeToClose": "Середній час закриття · останні {days} дн",

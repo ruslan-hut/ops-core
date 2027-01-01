@@ -2,6 +2,7 @@ import { HttpContext } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
+import { ownFailure } from '../core/api-error.interceptor';
 import { TaskPage, TaskPageState } from '../shared/paged-tasks';
 
 export interface EscalationCounts { l1: number; l2: number; l3: number; }
@@ -277,9 +278,10 @@ export class AnalyticsStore {
   readonly error = this._error.asReadonly();
 
   loadExec(): Observable<ExecDashboard> {
+    this._exec.set(null);
     this._loading.set(true);
     this._error.set(null);
-    return this.api.get<ExecDashboard>('/analytics/exec-dashboard').pipe(
+    return this.api.get<ExecDashboard>('/analytics/exec-dashboard', undefined, ownFailure()).pipe(
       tap({
         next: (d) => { this._exec.set(d); this._loading.set(false); },
         error: (e) => { this._loading.set(false); this._error.set(String(e?.error?.code ?? 'load_failed')); }
@@ -292,13 +294,13 @@ export class AnalyticsStore {
   loadTaskChanges(f: TaskChangesFilter): Observable<TaskChanges> {
     return this.api.get<TaskChanges>('/analytics/task-changes', {
       from: f.from, to: f.to, unit: f.unit, project: f.project, person: f.person,
-    });
+    }, ownFailure());
   }
 
   /** Admin-only — server returns 403 for managers; the page silently skips
    * the call in that case so we don't pollute the error state. */
   loadManagement(): Observable<ManagementHealth> {
-    return this.api.get<ManagementHealth>('/analytics/management-health').pipe(
+    return this.api.get<ManagementHealth>('/analytics/management-health', undefined, ownFailure()).pipe(
       tap({ next: (d) => this._mgmt.set(d) })
     );
   }
@@ -307,7 +309,7 @@ export class AnalyticsStore {
    *  month when omitted. Pass "YYYY-MM" to load a different month. */
   loadBonuses(period?: string): Observable<BonusPeriodSummary> {
     const q = period ? `?period=${encodeURIComponent(period)}` : '';
-    return this.api.get<BonusPeriodSummary>(`/bonuses${q}`).pipe(
+    return this.api.get<BonusPeriodSummary>(`/bonuses${q}`, undefined, ownFailure()).pipe(
       tap({ next: (d) => this._bonuses.set(d) })
     );
   }
@@ -316,7 +318,7 @@ export class AnalyticsStore {
    *  received count desc. Pass "YYYY-MM" to look back. */
   loadKudosBoard(period?: string): Observable<KudosLeaderboardData> {
     const q = period ? `?period=${encodeURIComponent(period)}` : '';
-    return this.api.get<KudosLeaderboardData>(`/kudos/leaderboard${q}`).pipe(
+    return this.api.get<KudosLeaderboardData>(`/kudos/leaderboard${q}`, undefined, ownFailure()).pipe(
       tap({ next: (d) => this._kudos.set(d) })
     );
   }
@@ -334,7 +336,7 @@ export class AnalyticsStore {
    *  Defaults to 30 server-side; max 365. */
   loadPerformance(windowDays?: number): Observable<PerformanceResponse> {
     const q = windowDays ? `?window=${windowDays}` : '';
-    return this.api.get<PerformanceResponse>(`/analytics/performance${q}`).pipe(
+    return this.api.get<PerformanceResponse>(`/analytics/performance${q}`, undefined, ownFailure()).pipe(
       tap({ next: (d) => this._performance.set(d) })
     );
   }
@@ -360,7 +362,7 @@ export class AnalyticsStore {
    *  max 12). Filtered to the viewer's zone server-side. */
   loadTrends(months?: number): Observable<TrendsResponse> {
     const q = months ? `?months=${months}` : '';
-    return this.api.get<TrendsResponse>(`/analytics/trends${q}`).pipe(
+    return this.api.get<TrendsResponse>(`/analytics/trends${q}`, undefined, ownFailure()).pipe(
       tap({ next: (d) => this._trends.set(d) })
     );
   }

@@ -2617,6 +2617,8 @@
   "analytics": {
     "eyebrow": "Executive view",
     "title": "Analytics",
+    "sectionFailed": "Couldn’t load “{section}”.",
+    "monthlyValues": "Monthly values",
     "metrics": {
       "completionRate": "On-time completion · last {days}d",
       "avgTimeToClose": "Avg time to close · last {days}d",
