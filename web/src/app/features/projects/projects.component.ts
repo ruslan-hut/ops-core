@@ -150,19 +150,24 @@ function readProjectsScope(): 'mine' | 'all' {
                                [ariaLabel]="'projects.detail.completion' | translate" />
                 }
                 <div class="pj__card-head">
-                  <div class="pj__card-name">
+                  @let high = isActive(p) && p.priority === 'high';
+                  <div class="pj__card-name" [class.pj__card-name--high]="high"
+                       [attr.title]="high ? ('task.priority.high' | translate) : null">
                     @if (p.color) { <span class="pj__dot" aria-hidden="true"></span> }
                     <span>{{ p.name }}</span>
+                    @if (high) {
+                      <span class="sr-only">{{ 'task.fields.priority' | translate }}: {{ 'task.priority.high' | translate }}</span>
+                    }
                   </div>
                   <!-- A finished project says which way it finished; its
                        priority no longer matters. -->
-                  @if (isActive(p)) {
-                    <ds-prio-dot class="pj__prio" [priority]="p.priority" />
-                  } @else {
+                  @if (!isActive(p)) {
                     <span class="pj__card-state ds-caption">
                       <ds-icon [name]="p.status === 'archived' ? 'inventory_2' : 'task_alt'" [size]="12" />
                       {{ ('projects.status.' + p.status) | translate }}
                     </span>
+                  } @else if (!high) {
+                    <ds-prio-dot class="pj__prio" [priority]="p.priority" />
                   }
                 </div>
                 @if (p.description) {
@@ -460,7 +465,8 @@ function readProjectsScope(): 'mine' | 'all' {
     }
     .pj__progress {
       grid-area: 1 / 2 / 3; margin-left: 0.75rem;
-      --accent: color-mix(in srgb, var(--mark, var(--status-done-fg)) 60%, var(--text-primary));
+      --accent: color-mix(in srgb, var(--mark, var(--status-done-fg)) 40%,
+        color-mix(in srgb, var(--text-muted) 70%, var(--surface-raised)));
     }
     .pj__card-head {
       grid-area: 1 / 1;
@@ -473,6 +479,7 @@ function readProjectsScope(): 'mine' | 'all' {
       font-weight: 600; font-size: 1rem; color: var(--text-primary);
       min-width: 0; overflow-wrap: anywhere;
     }
+    .pj__card-name--high { color: var(--priority-high-fg); }
     .pj__loading { color: var(--text-muted); margin: 0; }
     .pj__card-desc {
       grid-area: 2 / 1; overflow-wrap: anywhere;
