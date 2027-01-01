@@ -55,12 +55,12 @@ import { flagText, sortStatuses } from './workstation-view';
       }
 
       @if (loading() && all().length === 0) {
-        <p class="ws__state">{{ 'common.loading' | translate }}</p>
+        <p class="ws__state" role="status">{{ 'common.loading' | translate }}</p>
       } @else if (failed()) {
         <ds-card padding="lg">
           <div class="ws__state">
             <ds-icon name="cloud_off" [size]="32" />
-            <span>{{ 'security.loadFailed' | translate }}</span>
+            <span role="alert">{{ 'security.loadFailed' | translate }}</span>
             <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
           </div>
         </ds-card>
@@ -87,9 +87,9 @@ import { flagText, sortStatuses } from './workstation-view';
             </thead>
             <tbody>
               @for (w of rows(); track w.computer) {
-                <tr [class.ws__row--off]="!w.active">
+                <tr>
                   <td>
-                    <a class="ws__link" [routerLink]="['/security/workstations', w.computer]">{{ w.computer }}</a>
+                    <a class="ws__link" [routerLink]="['/security/workstations', w.computer]" [queryParams]="q() ? { q: q() } : null">{{ w.computer }}</a>
                     @if (!w.active) { <ds-chip variant="neutral">{{ 'security.retired' | translate }}</ds-chip> }
                     @if (w.note) { <div class="ws__sub">{{ w.note }}</div> }
                   </td>
@@ -126,7 +126,7 @@ import { flagText, sortStatuses } from './workstation-view';
         <ul class="ws__mobile">
           @for (w of rows(); track w.computer) {
             <li>
-              <a class="ws__card" [routerLink]="['/security/workstations', w.computer]">
+              <a class="ws__card" [routerLink]="['/security/workstations', w.computer]" [queryParams]="q() ? { q: q() } : null">
                 <span class="ws__card-head">
                   <span class="ws__card-title">{{ w.computer }}</span>
                   @if (!w.active) {
@@ -135,6 +135,7 @@ import { flagText, sortStatuses } from './workstation-view';
                     <ds-chip variant="status" token="done">{{ 'security.ok' | translate }}</ds-chip>
                   }
                 </span>
+                @if (w.note) { <span class="ws__sub">{{ w.note }}</span> }
                 <dl class="ws__dl">
                   <dt>{{ 'security.trigger.Scheduled' | translate }}</dt>
                   <dd class="ds-tabular">{{ (w.lastByTrigger['Scheduled']?.startedAt | date: 'dd.MM HH:mm') || '—' }}</dd>
@@ -167,7 +168,6 @@ import { flagText, sortStatuses } from './workstation-view';
     .ws__sub { font-size: 0.8125rem; color: var(--text-secondary); }
     .ws__warn { color: var(--status-blocked-fg); font-weight: 600; }
     .ws__table td { vertical-align: top; }
-    .ws__row--off td { opacity: 0.6; }
     .ws__flags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
     .ws__desktop { display: none; }
     .ws__mobile { display: flex; flex-direction: column; gap: 0.625rem; list-style: none; margin: 0; padding: 0; }
@@ -212,6 +212,7 @@ export class WorkstationsComponent implements OnInit {
   ngOnInit(): void { this.load(); }
 
   load(): void {
+    if (this.loading()) return;
     this.loading.set(true);
     this.failed.set(false);
     this.store.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -221,6 +222,8 @@ export class WorkstationsComponent implements OnInit {
         this.loading.set(false);
       },
       error: () => {
+        this.check.set(null);
+        this.all.set([]);
         this.loading.set(false);
         this.failed.set(true);
       },

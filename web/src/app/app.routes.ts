@@ -441,6 +441,7 @@ export const routes: Routes = [
       },
       {
         path: 'security/workstations/:computer',
+        data: { hideFab: true },
         canActivate: [sectionGuard('security')],
         loadComponent: () =>
           import('./features/security/workstation.component').then((m) => m.WorkstationComponent)

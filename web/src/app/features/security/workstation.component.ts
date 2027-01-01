@@ -1,6 +1,7 @@
-import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, input, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, OnChanges, OnDestroy, SimpleChanges, computed, inject, input, signal } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { TranslationService } from '../../core/i18n/translation.service';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
@@ -23,12 +24,12 @@ import { bytesParts, flagText, runSeconds } from './workstation-view';
 @Component({
   selector: 'op-workstation',
   imports: [
-    DatePipe, FormsModule, TranslateModule,
+    DatePipe, FormsModule, NgTemplateOutlet, TranslateModule,
     ButtonComponent, CardComponent, ChipComponent, IconComponent, InputComponent, PageComponent, SectionComponent, SelectComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ds-page [heading]="computer()" [back]="{ label: 'security.title' | translate, link: '/security' }">
+    <ds-page [heading]="computer()" [back]="{ label: 'security.title' | translate, link: '/security', query: q() ? { q: q() } : null }">
       @if (pc()?.active === false) {
         <ds-chip ngProjectAs="[ds-page-meta]" variant="neutral">{{ 'security.retired' | translate }}</ds-chip>
       }
@@ -37,7 +38,10 @@ import { bytesParts, flagText, runSeconds } from './workstation-view';
         <ds-card padding="lg">
           <div class="wd__state">
             <ds-icon name="cloud_off" [size]="32" />
-            <span>{{ (notFound() ? 'security.notFound' : 'security.loadFailed') | translate }}</span>
+            <span role="alert">{{ (notFound() ? 'security.notFound' : 'security.loadFailed') | translate }}</span>
+            @if (!notFound()) {
+              <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
+            }
           </div>
         </ds-card>
       } @else {
@@ -47,22 +51,40 @@ import { bytesParts, flagText, runSeconds } from './workstation-view';
           @if (runs().length === 0) {
             <p class="wd__muted">{{ 'security.noRuns' | translate }}</p>
           } @else {
-            <ds-card class="wd__desktop ds-table-wrap" padding="none">
+            <ng-template #toggle let-r>
+              <ds-button size="icon" variant="ghost" [ariaExpanded]="expanded() === r.runId"
+                         [ariaLabel]="('security.runDetails' | translate) + ' ' + (r.startedAt | date: 'dd.MM.yyyy HH:mm')"
+                         (click)="expanded.set(expanded() === r.runId ? null : r.runId)">
+                <ds-icon [name]="expanded() === r.runId ? 'expand_less' : 'expand_more'" [size]="20" />
+              </ds-button>
+            </ng-template>
+            <ng-template #details let-r let-mobile="mobile">
+              <dl class="ds-props wd__details">
+                <dt>{{ 'security.run.user' | translate }}</dt><dd>{{ r.user || '—' }}</dd>
+                <dt>{{ 'security.run.profiles' | translate }}</dt><dd>{{ r.profiles }}</dd>
+                @if (!mobile || r.mode !== 'Clean') {
+                  <dt>{{ 'security.run.deleted' | translate }}</dt><dd>{{ r.deleted }}</dd>
+                }
+                @if (!mobile || r.mode !== 'DryRun') {
+                  <dt>{{ 'security.run.wouldDelete' | translate }}</dt><dd>{{ r.wouldDelete }}</dd>
+                }
+                @if (!mobile) {
+                  <dt>{{ 'security.run.size' | translate }}</dt><dd>{{ size(r).value }} {{ ('security.units.' + size(r).unit) | translate }}</dd>
+                }
+                <dt>{{ 'security.run.skipped' | translate }}</dt><dd>{{ r.skipped }}</dd>
+                <dt>{{ 'security.run.duration' | translate }}</dt><dd>{{ 'security.seconds' | translate: { n: seconds(r) } }}</dd>
+                <dt>{{ 'security.run.boot' | translate }}</dt><dd>{{ (r.bootTime | date: 'dd.MM.yyyy HH:mm') || '—' }}</dd>
+              </dl>
+            </ng-template>
+            <ds-card class="wd__desktop" padding="none">
               <table class="ds-table">
                 <thead>
                   <tr>
                     <th>{{ 'security.run.started' | translate }}</th>
                     <th>{{ 'security.run.trigger' | translate }}</th>
                     <th>{{ 'security.col.mode' | translate }}</th>
-                    <th>{{ 'security.run.user' | translate }}</th>
-                    <th class="wd__num">{{ 'security.run.profiles' | translate }}</th>
-                    <th class="wd__num">{{ 'security.run.deleted' | translate }}</th>
-                    <th class="wd__num">{{ 'security.run.wouldDelete' | translate }}</th>
-                    <th class="wd__num">{{ 'security.run.size' | translate }}</th>
                     <th class="wd__num">{{ 'security.run.errors' | translate }}</th>
-                    <th class="wd__num">{{ 'security.run.skipped' | translate }}</th>
-                    <th class="wd__num">{{ 'security.run.duration' | translate }}</th>
-                    <th>{{ 'security.run.boot' | translate }}</th>
+                    <th class="ds-table__mark" [attr.aria-label]="'security.runDetails' | translate"></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -71,16 +93,12 @@ import { bytesParts, flagText, runSeconds } from './workstation-view';
                       <td class="ds-tabular">{{ r.startedAt | date: 'dd.MM.yyyy HH:mm' }}</td>
                       <td>{{ ('security.trigger.' + r.trigger) | translate }}</td>
                       <td [class.wd__warn]="r.mode !== w.expectedMode">{{ r.mode }}</td>
-                      <td class="wd__sub">{{ r.user || '—' }}</td>
-                      <td class="wd__num ds-tabular">{{ r.profiles }}</td>
-                      <td class="wd__num ds-tabular">{{ r.deleted }}</td>
-                      <td class="wd__num ds-tabular">{{ r.wouldDelete }}</td>
-                      <td class="wd__num ds-tabular">{{ size(r).value }} {{ ('security.units.' + size(r).unit) | translate }}</td>
                       <td class="wd__num ds-tabular" [class.wd__warn]="r.errors > 0">{{ r.errors }}</td>
-                      <td class="wd__num ds-tabular">{{ r.skipped }}</td>
-                      <td class="wd__num ds-tabular">{{ 'security.seconds' | translate: { n: seconds(r) } }}</td>
-                      <td class="wd__sub ds-tabular">{{ (r.bootTime | date: 'dd.MM HH:mm') || '—' }}</td>
+                      <td><ng-container [ngTemplateOutlet]="toggle" [ngTemplateOutletContext]="{ $implicit: r }" /></td>
                     </tr>
+                    @if (expanded() === r.runId) {
+                      <tr><td colspan="5"><ng-container [ngTemplateOutlet]="details" [ngTemplateOutletContext]="{ $implicit: r }" /></td></tr>
+                    }
                   }
                 </tbody>
               </table>
@@ -93,6 +111,7 @@ import { bytesParts, flagText, runSeconds } from './workstation-view';
                     <div class="wd__card-head">
                       <span class="ds-tabular">{{ r.startedAt | date: 'dd.MM.yyyy HH:mm' }}</span>
                       <span>{{ ('security.trigger.' + r.trigger) | translate }}</span>
+                      <ng-container [ngTemplateOutlet]="toggle" [ngTemplateOutletContext]="{ $implicit: r }" />
                     </div>
                     <dl class="ds-props">
                       <dt>{{ 'security.col.mode' | translate }}</dt>
@@ -102,6 +121,9 @@ import { bytesParts, flagText, runSeconds } from './workstation-view';
                       <dt>{{ 'security.run.errors' | translate }}</dt>
                       <dd class="ds-tabular" [class.wd__warn]="r.errors > 0">{{ r.errors }}</dd>
                     </dl>
+                    @if (expanded() === r.runId) {
+                      <ng-container [ngTemplateOutlet]="details" [ngTemplateOutletContext]="{ $implicit: r, mobile: true }" />
+                    }
                   </ds-card>
                 </li>
               }
@@ -155,7 +177,7 @@ import { bytesParts, flagText, runSeconds } from './workstation-view';
         </aside>
         </div>
       } @else {
-        <p class="wd__muted">{{ 'common.loading' | translate }}</p>
+        <p class="wd__muted" role="status">{{ 'common.loading' | translate }}</p>
       }
       }
     </ds-page>
@@ -174,26 +196,30 @@ import { bytesParts, flagText, runSeconds } from './workstation-view';
     .wd__edit { display: flex; flex-direction: column; gap: 0.75rem; }
     .wd__edit > ds-button { align-self: flex-start; }
     .wd__muted { margin: 0; color: var(--text-muted); }
-    .wd__sub { color: var(--text-secondary); font-size: 0.8125rem; }
+    .wd__details { padding-block: 0.75rem; }
     .wd__num { text-align: right; white-space: nowrap; }
     .wd__warn { color: var(--status-blocked-fg); font-weight: 600; }
     .wd__desktop { display: none; }
+    .wd__desktop thead th { top: var(--page-head, 0px); }
     .wd__mobile { display: flex; flex-direction: column; gap: 0.625rem; list-style: none; margin: 0; padding: 0; }
-    .wd__card-head { display: flex; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; font-weight: 500; }
+    .wd__card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; font-weight: 500; }
     @media (min-width: 768px) {
       .wd__desktop { display: block; }
       .wd__mobile { display: none; }
     }
   `],
 })
-export class WorkstationComponent implements OnInit {
+export class WorkstationComponent implements OnChanges, OnDestroy {
   private readonly store = inject(WorkstationsStore);
   private readonly toast = inject(ToastService);
   private readonly translate = inject(TranslateService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly i18n = inject(TranslationService);
+  private requests = new Subscription();
 
   /** The route's :computer. */
   readonly computer = input.required<string>();
+  readonly q = input<string>();
+  protected readonly expanded = signal<string | null>(null);
 
   protected readonly pc = signal<WorkstationStatus | null>(null);
   protected readonly runs = signal<CleanupRun[]>([]);
@@ -210,18 +236,37 @@ export class WorkstationComponent implements OnInit {
     { value: 'Clean', label: 'Clean' },
     { value: 'DryRun', label: 'DryRun' },
   ];
-  protected readonly stateOptions = signal<DsSelectOption[]>([]);
+  protected readonly stateOptions = computed<DsSelectOption[]>(() => {
+    this.i18n.lang();
+    return [
+      { value: 'active', label: this.translate.instant('security.active') },
+      { value: 'retired', label: this.translate.instant('security.retired') },
+    ];
+  });
 
   protected readonly flagLabel = flagText;
   protected readonly size = (r: CleanupRun) => bytesParts(r.bytes);
   protected readonly seconds = runSeconds;
 
-  ngOnInit(): void {
-    this.stateOptions.set([
-      { value: 'active', label: this.translate.instant('security.active') },
-      { value: 'retired', label: this.translate.instant('security.retired') },
-    ]);
-    this.store.get(this.computer()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['computer']) this.load();
+  }
+
+  ngOnDestroy(): void {
+    this.requests.unsubscribe();
+  }
+
+  protected load(): void {
+    this.requests.unsubscribe();
+    this.requests = new Subscription();
+    this.pc.set(null);
+    this.runs.set([]);
+    this.expanded.set(null);
+    this.canEdit.set(false);
+    this.failed.set(false);
+    this.notFound.set(false);
+    this.saving.set(false);
+    this.requests.add(this.store.get(this.computer()).subscribe({
       next: (r) => {
         this.runs.set(r.runs);
         this.canEdit.set(r.canEdit);
@@ -231,28 +276,34 @@ export class WorkstationComponent implements OnInit {
         this.notFound.set(e?.status === 404);
         this.failed.set(true);
       },
-    });
+    }));
   }
 
   save(): void {
     const w = this.pc();
-    if (!w) return;
+    if (!w || !this.canEdit() || this.saving()) return;
     this.saving.set(true);
-    this.store.patch(w.computer, {
+    const sent = {
       active: this.editState() === 'active',
       expectedMode: this.editMode() as CleanupMode,
       note: this.editNote(),
-    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    };
+    this.requests.add(this.store.patch(w.computer, sent).subscribe({
       next: (r) => {
         this.saving.set(false);
-        this.show(r.workstation);
-        this.toast.success(this.translate.instant('security.saved'));
+        if (sent.note === this.editNote() && sent.expectedMode === this.editMode() && sent.active === (this.editState() === 'active')) {
+          this.show(r.workstation);
+          this.toast.success(this.translate.instant('security.saved'));
+        } else {
+          this.pc.set(r.workstation);
+          this.toast.warning(this.translate.instant('security.newEdits'));
+        }
       },
       error: () => {
         this.saving.set(false);
         this.toast.danger(this.translate.instant('security.saveFailed'));
       },
-    });
+    }));
   }
 
   private show(w: WorkstationStatus): void {

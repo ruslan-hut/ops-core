@@ -8101,6 +8101,8 @@
     "saved": "Saved",
     "saveFailed": "Could not save",
     "history": "Runs",
+    "runDetails": "Run details",
+    "newEdits": "Earlier changes saved. Save again to keep your latest edits.",
     "noRuns": "No runs",
     "seconds": "{n} s",
     "run": {
