@@ -144,10 +144,15 @@ function readProjectsScope(): 'mine' | 'all' {
             <ds-card padding="md" class="pj__card" [class]="markClass(p.color)"
                      [muted]="!isActive(p)" [class.pj__card--inactive]="!isActive(p)">
               <a [routerLink]="['/projects', p.id]" [queryParams]="listQuery()" class="pj__card-link">
+                @let percent = progress().get(p.id);
+                @if (percent !== undefined) {
+                  <ds-progress class="pj__progress" [ring]="true" [value]="percent"
+                               [ariaLabel]="'projects.detail.completion' | translate" />
+                }
                 <div class="pj__card-head">
                   <div class="pj__card-name">
                     @if (p.color) { <span class="pj__dot" aria-hidden="true"></span> }
-                    {{ p.name }}
+                    <span>{{ p.name }}</span>
                   </div>
                   <!-- A finished project says which way it finished; its
                        priority no longer matters. -->
@@ -178,6 +183,8 @@ function readProjectsScope(): 'mine' | 'all' {
                       {{ parent.name }}
                     </span>
                   }
+                </div>
+                <div class="pj__card-meta pj__footer">
                   @if (deptKey(p)) {
                     <span class="pj__card-meta-item ds-caption">
                       <ds-icon name="apartment" [size]="12" />
@@ -195,13 +202,6 @@ function readProjectsScope(): 'mine' | 'all' {
                     {{ p.updatedAt | date:'d MMM' }}
                   </span>
                 </div>
-                @let percent = progress().get(p.id);
-                @if (percent !== undefined) {
-                  <div class="pj__progress ds-body-sm ds-tabular">
-                    <ds-progress aria-hidden="true" [value]="percent" />
-                    <span><span class="sr-only">{{ 'projects.detail.completion' | translate }} </span>{{ percent }}%</span>
-                  </div>
-                }
               </a>
             </ds-card>
           }
@@ -440,19 +440,11 @@ function readProjectsScope(): 'mine' | 'all' {
 
     .pj__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
     @media (min-width: 768px) { .pj__list { grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); } }
-    .pj__card { transition: transform var(--motion-fast) var(--motion-ease); position: relative; }
-    /* The project's colour, the same mark its tasks wear on the board: a
-       stripe down the left edge and a dot before the name. */
-    .pj__card::before {
-      content: ''; position: absolute; inset: 0 auto 0 0;
-      width: 3px; background: var(--mark, transparent);
-      border-radius: var(--radius-md) 0 0 var(--radius-md);
-      pointer-events: none;
-    }
+    .pj__card { transition: transform var(--motion-fast) var(--motion-ease); }
     .pj__dot {
       display: inline-block; width: 9px; height: 9px;
       border-radius: var(--radius-pill); background: var(--mark);
-      margin-right: 0.375rem;
+      flex: none; margin-top: 0.45em;
     }
     .pj__card:hover { transform: translateY(-1px); }
     .pj__card--inactive .pj__card-name { color: var(--text-secondary); }
@@ -462,34 +454,39 @@ function readProjectsScope(): 'mine' | 'all' {
       color: var(--text-muted);
     }
     .pj__card-link {
-      display: flex; flex-direction: column; height: 100%; color: inherit; text-decoration: none;
+      display: grid; grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto auto 1fr;
+      min-height: 9rem; height: 100%; color: inherit; text-decoration: none;
     }
     .pj__progress {
-      margin-top: auto; padding-top: 0.75rem;
-      display: grid; grid-template-columns: 1fr 4ch; align-items: center; gap: 0.75rem;
-      text-align: right; font-weight: 600; color: var(--text-primary);
-    }
-    .pj__progress ds-progress {
-      --accent: color-mix(in srgb, var(--text-muted) 80%, var(--surface-sunken));
+      grid-area: 1 / 2 / 3; margin-left: 0.75rem;
+      --accent: color-mix(in srgb, var(--mark, var(--status-done-fg)) 60%, var(--text-primary));
     }
     .pj__card-head {
-      display: flex; align-items: flex-start; justify-content: space-between;
+      grid-area: 1 / 1;
+      display: flex; align-items: flex-start;
       gap: 0.5rem; margin-bottom: 0.375rem;
     }
     .pj__card-name {
+      display: flex; align-items: flex-start; gap: 0.5rem;
       font-family: var(--font-display);
       font-weight: 600; font-size: 1rem; color: var(--text-primary);
       min-width: 0; overflow-wrap: anywhere;
     }
     .pj__loading { color: var(--text-muted); margin: 0; }
     .pj__card-desc {
+      grid-area: 2 / 1; overflow-wrap: anywhere;
       font-size: 0.8125rem; color: var(--text-secondary);
       margin-bottom: 0.5rem;
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
       overflow: hidden; line-clamp: 2;
     }
-    .pj__card-meta { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-    .pj__slug { font-family: var(--font-mono); }
+    .pj__card-meta {
+      grid-area: 3 / 1 / 4 / -1; display: flex; flex-wrap: wrap; align-items: center;
+      gap: 0.25rem 0.5rem; overflow-wrap: anywhere;
+    }
+    .pj__footer { grid-row: 4; align-self: end; padding-top: 1rem; gap: 0.75rem; }
+    .pj__slug::before { content: ''; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
     .pj__card-meta-item {
       display: inline-flex; align-items: center; gap: 0.25rem;
       color: var(--text-muted); font-size: 0.75rem;
