@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, defer, tap } from 'rxjs';
+import { Observable, Subject, defer, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import {
   Project, ProjectDecision, ProjectDetail, ProjectKind, ProjectLink, ProjectMap, ProjectMilestone, ProjectMode,
@@ -142,6 +142,8 @@ export class ProjectsStore {
 
   private readonly _projects = signal<Project[]>([]);
   readonly projects = this._projects.asReadonly();
+  private readonly removed = new Subject<string>();
+  readonly removed$ = this.removed.asObservable();
 
   private readonly _map = signal<ProjectMap | null>(null);
   /** The project map, null until `loadMap` first succeeds. */
@@ -351,6 +353,7 @@ export class ProjectsStore {
   /** Also sent when a project closes to this person: its part of the map goes at
    *  once, without waiting for the new read. */
   applyDeleted(id: string): void {
+    this.removed.next(id);
     this._projects.update((cur) => cur.filter((p) => p.id !== id));
     this._map.update((m) => m && {
       projects: m.projects.filter((p) => p.id !== id),

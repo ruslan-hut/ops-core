@@ -2,7 +2,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
 import { CreationReads } from '../tasks/task-creation';
 import { ProjectReadsComponent } from './project-reads';
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { ProjectPlanFields, planFields, planPayload } from './project-plan-fields';
+import { ProjectPlan } from './project-plan';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -64,7 +66,7 @@ import { copyText } from '../../shared/clipboard';
   host: { '(window:beforeunload)': 'beforeUnload($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    ProjectReadsComponent,
+    ProjectReadsComponent, ProjectPlanFields, ProjectPlan,
     AccessBlockComponent,
     WhoSeesComponent,
     ProjectAccessChipComponent,
@@ -82,6 +84,9 @@ import { copyText } from '../../shared/clipboard';
           <ds-chip variant="status" [token]="chipToken(d.status)" size="sm">
             {{ ('projects.status.' + d.status) | translate }}
           </ds-chip>
+          @if (d.mode) {
+            <ds-chip variant="neutral" size="sm">{{ ('projects.plan.modes.' + d.mode) | translate }}</ds-chip>
+          }
         </span>
       }
       @if (detail(); as d) {
@@ -194,6 +199,7 @@ import { copyText } from '../../shared/clipboard';
           </ds-card>
         }
 
+        <op-project-plan [project]="d" [editable]="canEdit(d)" />
         <op-project-materials [projectId]="d.id" [canEdit]="canEdit(d)" />
 
         <!-- Tasks list -->
@@ -316,6 +322,15 @@ import { copyText } from '../../shared/clipboard';
                 <dt>{{ 'projects.create.parent' | translate }}</dt>
                 <dd><a class="pd__link" [routerLink]="['/projects', d.parentId]" [queryParams]="cardQuery">{{ store.byId(d.parentId)?.name || ('projects.kind.product' | translate) }}</a></dd>
               }
+              @let direction = d.direction || (d.parentId && store.byId(d.parentId)?.direction);
+              @if (direction) {
+                <dt>{{ 'projects.plan.direction' | translate }}</dt>
+                <dd>{{ direction }}</dd>
+              }
+              @if (d.mode === 'retiring' && d.retireOn) {
+                <dt>{{ 'projects.plan.retireOn' | translate }}</dt>
+                <dd class="ds-tabular">{{ d.retireOn.slice(0, 10) }}</dd>
+              }
               @if (d.kind === 'initiative' && (d.startDate || d.endDate)) {
                 <dt>{{ 'projects.detail.dates' | translate }}</dt>
                 <dd class="ds-tabular">{{ rangeLabel(d) }}</dd>
@@ -400,7 +415,7 @@ import { copyText } from '../../shared/clipboard';
 
       <!-- Edit modal -->
       @if (detail(); as d) {
-        <ds-modal #formModal [open]="editOpen()" size="md" [confirmClose]="dirty() && !busy()" (closed)="!busy() && editOpen.set(false)"
+        <ds-modal #formModal [open]="editOpen()" size="md" [confirmClose]="editOpen() && dirty() && !busy()" (closed)="!busy() && editOpen.set(false)"
                   [ariaLabel]="'projects.edit.title' | translate">
           <div class="pd__modal">
             <h2 class="ds-h2 pd__modal-title">{{ 'projects.edit.title' | translate }}</h2>
@@ -428,6 +443,7 @@ import { copyText } from '../../shared/clipboard';
                   </select>
                 </label>
               }
+              <op-project-plan-fields [fields]="edit.plan" />
               <label class="pd__form-row" [dsFieldHelp]="'fieldHelp.projects.description' | translate">
                 <span class="ds-caption">{{ 'projects.create.description' | translate }}<ds-help-tip /></span>
                 <textarea class="pd__form-input pd__form-textarea" rows="3"
@@ -888,6 +904,7 @@ export class ProjectDetailComponent implements OnInit {
   });
 
   protected edit: {
+    plan: ReturnType<typeof planFields>;
     kind: ProjectKind;
     parentId: string;
     links: LinkRow[];
@@ -908,6 +925,7 @@ export class ProjectDetailComponent implements OnInit {
     participants: { email: string; name: string }[];
   } = {
     kind: 'initiative',
+    plan: planFields(),
     parentId: '',
     links: [],
     name: '',
@@ -928,13 +946,14 @@ export class ProjectDetailComponent implements OnInit {
   };
 
   private baseline = '';
+  private readonly plan = viewChild(ProjectPlan);
 
   protected dirty(): boolean {
-    return this.editOpen() && JSON.stringify(this.edit) !== this.baseline;
+    return !!this.plan()?.dirty() || (this.editOpen() && JSON.stringify(this.edit) !== this.baseline);
   }
 
   canLeave(): boolean | Promise<boolean> {
-    if (this.busy()) return false;
+    if (this.busy() || this.plan()?.busy()) return false;
     return !this.dirty() || this.dialogs.ask({
       message: this.translate.instant('ds.modal.discardBody'),
       confirmLabel: this.translate.instant('ds.modal.discard'),
@@ -944,7 +963,7 @@ export class ProjectDetailComponent implements OnInit {
   }
 
   protected beforeUnload(event: BeforeUnloadEvent): void {
-    if (this.busy() || this.dirty()) event.preventDefault();
+    if (this.busy() || this.plan()?.busy() || this.dirty()) event.preventDefault();
   }
 
   ngOnInit(): void {
@@ -958,6 +977,14 @@ export class ProjectDetailComponent implements OnInit {
     const id = this.route.snapshot.paramMap.get('id');
     if (!id) { this.notFound.set(true); return; }
     this.projectId = id;
+    this.store.removed$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(removed => {
+      if (removed !== id) return;
+      this.request?.unsubscribe();
+      this.editOpen.set(false);
+      this.confirmDelete.set(false);
+      this.detail.set(null);
+      this.notFound.set(true);
+    });
     this.destroyRef.onDestroy(() => { this.editOpen.set(false); this.active.dispose(); this.closed.dispose(); });
     this.load();
     this.loadFiles(id);
@@ -1042,7 +1069,7 @@ export class ProjectDetailComponent implements OnInit {
   }
 
   /** Mirrors projects.CanEdit. */
-  protected canEdit(p: Project): boolean { return this.perms.canEditProject(p); }
+  protected canEdit(p: Project): boolean { return this.perms.canEditProject(this.store.byId(p.id) ?? p); }
 
   /** Deleting, like who sees it, stays with its responsible and admins. */
   protected canDelete(p: Project): boolean { return this.perms.canLeadProject(p); }
@@ -1122,6 +1149,7 @@ export class ProjectDetailComponent implements OnInit {
 
   protected openEdit(p: Project): void {
     this.edit = {
+      plan: planFields(p),
       kind: p.kind,
       parentId: p.parentId ?? '',
       links: (p.links ?? []).map((l) => ({ label: l.label, url: l.url })),
@@ -1185,6 +1213,7 @@ export class ProjectDetailComponent implements OnInit {
       }))
       .filter((m) => m.name.length > 0);
     const patch: PatchProjectPayload = {
+      ...planPayload(this.edit.plan),
       name,
       links: cleanLinkRows(this.edit.links),
       description: this.edit.description.trim(),
