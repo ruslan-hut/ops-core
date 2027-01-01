@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, map, switchMap, tap } from 'rxjs';
+import { Observable, map, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { LogEntry, LogsResponse } from './logs.store';
 
@@ -173,24 +173,24 @@ export class AdminStore {
     return this.api.get<AdminSystem>('/admin/system').pipe(tap((s) => this._system.set(s)));
   }
 
-  /** Saves the bot's settings, then reads the system state they show in. */
-  patchTelegram(patch: TelegramPatch): Observable<AdminSystem> {
-    return this.api.patch<unknown>('/admin/settings', { telegram: patch }).pipe(switchMap(() => this.loadSystem()));
+  /** Saves the bot's settings. The screen refreshes system state independently. */
+  patchTelegram(patch: TelegramPatch): Observable<unknown> {
+    return this.api.patch<unknown>('/admin/settings', { telegram: patch });
   }
 
   /** Switches tool groups, then reads the system state they show in. */
-  patchMcp(patch: McpPatch): Observable<AdminSystem> {
-    return this.api.patch<unknown>('/admin/settings', { mcp: patch }).pipe(switchMap(() => this.loadSystem()));
+  patchMcp(patch: McpPatch): Observable<unknown> {
+    return this.api.patch<unknown>('/admin/settings', { mcp: patch });
   }
 
   /** Changes the mail settings, then reads the system state they show in. */
-  patchMail(patch: MailPatch): Observable<AdminSystem> {
-    return this.api.patch<unknown>('/admin/settings', { mail: patch }).pipe(switchMap(() => this.loadSystem()));
+  patchMail(patch: MailPatch): Observable<unknown> {
+    return this.api.patch<unknown>('/admin/settings', { mail: patch });
   }
 
   /** Sets the Brevo key override ("" returns to the configured key). */
-  setMailKey(key: string): Observable<AdminSystem> {
-    return this.api.put<unknown>('/admin/mail/key', { key }).pipe(switchMap(() => this.loadSystem()));
+  setMailKey(key: string): Observable<unknown> {
+    return this.api.put<unknown>('/admin/mail/key', { key });
   }
 
   /** Sends one test message to the caller. */

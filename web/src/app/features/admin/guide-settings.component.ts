@@ -1,3 +1,6 @@
+import { AdminDraft } from './admin-draft';
+import { TranslationService } from '../../core/i18n/translation.service';
+import { AdminRead, AdminReadComponent } from './admin-read';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -19,14 +22,15 @@ import { DsSelectOption } from '../../../ui/primitives/select.component';
 @Component({
   selector: 'op-guide-settings',
   imports: [
-    DatePipe, FormsModule, TranslateModule,
+    AdminReadComponent, DatePipe, FormsModule, TranslateModule,
     ButtonComponent, CardComponent, ChipComponent, HelpTipComponent, IconComponent,
     InputComponent, ModalComponent, SectionComponent, SelectComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ds-section [heading]="'integrations.guide.title' | translate">
-      @if (guide(); as g) {
+      <op-admin-read [read]="settingsRead" source="integrations.guide.title" />
+      @if (settingsRead.state() === 'ready' && guide(); as g) {
         <div class="ds-table-wrap gs__state">
           <table class="ds-table">
             <tbody>
@@ -50,9 +54,7 @@ import { DsSelectOption } from '../../../ui/primitives/select.component';
             </tbody>
           </table>
         </div>
-      }
-      <ds-card padding="md">
-        @if (guide(); as g) {
+        <ds-card padding="md">
           <div class="gs__setting">
             <div class="gs__setting-copy">
               <div class="gs__setting-label">
@@ -69,13 +71,19 @@ import { DsSelectOption } from '../../../ui/primitives/select.component';
                 }
               </div>
             </div>
-            <ds-button variant="secondary" size="sm" [disabled]="promptLoading()" [loading]="promptLoading()" (click)="openPrompt()">
+            <ds-button class="ds-hide-phone" variant="secondary" size="sm" [disabled]="promptLoading() || saving()" [loading]="promptLoading()" (click)="openPrompt()">
               <ds-icon ds-button-leading name="edit_note" [size]="18" />
               {{ 'integrations.guide.prompt.edit' | translate }}
             </ds-button>
           </div>
           <div class="gs__divider"></div>
-          <div class="gs__grid">
+          <dl class="ds-props gs__phone">
+            <dt>{{ 'integrations.guide.model.label' | translate }}</dt><dd>{{ g.model || ('integrations.guide.model.aiDefault' | translate) }}</dd>
+            <dt>{{ 'integrations.guide.maxTurns.label' | translate }}</dt><dd>{{ g.maxTurns }}</dd>
+            <dt>{{ 'integrations.guide.maxIterations.label' | translate }}</dt><dd>{{ g.maxIterations }}</dd>
+            <dt>{{ 'integrations.guide.timeoutSec.label' | translate }}</dt><dd>{{ g.timeoutSec }}</dd>
+          </dl>
+          <div class="gs__grid ds-hide-phone" [attr.inert]="saving() ? '' : null">
             <ds-select
               [label]="'integrations.guide.model.label' | translate"
               [help]="'fieldHelp.integrations.guideModel' | translate"
@@ -101,26 +109,24 @@ import { DsSelectOption } from '../../../ui/primitives/select.component';
               [ngModel]="form.timeoutSec"
               (valueChange)="form.timeoutSec = toInt($event)" />
           </div>
-          <div class="gs__actions">
+          <div class="gs__actions ds-hide-phone">
             <ds-button variant="primary" size="sm" [disabled]="saving() || !guideDirty()" (click)="saveGuide()">
               {{ 'integrations.guide.save' | translate }}
             </ds-button>
           </div>
-        } @else {
-          <div class="gs__empty">{{ 'common.loading' | translate }}</div>
-        }
-      </ds-card>
+        </ds-card>
+      }
       <p class="gs__note">{{ 'integrations.guide.note' | translate }}</p>
     </ds-section>
 
     <!-- Instruction editor. Plain Markdown, the way the shipped instruction file is
          written; the guard keeps an unsaved edit from being lost on Esc. -->
-    <ds-modal
+    <ds-modal #editor
       [open]="promptDoc() !== null"
       size="xl"
-      [confirmClose]="promptDirty()"
+      [confirmClose]="hasPromptEdits() && !saving()"
       [ariaLabel]="'integrations.guide.prompt.title' | translate"
-      (closed)="closePrompt()">
+      (closed)="!saving() && closePrompt()">
       @if (promptDoc(); as p) {
         <div class="gs__modal gs__prompt">
           <h2 class="ds-h3 gs__modal-title">{{ 'integrations.guide.prompt.title' | translate }}</h2>
@@ -132,6 +138,7 @@ import { DsSelectOption } from '../../../ui/primitives/select.component';
           </p>
           <textarea
             class="gs__textarea ds-mono"
+            [readonly]="saving() || versionLoading() || promptLoading()"
             spellcheck="false"
             [attr.aria-label]="'integrations.guide.prompt.title' | translate"
             [ngModel]="promptDraft()"
@@ -146,18 +153,22 @@ import { DsSelectOption } from '../../../ui/primitives/select.component';
             [label]="'integrations.guide.prompt.note' | translate"
             [placeholder]="'integrations.guide.prompt.notePlaceholder' | translate"
             [help]="'fieldHelp.integrations.guidePromptNote' | translate"
-            [ngModel]="promptNote()"
+            [disabled]="saving() || promptLoading() || versionLoading()" [ngModel]="promptNote()"
             (valueChange)="promptNote.set($event)" />
 
+          @if (versionRead.state() === 'failed') {
+            <p role="alert">{{ 'integrations.toast.loadFailed' | translate }}</p>
+          }
           <div class="gs__history">
             <ds-button variant="ghost" size="sm" (click)="toggleHistory()">
               <ds-icon ds-button-leading [name]="historyOpen() ? 'expand_less' : 'history'" [size]="18" />
-              {{ 'integrations.guide.prompt.history.toggle' | translate:{ n: versionsTotal() } }}
+              {{ 'integrations.guide.prompt.history.toggle' | translate:{ n: historyRead.state() === 'ready' ? versionsTotal() : '—' } }}
             </ds-button>
             @if (historyOpen()) {
-              @if (versions().length === 0) {
+              <op-admin-read [read]="historyRead" source="integrations.guide.prompt.title" />
+              @if (historyRead.state() === 'ready' && !versions().length) {
                 <p class="gs__note">{{ 'integrations.guide.prompt.history.empty' | translate }}</p>
-              } @else {
+              } @else if (versions().length) {
                 <ul class="gs__versions">
                   @for (v of versions(); track v.id) {
                     <li class="gs__version" [class.gs__version--current]="$first && p.source === 'custom' && v.action === 'saved'">
@@ -185,7 +196,7 @@ import { DsSelectOption } from '../../../ui/primitives/select.component';
                       <div class="gs__version-foot">
                         <span class="ds-mono gs__ref">{{ v.id }}</span>
                         @if (v.action === 'saved') {
-                          <ds-button variant="link" size="sm" [disabled]="saving() || versionLoading() === v.id" (click)="openVersion(v)">
+                          <ds-button variant="link" size="sm" [disabled]="saving() || promptLoading() || versionLoading()" (click)="openVersion(v)">
                             {{ 'integrations.guide.prompt.history.open' | translate }}
                           </ds-button>
                         }
@@ -193,7 +204,7 @@ import { DsSelectOption } from '../../../ui/primitives/select.component';
                     </li>
                   }
                 </ul>
-                @if (versions().length < versionsTotal()) {
+                @if (historyRead.state() === 'ready' && versions().length < versionsTotal()) {
                   <ds-button variant="ghost" size="sm" (click)="moreVersions()">
                     {{ 'integrations.guide.prompt.history.more' | translate }}
                   </ds-button>
@@ -203,22 +214,22 @@ import { DsSelectOption } from '../../../ui/primitives/select.component';
           </div>
           <div class="gs__modal-actions gs__prompt-actions">
             @if (p.fileText && promptDraft() !== p.fileText) {
-              <ds-button variant="ghost" size="sm" [disabled]="saving()" (click)="promptDraft.set(p.fileText)">
+              <ds-button variant="ghost" size="sm" [disabled]="saving() || versionLoading() || promptLoading()" (click)="loadFile(p.fileText)">
                 <ds-icon ds-button-leading name="restore_page" [size]="18" />
                 {{ 'integrations.guide.prompt.loadFile' | translate }}
               </ds-button>
             }
             @if (p.source === 'custom') {
-              <ds-button variant="danger" size="sm" [disabled]="saving() || !p.fileText" (click)="revertPrompt()">
+              <ds-button variant="danger" size="sm" [disabled]="saving() || versionLoading() || promptLoading() || !p.fileText" (click)="revertPrompt()">
                 {{ 'integrations.guide.prompt.revert' | translate }}
               </ds-button>
             }
             <span class="gs__spacer"></span>
-            <ds-button variant="ghost" size="sm" (click)="closePrompt()">
+            <ds-button variant="ghost" size="sm" [disabled]="saving() || promptLoading()" (click)="editor.requestClose()">
               {{ 'common.cancel' | translate }}
             </ds-button>
             <ds-button variant="primary" size="sm"
-              [disabled]="saving() || !promptDirty() || !promptDraft().trim() || promptTooLarge()"
+              [disabled]="saving() || versionLoading() || promptLoading() || !promptDirty() || !promptDraft().trim() || promptTooLarge()"
               (click)="savePrompt()">
               {{ 'integrations.guide.prompt.save' | translate }}
             </ds-button>
@@ -228,6 +239,7 @@ import { DsSelectOption } from '../../../ui/primitives/select.component';
     </ds-modal>
   `,
   styles: [`
+    @media (min-width: 768px) { .gs__phone { display: none; } }
     :host { display: block; }
     .gs__note { margin: 0.5rem 0 0; color: var(--text-muted); font-size: 0.75rem; max-width: 70ch; }
     .gs__setting { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
@@ -301,7 +313,13 @@ export class GuideSettingsComponent implements OnInit {
   readonly historyOpen = signal(false);
   readonly versions = signal<PromptVersion[]>([]);
   readonly versionsTotal = signal(0);
-  readonly versionLoading = signal<string | null>(null);
+  private readonly i18n = inject(TranslationService);
+  readonly settingsRead = new AdminRead();
+  readonly historyRead = new AdminRead();
+  readonly versionRead = new AdminRead();
+  readonly versionLoading = computed(() => this.versionRead.state() === 'loading');
+  readonly hasPromptEdits = computed(() => this.promptDirty() || !!this.promptNote().trim());
+  private readonly discard = new AdminDraft(this.hasPromptEdits, () => this.saving() || this.versionLoading());
   readonly promptDirty = computed(() => {
     const p = this.promptDoc();
     return !!p && this.promptDraft() !== p.text;
@@ -313,26 +331,35 @@ export class GuideSettingsComponent implements OnInit {
     const p = this.promptDoc();
     return !!p && this.promptBytes() > p.maxBytes;
   });
-  /** Editable copy of the guide limits; reset from the server on every load. */
+  private initialized = false;
   form = { model: '', maxTurns: 0, maxIterations: 0, timeoutSec: 0 };
   readonly saving = signal(false);
 
   readonly guide = computed(() => this.store.settings()?.guide ?? null);
   /** The AI allow-list, with "" meaning "follow the AI module's default". */
-  readonly modelOptions = computed<DsSelectOption[]>(() => [
-    { value: '', label: this.translate.instant('integrations.guide.model.aiDefault') },
-    ...(this.guide()?.models ?? []).map((m) => ({ value: m.id, label: m.label, hint: m.id })),
-  ]);
+  readonly modelOptions = computed<DsSelectOption[]>(() => {
+    this.i18n.lang();
+    return [
+      { value: '', label: this.translate.instant('integrations.guide.model.aiDefault') },
+      ...(this.guide()?.models ?? []).map((m) => ({ value: m.id, label: m.label, hint: m.id })),
+    ];
+  });
 
   ngOnInit(): void { this.refresh(); }
 
   refresh(): void {
-    this.store.loadSettings().subscribe({ next: (s) => this.resetForm(s), error: () => this.failed() });
+    if (this.saving()) return;
+    const edits = this.guideDiff();
+    this.settingsRead.load(() => this.store.loadSettings(), (s) => {
+      this.resetForm(s);
+      Object.assign(this.form, edits);
+    });
   }
 
   private resetForm(s: IntegrationSettings): void {
     const g = s.guide;
     if (!g) return;
+    this.initialized = true;
     this.form = { model: g.model, maxTurns: g.maxTurns, maxIterations: g.maxIterations, timeoutSec: g.timeoutSec };
   }
 
@@ -344,7 +371,7 @@ export class GuideSettingsComponent implements OnInit {
   /** Only the fields that differ from the server are sent. */
   private guideDiff(): GuidePatch {
     const g = this.guide();
-    if (!g) return {};
+    if (!this.initialized || !g) return {};
     const p: GuidePatch = {};
     if (this.form.model.trim() !== g.model) p.model = this.form.model.trim();
     if (this.form.maxTurns !== g.maxTurns) p.maxTurns = this.form.maxTurns;
@@ -406,6 +433,9 @@ export class GuideSettingsComponent implements OnInit {
   }
 
   closePrompt(): void {
+    if (this.saving() || this.promptLoading()) return;
+    this.historyRead.clear();
+    this.versionsTotal.set(0);
     this.promptDoc.set(null);
     this.setDraft('');
     this.historyOpen.set(false);
@@ -414,6 +444,7 @@ export class GuideSettingsComponent implements OnInit {
 
   /** Replaces the draft and forgets any pending restore. */
   setDraft(text: string): void {
+    this.versionRead.clear();
     this.promptDraft.set(text);
     this.promptNote.set('');
     this.restoringFrom.set(null);
@@ -424,12 +455,13 @@ export class GuideSettingsComponent implements OnInit {
 
   private loadVersions(reset: boolean): void {
     const offset = reset ? 0 : this.versions().length;
-    this.store.loadPromptVersions(offset).subscribe({
-      next: (r) => {
-        this.versions.set(reset ? r.versions : [...this.versions(), ...r.versions]);
-        this.versionsTotal.set(r.total);
-      },
-      error: () => this.failed()
+    if (reset) {
+      this.versions.set([]);
+      this.versionsTotal.set(0);
+    }
+    this.historyRead.load(() => this.store.loadPromptVersions(offset), (r) => {
+      this.versions.set(reset ? r.versions : [...this.versions(), ...r.versions]);
+      this.versionsTotal.set(r.total);
     });
   }
 
@@ -437,18 +469,18 @@ export class GuideSettingsComponent implements OnInit {
 
   /** Loads an older version into the editor. Nothing changes until Save;
    *  saving it unedited records a restore of that version. */
-  openVersion(v: PromptVersion): void {
-    this.versionLoading.set(v.id);
-    this.store.loadPromptVersion(v.id).subscribe({
-      next: (full) => {
-        this.versionLoading.set(null);
-        this.promptDraft.set(full.text ?? '');
-        this.restoringFrom.set(full.id);
-        this.restoringText = full.text ?? '';
-        this.toast.show(this.translate.instant('integrations.toast.versionLoaded', { id: full.id }));
-      },
-      error: () => { this.versionLoading.set(null); this.failed(); }
+  async openVersion(v: PromptVersion): Promise<void> {
+    if (!await this.discard.canLeave() || !this.promptDoc()) return;
+    this.versionRead.load(() => this.store.loadPromptVersion(v.id), (full) => {
+      this.setDraft(full.text ?? '');
+      this.restoringFrom.set(full.id);
+      this.restoringText = full.text ?? '';
+      this.toast.show(this.translate.instant('integrations.toast.versionLoaded', { id: full.id }));
     });
+  }
+
+  async loadFile(text: string): Promise<void> {
+    if (await this.discard.canLeave()) this.setDraft(text);
   }
 
   savePrompt(): void {
@@ -460,6 +492,7 @@ export class GuideSettingsComponent implements OnInit {
         this.saving.set(false);
         this.promptDoc.set(p);
         this.setDraft(p.text);
+        this.refresh();
         this.loadVersions(true);
         this.toast.success(this.translate.instant('integrations.toast.promptSaved'));
       },
@@ -467,13 +500,15 @@ export class GuideSettingsComponent implements OnInit {
     });
   }
 
-  revertPrompt(): void {
+  async revertPrompt(): Promise<void> {
+    if (!await this.discard.canLeave() || !this.promptDoc()) return;
     this.saving.set(true);
     this.store.revertGuidePrompt().subscribe({
       next: (p) => {
         this.saving.set(false);
         this.promptDoc.set(p);
         this.setDraft(p.text);
+        this.refresh();
         this.loadVersions(true);
         this.toast.success(this.translate.instant('integrations.toast.promptReverted'));
       },

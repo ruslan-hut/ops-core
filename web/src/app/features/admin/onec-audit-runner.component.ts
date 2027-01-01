@@ -1,3 +1,5 @@
+import { AdminRead, AdminReadComponent } from './admin-read';
+import { AdminDraft } from './admin-draft';
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
@@ -18,9 +20,10 @@ import {
  * and the agent account the runs are written as.
  */
 @Component({
+  host: { '(window:beforeunload)': 'guard.beforeUnload($event)' },
   selector: 'op-admin-onec-audit-runner',
   imports: [
-    DatePipe, FormsModule, RouterLink, TranslateModule,
+    AdminReadComponent, DatePipe, FormsModule, RouterLink, TranslateModule,
     ButtonComponent, PageComponent, IconComponent, InputComponent, ModalComponent, SectionComponent,
     StatusDotComponent,
   ],
@@ -28,88 +31,91 @@ import {
   template: `
     <ds-page [heading]="'adminOnecAuditRunner.title' | translate">
 
-      <ds-section [heading]="'adminOnecAuditRunner.runs' | translate">
-        <div class="ds-table-wrap">
-          <table class="ds-table">
-            <tbody>
-              <tr>
-                <td class="ar__setting">
-                  {{ 'adminOnecAuditRunner.endpoint' | translate }}
-                  <span class="ds-table__sub ds-hide-phone">{{ 'adminOnecAuditRunner.endpointHint' | translate }}</span>
-                </td>
-                <td colspan="2"><span class="ds-mono ar__url">{{ endpoint }}</span></td>
-              </tr>
-              <tr>
-                <td class="ar__setting">
-                  {{ 'adminOnecAuditRunner.key' | translate }}
-                  <span class="ds-table__sub ds-hide-phone">{{ 'adminOnecAuditRunner.keyHint' | translate }}</span>
-                </td>
-                <td>
-                  <span class="ar__state">
-                    <ds-status-dot [state]="keyConfigured() ? 'ok' : 'fail'" />
-                    {{ (keyConfigured() ? 'integrations.settings.apiKey.set' : 'integrations.settings.apiKey.missing') | translate }}
-                  </span>
-                  @if (store.settings()?.onecAuditRunnerKeyRotatedBy) {
-                    <span class="ds-table__sub">
-                      {{ store.settings()?.onecAuditRunnerKeyRotatedBy }}
-                      @if (store.settings()?.onecAuditRunnerKeyRotatedAt) { · {{ store.settings()?.onecAuditRunnerKeyRotatedAt | date: 'dd.MM.yyyy HH:mm' }} }
+      <op-admin-read [read]="settingsRead" source="adminOnecAuditRunner.runs" />
+      @if (settingsRead.state() === 'ready') {
+        <ds-section [heading]="'adminOnecAuditRunner.runs' | translate">
+          <div class="ds-table-wrap">
+            <table class="ds-table">
+              <tbody>
+                <tr>
+                  <td class="ar__setting">
+                    {{ 'adminOnecAuditRunner.endpoint' | translate }}
+                    <span class="ds-table__sub ds-hide-phone">{{ 'adminOnecAuditRunner.endpointHint' | translate }}</span>
+                  </td>
+                  <td colspan="2"><span class="ds-mono ar__url">{{ endpoint }}</span></td>
+                </tr>
+                <tr>
+                  <td class="ar__setting">
+                    {{ 'adminOnecAuditRunner.key' | translate }}
+                    <span class="ds-table__sub ds-hide-phone">{{ 'adminOnecAuditRunner.keyHint' | translate }}</span>
+                  </td>
+                  <td>
+                    <span class="ar__state">
+                      <ds-status-dot [state]="keyConfigured() ? 'ok' : 'fail'" />
+                      {{ (keyConfigured() ? 'integrations.settings.apiKey.set' : 'integrations.settings.apiKey.missing') | translate }}
                     </span>
-                  }
-                </td>
-                <td class="ds-table__mark ds-hide-phone">
-                  <ds-button variant="secondary" size="sm" (click)="confirmRotate.set(true)">
-                    <ds-icon ds-button-leading name="key" [size]="16" />
-                    {{ (keyConfigured() ? 'integrations.settings.apiKey.rotate' : 'integrations.settings.apiKey.generate') | translate }}
-                  </ds-button>
-                </td>
-              </tr>
-              <tr>
-                <td class="ar__setting">
-                  {{ 'adminOnecAuditRunner.account' | translate }}
-                  <span class="ds-table__sub ds-hide-phone">{{ 'adminOnecAuditRunner.accountHint' | translate }}</span>
-                </td>
-                <td>
-                  <span class="ar__state">
-                    <ds-status-dot [state]="account() ? 'ok' : 'fail'" />
-                    @if (account()) {
-                      <span class="ds-mono">{{ account() }}</span>
-                    } @else {
-                      {{ 'adminOnecAuditRunner.accountUnset' | translate }}
+                    @if (store.settings()?.onecAuditRunnerKeyRotatedBy) {
+                      <span class="ds-table__sub">
+                        {{ store.settings()?.onecAuditRunnerKeyRotatedBy }}
+                        @if (store.settings()?.onecAuditRunnerKeyRotatedAt) { · {{ store.settings()?.onecAuditRunnerKeyRotatedAt | date: 'dd.MM.yyyy HH:mm' }} }
+                      </span>
                     }
-                  </span>
-                  <div class="ar__edit ds-hide-phone">
-                    <ds-input size="sm" type="email" autocomplete="off"
-                              [ariaLabel]="'adminOnecAuditRunner.account' | translate"
-                              [placeholder]="'adminOnecAuditRunner.accountPlaceholder' | translate"
-                              [error]="accountError()"
-                              [ngModel]="email()" (valueChange)="email.set($event); accountError.set('')" />
-                  </div>
-                </td>
-                <td class="ds-table__mark ds-hide-phone">
-                  <ds-button variant="secondary" size="sm" [disabled]="saving() || !emailDirty()" (click)="saveEmail()">
-                    {{ 'adminOnecAuditRunner.save' | translate }}
-                  </ds-button>
-                </td>
-              </tr>
-              <tr>
-                <td class="ar__setting">{{ 'adminOnecAuditRunner.section' | translate }}</td>
-                <td colspan="2"><a class="ar__link" routerLink="/onec-audit">{{ 'adminOnecAuditRunner.sectionLink' | translate }}</a></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </ds-section>
+                  </td>
+                  <td class="ds-table__mark ds-hide-phone">
+                    <ds-button variant="secondary" size="sm" [disabled]="saving()" (click)="confirmRotate.set(true)">
+                      <ds-icon ds-button-leading name="key" [size]="16" />
+                      {{ (keyConfigured() ? 'integrations.settings.apiKey.rotate' : 'integrations.settings.apiKey.generate') | translate }}
+                    </ds-button>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="ar__setting">
+                    {{ 'adminOnecAuditRunner.account' | translate }}
+                    <span class="ds-table__sub ds-hide-phone">{{ 'adminOnecAuditRunner.accountHint' | translate }}</span>
+                  </td>
+                  <td>
+                    <span class="ar__state">
+                      <ds-status-dot [state]="account() ? 'ok' : 'fail'" />
+                      @if (account()) {
+                        <span class="ds-mono">{{ account() }}</span>
+                      } @else {
+                        {{ 'adminOnecAuditRunner.accountUnset' | translate }}
+                      }
+                    </span>
+                    <div class="ar__edit ds-hide-phone">
+                      <ds-input [disabled]="saving()" size="sm" type="email" autocomplete="off"
+                                [ariaLabel]="'adminOnecAuditRunner.account' | translate"
+                                [placeholder]="'adminOnecAuditRunner.accountPlaceholder' | translate"
+                                [error]="accountError()"
+                                [ngModel]="email()" (valueChange)="email.set($event); accountError.set('')" />
+                    </div>
+                  </td>
+                  <td class="ds-table__mark ds-hide-phone">
+                    <ds-button variant="secondary" size="sm" [disabled]="saving() || !emailDirty()" (click)="saveEmail()">
+                      {{ 'adminOnecAuditRunner.save' | translate }}
+                    </ds-button>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="ar__setting">{{ 'adminOnecAuditRunner.section' | translate }}</td>
+                  <td colspan="2"><a class="ar__link" routerLink="/onec-audit">{{ 'adminOnecAuditRunner.sectionLink' | translate }}</a></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </ds-section>
+      }
     </ds-page>
 
     <ds-modal [open]="confirmRotate()" size="sm" [ariaLabel]="'integrations.settings.apiKey.rotate' | translate"
-              (closed)="confirmRotate.set(false)">
+              (closed)="!saving() && confirmRotate.set(false)">
       <div class="ar__modal">
         <h2 class="ds-h3 ar__modal-title">{{ 'integrations.settings.apiKey.confirmTitle' | translate }}</h2>
         <p class="ar__modal-body">
           {{ (keyConfigured() ? 'adminOnecAuditRunner.confirmRotate' : 'adminOnecAuditRunner.confirmGenerate') | translate }}
         </p>
         <div class="ar__modal-actions">
-          <ds-button variant="ghost" size="sm" (click)="confirmRotate.set(false)">{{ 'common.cancel' | translate }}</ds-button>
+          <ds-button variant="ghost" size="sm" [disabled]="saving()" (click)="confirmRotate.set(false)">{{ 'common.cancel' | translate }}</ds-button>
           <ds-button variant="danger" size="sm" [disabled]="saving()" (click)="rotate()">
             {{ 'integrations.settings.apiKey.confirmAction' | translate }}
           </ds-button>
@@ -136,6 +142,12 @@ import {
     </ds-modal>
   `,
   styles: [`
+    :host { display: block; container-type: inline-size; }
+    @container (max-width: 44rem) {
+      .ar__setting .ds-table__sub { display: none; }
+      td.ar__setting { min-width: 6rem; }
+      span.ar__state { white-space: normal; overflow-wrap: anywhere; }
+    }
     .ar__state { display: inline-flex; align-items: center; gap: 0.375rem; white-space: nowrap; }
     .ar__setting { font-weight: 600; }
     .ar__setting .ds-table__sub { font-weight: 400; max-width: 70ch; }
@@ -169,14 +181,20 @@ export class OnecAuditRunnerComponent implements OnInit {
   readonly account = computed(() => this.store.settings()?.onecAuditRunnerEmail ?? '');
   readonly emailDirty = computed(() => this.email().trim().toLowerCase() !== this.account());
 
+  canLeave(): boolean | Promise<boolean> { return this.guard.canLeave(); }
+
+  readonly settingsRead = new AdminRead();
+  protected readonly guard = new AdminDraft(
+    () => this.settingsRead.state() === 'ready' && this.emailDirty(),
+    () => this.saving() || this.issuedKey() !== null,
+  );
+
   ngOnInit(): void {
-    this.store.loadSettings().subscribe({
-      next: (s) => this.email.set(s.onecAuditRunnerEmail ?? ''),
-      error: () => this.failed(),
-    });
+    this.settingsRead.load(() => this.store.loadSettings(), (s) => this.email.set(s.onecAuditRunnerEmail ?? ''));
   }
 
   rotate(): void {
+    if (this.settingsRead.state() !== 'ready' || this.saving() || this.issuedKey() !== null) return;
     this.saving.set(true);
     this.store.rotateOnecAuditRunnerKey().subscribe({
       next: (r) => {
@@ -189,6 +207,7 @@ export class OnecAuditRunnerComponent implements OnInit {
   }
 
   saveEmail(): void {
+    if (this.settingsRead.state() !== 'ready' || this.saving() || !this.emailDirty()) return;
     this.saving.set(true);
     this.store.setOnecAuditRunnerEmail(this.email().trim()).subscribe({
       next: (s) => {
@@ -216,6 +235,6 @@ export class OnecAuditRunnerComponent implements OnInit {
   }
 
   private failed(): void {
-    this.toast.danger(this.translate.instant('integrations.toast.loadFailed'));
+    this.toast.danger(this.translate.instant('integrations.toast.saveFailed'));
   }
 }

@@ -1,9 +1,10 @@
+import { AdminRead, AdminReadComponent } from './admin-read';
+import { AdminDraft } from './admin-draft';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { forkJoin } from 'rxjs';
 
 import { bindQueryParams } from '../../core/list-query';
 import { TranslationService } from '../../core/i18n/translation.service';
@@ -28,21 +29,23 @@ type TgFilter = 'linked' | 'paused' | 'unlinked' | 'all';
  * from the server's configuration and are shown, not edited, here.
  */
 @Component({
+  host: { '(window:beforeunload)': 'guard.beforeUnload($event)' },
   selector: 'op-admin-telegram',
   imports: [
-    DatePipe, FormsModule, RouterLink, TranslateModule,
+    AdminReadComponent, DatePipe, FormsModule, RouterLink, TranslateModule,
     ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, SectionComponent, SelectComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ds-page [heading]="'adminOverview.tiles.telegram' | translate">
-      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading() || saving() || !!busy()">
         <ds-icon ds-button-leading name="refresh" [size]="18" />
         <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
       </ds-button>
 
+      <op-admin-read [read]="systemRead" source="adminTelegram.bot.title" />
       <ds-section [heading]="'adminTelegram.bot.title' | translate">
-        @if (bot(); as b) {
+        @if (systemRead.state() === 'ready' && bot(); as b) {
           @if (!b.enabled) {
             <p class="tgp__muted"><ds-status-dot state="off" /> {{ 'adminTelegram.bot.disabled' | translate }}</p>
           } @else {
@@ -90,12 +93,10 @@ type TgFilter = 'linked' | 'paused' | 'unlinked' | 'all';
             </div>
             <p class="tgp__note ds-hide-phone">{{ 'adminTelegram.bot.note' | translate }}</p>
           }
-        } @else if (!loading()) {
-          <p class="tgp__muted">{{ 'adminTelegram.loadFailed' | translate }}</p>
         }
       </ds-section>
 
-      @if (bot()?.enabled && bot(); as b) {
+      @if (systemRead.state() === 'ready' && bot()?.enabled && bot(); as b) {
         <ds-section [heading]="'adminTelegram.settings.title' | translate">
           <div class="ds-table-wrap">
             <table class="ds-table">
@@ -125,10 +126,10 @@ type TgFilter = 'linked' | 'paused' | 'unlinked' | 'all';
                   <td class="ds-tabular">
                     <span class="tgp__phone">{{ quietLabel(b.quietFrom, b.quietTo) }}</span>
                     <span class="tgp__hours ds-hide-phone">
-                      <ds-select class="tgp__hour" [options]="hourOptions" [ngModel]="'' + (draftFrom() ?? b.quietFrom)"
+                      <ds-select [disabled]="saving()" class="tgp__hour" [options]="hourOptions" [ngModel]="'' + (draftFrom() ?? b.quietFrom)"
                                  (valueChange)="draftFrom.set(+$event)" [ariaLabel]="'adminTelegram.settings.from' | translate" />
                       <span>–</span>
-                      <ds-select class="tgp__hour" [options]="hourOptions" [ngModel]="'' + (draftTo() ?? b.quietTo)"
+                      <ds-select [disabled]="saving()" class="tgp__hour" [options]="hourOptions" [ngModel]="'' + (draftTo() ?? b.quietTo)"
                                  (valueChange)="draftTo.set(+$event)" [ariaLabel]="'adminTelegram.settings.to' | translate" />
                     </span>
                   </td>
@@ -149,7 +150,7 @@ type TgFilter = 'linked' | 'paused' | 'unlinked' | 'all';
                   quiet: quietLabel(b.defaults.quietFrom, b.defaults.quietTo)
                 } }}
               </span>
-              <ds-button class="ds-hide-phone" variant="ghost" size="sm" [disabled]="saving()" (click)="saveTelegram({ reset: true })">
+              <ds-button class="ds-hide-phone" variant="ghost" size="sm" [disabled]="saving() || quietDirty()" (click)="saveTelegram({ reset: true })">
                 <ds-icon ds-button-leading name="settings_backup_restore" [size]="16" />
                 {{ 'adminTelegram.settings.reset' | translate }}
               </ds-button>
@@ -161,67 +162,70 @@ type TgFilter = 'linked' | 'paused' | 'unlinked' | 'all';
       }
 
       <ds-section [heading]="'adminTelegram.people.title' | translate">
-        <div class="tgp__toolbar">
-          <ds-search-box class="tgp__search" [value]="q()" (valueChange)="q.set($event)"
-                         [placeholder]="'adminTelegram.people.search' | translate" />
-          <ds-select class="tgp__filter" [options]="filterOptions()" [ngModel]="show()" (valueChange)="show.set($any($event))"
-                     [ariaLabel]="'adminTelegram.people.filter' | translate" />
-          <span class="tgp__counts ds-tabular">
-            {{ 'adminTelegram.people.counts' | translate: { linked: counts().linked, paused: counts().paused, unlinked: counts().unlinked } }}
-          </span>
-        </div>
-        <div class="ds-table-wrap">
-          <table class="ds-table">
-            <thead>
-              <tr>
-                <th class="ds-table__sticky">{{ 'adminAccess.col.person' | translate }}</th>
-                <th class="ds-hide-phone">{{ 'adminAccess.col.department' | translate }}</th>
-                <th>{{ 'adminOverview.tiles.telegram' | translate }}</th>
-                <th>{{ 'adminTelegram.people.chat' | translate }}</th>
-                <th>{{ 'adminTelegram.people.state' | translate }}</th>
-                <th class="ds-hide-phone"><span class="tgp__sr">{{ 'adminAccess.col.actions' | translate }}</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (u of rows(); track u.id) {
+        <op-admin-read [read]="peopleRead" source="adminTelegram.people.title" />
+        @if (peopleRead.state() === 'ready') {
+          <div class="tgp__toolbar">
+            <ds-search-box class="tgp__search" [value]="q()" (valueChange)="q.set($event)"
+                           [placeholder]="'adminTelegram.people.search' | translate" />
+            <ds-select class="tgp__filter" [options]="filterOptions()" [ngModel]="show()" (valueChange)="show.set($any($event))"
+                       [ariaLabel]="'adminTelegram.people.filter' | translate" />
+            <span class="tgp__counts ds-tabular">
+              {{ 'adminTelegram.people.counts' | translate: { linked: counts().linked, paused: counts().paused, unlinked: counts().unlinked } }}
+            </span>
+          </div>
+          <div class="ds-table-wrap">
+            <table class="ds-table">
+              <thead>
                 <tr>
-                  <td class="ds-table__sticky">
-                    <a class="tgp__name" [routerLink]="['/admin/users', u.id]">{{ u.name || u.email }}</a>
-                    <span class="ds-table__sub">{{ u.email }}</span>
-                  </td>
-                  <td class="ds-hide-phone tgp__dept">{{ u.departmentName || '—' }}</td>
-                  <td class="ds-mono">{{ u.telegramUsername ? '@' + u.telegramUsername : '' }}</td>
-                  <td class="ds-mono tgp__dim">{{ u.telegramChatId ?? '' }}</td>
-                  <td>
-                    <span class="tgp__state">
-                      <ds-status-dot [state]="personState(u)" />
-                      {{ 'adminTelegram.people.states.' + personKey(u) | translate }}
-                    </span>
-                    @if (u.telegramChatId && u.telegramBlockedAt) {
-                      <span class="ds-table__sub ds-tabular">{{ 'adminTelegram.people.blockedAt' | translate: { date: (u.telegramBlockedAt | date: 'dd.MM.yyyy HH:mm') } }}</span>
-                    }
-                  </td>
-                  <td class="ds-table__mark ds-hide-phone">
-                    @if (u.telegramChatId) {
-                      <button type="button" class="tgp__icon-btn" [disabled]="busy() === u.id" (click)="togglePause(u)"
-                              [attr.aria-label]="(u.telegramPaused ? 'adminTelegram.people.resume' : 'adminTelegram.people.pause') | translate"
-                              [title]="(u.telegramPaused ? 'adminTelegram.people.resume' : 'adminTelegram.people.pause') | translate">
-                        <ds-icon [name]="u.telegramPaused ? 'play_circle' : 'pause_circle'" [size]="18" />
-                      </button>
-                      <button type="button" class="tgp__icon-btn" [disabled]="busy() === u.id" (click)="unlink(u)"
-                              [attr.aria-label]="'adminTelegram.people.unlink' | translate"
-                              [title]="'adminTelegram.people.unlink' | translate">
-                        <ds-icon name="link_off" [size]="18" />
-                      </button>
-                    }
-                  </td>
+                  <th class="ds-table__sticky">{{ 'adminAccess.col.person' | translate }}</th>
+                  <th class="ds-hide-phone">{{ 'adminAccess.col.department' | translate }}</th>
+                  <th>{{ 'adminOverview.tiles.telegram' | translate }}</th>
+                  <th>{{ 'adminTelegram.people.chat' | translate }}</th>
+                  <th>{{ 'adminTelegram.people.state' | translate }}</th>
+                  <th class="ds-hide-phone"><span class="tgp__sr">{{ 'adminAccess.col.actions' | translate }}</span></th>
                 </tr>
-              } @empty {
-                <tr><td colspan="6" class="tgp__dim">{{ 'adminAccess.empty' | translate }}</td></tr>
-              }
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                @for (u of rows(); track u.id) {
+                  <tr>
+                    <td class="ds-table__sticky">
+                      <a class="tgp__name" [routerLink]="['/admin/users', u.id]">{{ u.name || u.email }}</a>
+                      <span class="ds-table__sub">{{ u.email }}</span>
+                    </td>
+                    <td class="ds-hide-phone tgp__dept">{{ u.departmentName || '—' }}</td>
+                    <td class="ds-mono">{{ u.telegramUsername ? '@' + u.telegramUsername : '' }}</td>
+                    <td class="ds-mono tgp__dim">{{ u.telegramChatId ?? '' }}</td>
+                    <td>
+                      <span class="tgp__state">
+                        <ds-status-dot [state]="personState(u)" />
+                        {{ 'adminTelegram.people.states.' + personKey(u) | translate }}
+                      </span>
+                      @if (u.telegramChatId && u.telegramBlockedAt) {
+                        <span class="ds-table__sub ds-tabular">{{ 'adminTelegram.people.blockedAt' | translate: { date: (u.telegramBlockedAt | date: 'dd.MM.yyyy HH:mm') } }}</span>
+                      }
+                    </td>
+                    <td class="ds-table__mark ds-hide-phone">
+                      @if (u.telegramChatId) {
+                        <button type="button" class="tgp__icon-btn" [disabled]="busy() !== null" (click)="togglePause(u)"
+                                [attr.aria-label]="(u.telegramPaused ? 'adminTelegram.people.resume' : 'adminTelegram.people.pause') | translate"
+                                [title]="(u.telegramPaused ? 'adminTelegram.people.resume' : 'adminTelegram.people.pause') | translate">
+                          <ds-icon [name]="u.telegramPaused ? 'play_circle' : 'pause_circle'" [size]="18" />
+                        </button>
+                        <button type="button" class="tgp__icon-btn" [disabled]="busy() !== null" (click)="unlink(u)"
+                                [attr.aria-label]="'adminTelegram.people.unlink' | translate"
+                                [title]="'adminTelegram.people.unlink' | translate">
+                          <ds-icon name="link_off" [size]="18" />
+                        </button>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="6" class="tgp__dim">{{ 'adminAccess.empty' | translate }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
       </ds-section>
     </ds-page>
   `,
@@ -262,7 +266,10 @@ export class TelegramComponent implements OnInit {
   private readonly translate = inject(TranslateService);
   private readonly i18n = inject(TranslationService);
 
-  protected readonly loading = signal(false);
+  protected readonly systemRead = new AdminRead();
+  protected readonly peopleRead = new AdminRead();
+  protected readonly loading = computed(() => this.systemRead.state() === 'loading' || this.peopleRead.state() === 'loading');
+  protected readonly guard = new AdminDraft(() => this.quietDirty(), () => this.saving() || !!this.busy());
   protected readonly busy = signal<string | null>(null);
   protected readonly q = signal('');
   protected readonly show = signal<TgFilter>('linked');
@@ -337,22 +344,18 @@ export class TelegramComponent implements OnInit {
     ]);
   }
 
+  canLeave(): boolean | Promise<boolean> { return this.guard.canLeave(); }
+
   ngOnInit(): void { this.load(); }
 
   load(): void {
-    this.loading.set(true);
-    forkJoin({ system: this.admin.loadSystem(), users: this.users.load() }).subscribe({
-      next: () => {
-        this.loadedAt.set(new Date());
-        this.loading.set(false);
-        this.draftFrom.set(null);
-        this.draftTo.set(null);
-      },
-      error: () => {
-        this.loading.set(false);
-        this.toast.danger(this.translate.instant('adminTelegram.loadFailed'));
-      },
-    });
+    if (this.saving() || !!this.busy()) return;
+    this.refreshSystem();
+    this.peopleRead.load(() => this.users.load(), () => {});
+  }
+
+  private refreshSystem(): void {
+    this.systemRead.load(() => this.admin.loadSystem(), () => this.loadedAt.set(new Date()));
   }
 
   protected personKey(u: AuthUser): 'active' | 'paused' | 'blocked' | 'unlinked' {
@@ -385,6 +388,7 @@ export class TelegramComponent implements OnInit {
     this.admin.patchTelegram(patch).subscribe({
       next: () => {
         this.saving.set(false);
+        this.refreshSystem();
         if (patch.reset || patch.quietFrom !== undefined || patch.quietTo !== undefined) {
           this.draftFrom.set(null);
           this.draftTo.set(null);

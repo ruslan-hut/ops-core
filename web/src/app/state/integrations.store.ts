@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, tap } from 'rxjs';
+import { finalize, Observable, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 
 /** Runtime integration settings. The 1C API key is never returned by any
@@ -166,10 +166,8 @@ export class IntegrationsStore {
   loadHealth(): Observable<OnecHealth> {
     this._loading.set(true);
     return this.api.get<OnecHealth>('/admin/onec/health').pipe(
-      tap({
-        next: (h) => { this._health.set(h); this._loading.set(false); },
-        error: () => this._loading.set(false)
-      })
+      tap((h) => this._health.set(h)),
+      finalize(() => this._loading.set(false))
     );
   }
 
@@ -192,16 +190,12 @@ export class IntegrationsStore {
     return this.api.get<GuidePrompt>('/admin/settings/guide-prompt');
   }
 
-  /** Saving or reverting the prompt changes `guide.promptCustom`, so the
-   *  settings are re-read afterwards. */
   saveGuidePrompt(text: string, note = '', restoredFrom = ''): Observable<GuidePrompt> {
-    return this.api.put<GuidePrompt>('/admin/settings/guide-prompt', { text, note, restoredFrom })
-      .pipe(tap(() => this.loadSettings().subscribe({ error: () => {} })));
+    return this.api.put<GuidePrompt>('/admin/settings/guide-prompt', { text, note, restoredFrom });
   }
 
   revertGuidePrompt(): Observable<GuidePrompt> {
-    return this.api.delete<GuidePrompt>('/admin/settings/guide-prompt')
-      .pipe(tap(() => this.loadSettings().subscribe({ error: () => {} })));
+    return this.api.delete<GuidePrompt>('/admin/settings/guide-prompt');
   }
 
   loadPromptVersions(offset = 0, limit = 30): Observable<{ versions: PromptVersion[]; total: number; offset: number }> {

@@ -1,7 +1,8 @@
+import { AdminRead, AdminReadComponent } from './admin-read';
+import { AdminDraft } from './admin-draft';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { catchError, forkJoin, of } from 'rxjs';
 
 import { NoticeType, NoticesStore } from '../../state/notices.store';
 import { PeopleStore } from '../../state/people.store';
@@ -19,75 +20,80 @@ const NO_ONE: DsPersonRef[] = [];
  * default; a type with nobody delivers nothing.
  */
 @Component({
+  host: { '(window:beforeunload)': 'guard.beforeUnload($event)' },
   selector: 'op-admin-notices',
   imports: [
-    DatePipe, TranslateModule,
+    AdminReadComponent, DatePipe, TranslateModule,
     ButtonComponent, PageComponent, IconComponent, PersonPickerComponent, SectionComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ds-page [heading]="'adminNotices.title' | translate">
-      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading() || saving()">
         <ds-icon ds-button-leading name="refresh" [size]="18" />
         <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
       </ds-button>
-      <p class="nt__note ds-hide-phone">{{ 'adminNotices.intro' | translate: { hours: store.windowHours() } }}</p>
+      <op-admin-read [read]="typesRead" source="adminNotices.title" />
+      <op-admin-read class="ds-hide-phone" [read]="peopleRead" source="users.title" />
+      @if (typesRead.state() === 'ready') {
+        <p class="nt__note ds-hide-phone">{{ 'adminNotices.intro' | translate: { hours: store.windowHours() } }}</p>
 
-      @for (t of store.types(); track t.type) {
-        <ds-section [heading]="'adminNotices.types.' + t.type + '.label' | translate">
-          <p class="nt__note">{{ 'adminNotices.types.' + t.type + '.hint' | translate }}</p>
-          @if (t.recipients.length === 0) {
-            <p class="nt__muted">{{ 'adminNotices.nobody' | translate }}</p>
-          } @else {
-            <div class="ds-table-wrap">
-              <table class="ds-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{{ 'adminNotices.cols.person' | translate }}</th>
-                    <th scope="col">{{ 'adminNotices.cols.telegram' | translate }}</th>
-                    <th scope="col" class="ds-table__mark ds-hide-phone" [attr.aria-label]="'common.remove' | translate"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (p of t.recipients; track p.id) {
+        @for (t of store.types(); track t.type) {
+          <ds-section [heading]="'adminNotices.types.' + t.type + '.label' | translate">
+            <p class="nt__note">{{ 'adminNotices.types.' + t.type + '.hint' | translate }}</p>
+            @if (t.recipients.length === 0) {
+              <p class="nt__muted">{{ 'adminNotices.nobody' | translate }}</p>
+            } @else {
+              <div class="ds-table-wrap">
+                <table class="ds-table">
+                  <thead>
                     <tr>
-                      <td>
-                        {{ p.name || p.email || p.id }}
-                        <span class="ds-table__sub">
-                          {{ p.email }}
-                          @if (!p.active) { · {{ 'adminNotices.inactive' | translate }} }
-                        </span>
-                      </td>
-                      <td>
-                        <span class="nt__state">
-                          <ds-status-dot [state]="p.telegram ? 'ok' : 'off'" />
-                          {{ (p.telegram ? 'adminNotices.telegramOn' : 'adminNotices.telegramOff') | translate }}
-                        </span>
-                      </td>
-                      <td class="ds-table__mark ds-hide-phone">
-                        <ds-button variant="ghost" size="icon" [disabled]="saving()"
-                                   [attr.aria-label]="'common.remove' | translate" (click)="remove(t, p.id)">
-                          <ds-icon name="close" [size]="16" />
-                        </ds-button>
-                      </td>
+                      <th scope="col">{{ 'adminNotices.cols.person' | translate }}</th>
+                      <th scope="col">{{ 'adminNotices.cols.telegram' | translate }}</th>
+                      <th scope="col" class="ds-table__mark ds-hide-phone" [attr.aria-label]="'common.remove' | translate"></th>
                     </tr>
-                  }
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    @for (p of t.recipients; track p.id) {
+                      <tr>
+                        <td>
+                          {{ p.name || p.email || p.id }}
+                          <span class="ds-table__sub">
+                            {{ p.email }}
+                            @if (!p.active) { · {{ 'adminNotices.inactive' | translate }} }
+                          </span>
+                        </td>
+                        <td>
+                          <span class="nt__state">
+                            <ds-status-dot [state]="p.telegram ? 'ok' : 'off'" />
+                            {{ (p.telegram ? 'adminNotices.telegramOn' : 'adminNotices.telegramOff') | translate }}
+                          </span>
+                        </td>
+                        <td class="ds-table__mark ds-hide-phone">
+                          <ds-button variant="ghost" size="icon" [disabled]="saving()"
+                                     [attr.aria-label]="'common.remove' | translate" (click)="remove(t, p.id)">
+                            <ds-icon name="close" [size]="16" />
+                          </ds-button>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+            <div class="nt__add ds-hide-phone">
+              <ds-person-picker [people]="candidates()[t.type]" [value]="none" [disabled]="saving() || peopleRead.state() !== 'ready'"
+                                [placeholder]="'adminNotices.add' | translate"
+                                (valueChange)="add(t, $event)" />
             </div>
-          }
-          <div class="nt__add ds-hide-phone">
-            <ds-person-picker [people]="candidates()[t.type] ?? []" [value]="none" [disabled]="saving()"
-                              [placeholder]="'adminNotices.add' | translate"
-                              (valueChange)="add(t, $event)" />
-          </div>
-        </ds-section>
+          </ds-section>
+        }
       }
-
       <ds-section [heading]="'adminNotices.eventsTitle' | translate">
-        @if (store.events().length === 0) {
+        <op-admin-read [read]="eventsRead" source="adminNotices.eventsTitle" />
+        @if (eventsRead.state() === 'ready' && !store.events().length) {
           <p class="nt__muted">{{ 'adminNotices.eventsEmpty' | translate }}</p>
-        } @else {
+        } @else if (eventsRead.state() === 'ready') {
           <div class="ds-table-wrap">
             <table class="ds-table">
               <thead>
@@ -141,7 +147,11 @@ export class NoticesComponent implements OnInit {
   private readonly translate = inject(TranslateService);
 
   protected readonly none = NO_ONE;
-  protected readonly loading = signal(false);
+  protected readonly typesRead = new AdminRead();
+  protected readonly eventsRead = new AdminRead();
+  protected readonly peopleRead = new AdminRead();
+  protected readonly loading = computed(() => [this.typesRead, this.eventsRead, this.peopleRead].some((r) => r.state() === 'loading'));
+  protected readonly guard = new AdminDraft(() => false, () => this.saving());
   protected readonly saving = signal(false);
 
   /** Per type, the directory without the people already on it. */
@@ -155,21 +165,15 @@ export class NoticesComponent implements OnInit {
     return out;
   });
 
+  canLeave(): boolean | Promise<boolean> { return this.guard.canLeave(); }
+
   ngOnInit(): void { this.load(); }
 
   load(): void {
-    this.loading.set(true);
-    forkJoin({
-      types: this.store.load(),
-      events: this.store.loadEvents().pipe(catchError(() => of([]))),
-      people: this.peopleStore.ensureLoaded().pipe(catchError(() => of([]))),
-    }).subscribe({
-      next: () => this.loading.set(false),
-      error: () => {
-        this.loading.set(false);
-        this.toast.danger(this.translate.instant('adminTelegram.loadFailed'));
-      },
-    });
+    if (this.saving()) return;
+    this.typesRead.load(() => this.store.load(), () => {});
+    this.eventsRead.load(() => this.store.loadEvents(), () => {});
+    this.peopleRead.load(() => this.peopleStore.ensureLoaded(), () => {});
   }
 
   protected add(t: NoticeType, picked: DsPersonRef[]): void {

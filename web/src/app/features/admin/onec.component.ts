@@ -1,3 +1,5 @@
+import { AdminRead, AdminReadComponent } from './admin-read';
+import { AdminDraft } from './admin-draft';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -23,21 +25,23 @@ import { copyText } from '../../shared/clipboard';
  *     the push key, shown exactly once.
  */
 @Component({
+  host: { '(window:beforeunload)': 'guard.beforeUnload($event)' },
   selector: 'op-admin-onec',
   imports: [
-    DatePipe, TranslateModule, PreviewPipe,
+    AdminReadComponent, DatePipe, TranslateModule, PreviewPipe,
     ButtonComponent, ChipComponent, PageComponent, IconComponent, ModalComponent,
     SectionComponent, ShowMoreComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ds-page [heading]="'integrations.onecTitle' | translate">
-      <ds-button ds-page-actions variant="secondary" size="sm" (click)="refresh()" [loading]="store.loading()" [disabled]="store.loading()">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="refresh()" [loading]="store.loading()" [disabled]="saving() || store.loading() || settingsRead.state() === 'loading' || logRead.state() === 'loading'">
         <ds-icon ds-button-leading name="refresh" [size]="18" />
         <span class="ds-label-wide">{{ 'integrations.actions.refresh' | translate }}</span>
       </ds-button>
 
       <ds-section [heading]="'integrations.feed.title' | translate">
+        <op-admin-read [read]="healthRead" source="integrations.feed.title" />
         @if (health(); as h) {
           <div class="ds-table-wrap">
             <table class="ds-table">
@@ -74,61 +78,61 @@ import { copyText } from '../../shared/clipboard';
             </table>
           </div>
           <p class="oc__note ds-hide-phone">{{ 'integrations.feed.driftNote' | translate }}</p>
-        } @else {
-          <p class="oc__muted">{{ (store.loading() ? 'common.loading' : 'integrations.feed.unavailable') | translate }}</p>
         }
       </ds-section>
 
-      <ds-section [heading]="'integrations.settings.title' | translate">
-        <div class="ds-table-wrap">
-          <table class="ds-table">
-            <tbody>
-              <tr>
-                <td class="oc__setting">
-                  {{ 'integrations.settings.welcomeMail.label' | translate }}
-                  <span class="ds-table__sub ds-hide-phone">{{ 'integrations.settings.welcomeMail.hint' | translate }}</span>
-                </td>
-                <td>
-                  <span class="oc__state">
-                    <ds-status-dot [state]="welcomeMail() ? 'ok' : 'off'" />
-                    {{ 'integrations.settings.welcomeMail.' + (welcomeMail() ? 'on' : 'off') | translate }}
-                  </span>
-                </td>
-                <td class="ds-table__mark ds-hide-phone">
-                  <ds-button variant="secondary" size="sm" [disabled]="saving()" (click)="toggleWelcomeMail()">
-                    {{ 'integrations.settings.welcomeMail.' + (welcomeMail() ? 'turnOff' : 'turnOn') | translate }}
-                  </ds-button>
-                </td>
-              </tr>
-              <tr>
-                <td class="oc__setting">
-                  {{ 'integrations.settings.apiKey.label' | translate }}
-                  <span class="ds-table__sub ds-hide-phone">{{ 'fieldHelp.integrations.apiKey' | translate }}</span>
-                </td>
-                <td>
-                  <span class="oc__state">
-                    <ds-status-dot [state]="keyConfigured() ? 'ok' : 'fail'" />
-                    {{ (keyConfigured() ? 'integrations.settings.apiKey.set' : 'integrations.settings.apiKey.missing') | translate }}
-                  </span>
-                  @if (store.settings()?.onecKeyRotatedBy) {
-                    <span class="ds-table__sub">
-                      {{ store.settings()?.onecKeyRotatedBy }}
-                      @if (store.settings()?.onecKeyRotatedAt) { · {{ store.settings()?.onecKeyRotatedAt | date: 'dd.MM.yyyy HH:mm' }} }
+      <op-admin-read [read]="settingsRead" source="integrations.settings.title" />
+      @if (settingsRead.state() === 'ready') {
+        <ds-section [heading]="'integrations.settings.title' | translate">
+          <div class="ds-table-wrap">
+            <table class="ds-table">
+              <tbody>
+                <tr>
+                  <td class="oc__setting">
+                    {{ 'integrations.settings.welcomeMail.label' | translate }}
+                    <span class="ds-table__sub ds-hide-phone">{{ 'integrations.settings.welcomeMail.hint' | translate }}</span>
+                  </td>
+                  <td>
+                    <span class="oc__state">
+                      <ds-status-dot [state]="welcomeMail() ? 'ok' : 'off'" />
+                      {{ 'integrations.settings.welcomeMail.' + (welcomeMail() ? 'on' : 'off') | translate }}
                     </span>
-                  }
-                </td>
-                <td class="ds-table__mark ds-hide-phone">
-                  <ds-button variant="secondary" size="sm" (click)="confirmRotate.set(true)">
-                    <ds-icon ds-button-leading name="key" [size]="16" />
-                    {{ (keyConfigured() ? 'integrations.settings.apiKey.rotate' : 'integrations.settings.apiKey.generate') | translate }}
-                  </ds-button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </ds-section>
-
+                  </td>
+                  <td class="ds-table__mark ds-hide-phone">
+                    <ds-button variant="secondary" size="sm" [disabled]="saving()" (click)="toggleWelcomeMail()">
+                      {{ 'integrations.settings.welcomeMail.' + (welcomeMail() ? 'turnOff' : 'turnOn') | translate }}
+                    </ds-button>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="oc__setting">
+                    {{ 'integrations.settings.apiKey.label' | translate }}
+                    <span class="ds-table__sub ds-hide-phone">{{ 'fieldHelp.integrations.apiKey' | translate }}</span>
+                  </td>
+                  <td>
+                    <span class="oc__state">
+                      <ds-status-dot [state]="keyConfigured() ? 'ok' : 'fail'" />
+                      {{ (keyConfigured() ? 'integrations.settings.apiKey.set' : 'integrations.settings.apiKey.missing') | translate }}
+                    </span>
+                    @if (store.settings()?.onecKeyRotatedBy) {
+                      <span class="ds-table__sub">
+                        {{ store.settings()?.onecKeyRotatedBy }}
+                        @if (store.settings()?.onecKeyRotatedAt) { · {{ store.settings()?.onecKeyRotatedAt | date: 'dd.MM.yyyy HH:mm' }} }
+                      </span>
+                    }
+                  </td>
+                  <td class="ds-table__mark ds-hide-phone">
+                    <ds-button variant="secondary" size="sm" [disabled]="saving()" (click)="confirmRotate.set(true)">
+                      <ds-icon ds-button-leading name="key" [size]="16" />
+                      {{ (keyConfigured() ? 'integrations.settings.apiKey.rotate' : 'integrations.settings.apiKey.generate') | translate }}
+                    </ds-button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </ds-section>
+      }
       <ds-section [heading]="('integrations.problems.title' | translate) + (health() ? ' · ' + problems().length : '')">
         @if (!health()) {
           <p class="oc__muted">{{ (store.loading() ? 'common.loading' : 'integrations.feed.unavailable') | translate }}</p>
@@ -166,9 +170,10 @@ import { copyText } from '../../shared/clipboard';
       </ds-section>
 
       <ds-section [heading]="'integrations.log.title' | translate">
-        @if (store.runs().length === 0) {
+        <op-admin-read [read]="logRead" source="integrations.log.title" />
+        @if (logRead.state() === 'ready' && store.runs().length === 0) {
           <p class="oc__muted">{{ 'integrations.log.empty' | translate }}</p>
-        } @else {
+        } @else if (logRead.state() === 'ready') {
           <div class="ds-table-wrap">
             <table class="ds-table">
               <thead>
@@ -210,14 +215,14 @@ import { copyText } from '../../shared/clipboard';
     <!-- Rotation confirm: the old key dies immediately, so this needs a
          deliberate second step rather than a one-click surprise. -->
     <ds-modal [open]="confirmRotate()" size="sm" [ariaLabel]="'integrations.settings.apiKey.rotate' | translate"
-              (closed)="confirmRotate.set(false)">
+              (closed)="!saving() && confirmRotate.set(false)">
       <div class="oc__modal">
         <h2 class="ds-h3 oc__modal-title">{{ 'integrations.settings.apiKey.confirmTitle' | translate }}</h2>
         <p class="oc__modal-body">
           {{ (keyConfigured() ? 'integrations.settings.apiKey.confirmRotate' : 'integrations.settings.apiKey.confirmGenerate') | translate }}
         </p>
         <div class="oc__modal-actions">
-          <ds-button variant="ghost" size="sm" (click)="confirmRotate.set(false)">{{ 'common.cancel' | translate }}</ds-button>
+          <ds-button variant="ghost" size="sm" [disabled]="saving()" (click)="confirmRotate.set(false)">{{ 'common.cancel' | translate }}</ds-button>
           <ds-button variant="danger" size="sm" [disabled]="saving()" (click)="rotate()">
             {{ 'integrations.settings.apiKey.confirmAction' | translate }}
           </ds-button>
@@ -277,7 +282,7 @@ export class OnecComponent implements OnInit {
   readonly problemsExpanded = signal(false);
   readonly runsExpanded = signal(false);
 
-  readonly health = computed(() => this.store.health());
+  readonly health = computed(() => this.healthRead.state() === 'ready' ? this.store.health() : null);
   /** Tree problems, then the people whose name 1C sent incomplete — both are
    *  data to fix in 1C, so they share the list. */
   readonly problems = computed<OrgProblem[]>(() => {
@@ -302,12 +307,23 @@ export class OnecComponent implements OnInit {
     ];
   });
 
+  canLeave(): boolean | Promise<boolean> { return this.guard.canLeave(); }
+
+  readonly healthRead = new AdminRead();
+  readonly logRead = new AdminRead();
+  readonly settingsRead = new AdminRead();
+  protected readonly guard = new AdminDraft(
+    () => false,
+    () => this.saving() || this.issuedKey() !== null,
+  );
+
   ngOnInit(): void { this.refresh(); }
 
   refresh(): void {
-    this.store.loadSettings().subscribe({ error: () => this.failed() });
-    this.store.loadHealth().subscribe({ error: () => this.failed() });
-    this.store.loadLog().subscribe({ error: () => this.failed() });
+    if (this.saving()) return;
+    this.settingsRead.load(() => this.store.loadSettings(), () => {});
+    this.healthRead.load(() => this.store.loadHealth(), () => {});
+    this.logRead.load(() => this.store.loadLog(), () => {});
   }
 
   feedState(row: { lastWrite?: string; stale: boolean }): DsHealth {
@@ -328,6 +344,7 @@ export class OnecComponent implements OnInit {
   }
 
   rotate(): void {
+    if (this.settingsRead.state() !== 'ready' || this.saving() || this.issuedKey() !== null) return;
     this.saving.set(true);
     this.store.rotateOnecKey().subscribe({
       next: (r) => {
@@ -378,6 +395,6 @@ export class OnecComponent implements OnInit {
   }
 
   private failed(): void {
-    this.toast.danger(this.translate.instant('integrations.toast.loadFailed'));
+    this.toast.danger(this.translate.instant('integrations.toast.saveFailed'));
   }
 }

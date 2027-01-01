@@ -1,5 +1,9 @@
-import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { AdminRead, AdminReadComponent } from './admin-read';
+import { AdminDraft } from './admin-draft';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
+import { finalize } from 'rxjs';
+import { DecimalPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
@@ -29,21 +33,23 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
  *  5. The bot-guide, which runs on this module's key and limit.
  */
 @Component({
+  host: { '(window:beforeunload)': 'guard.beforeUnload($event)' },
   selector: 'op-ai-settings',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    DatePipe, DecimalPipe, FormsModule, TranslateModule,
+    AdminReadComponent, LiveDatePipe, DecimalPipe, FormsModule, TranslateModule,
     CardComponent, ButtonComponent, IconComponent, ChipComponent,
     PageComponent, SectionComponent, StatusDotComponent, GuideSettingsComponent,
   ],
   template: `
     <ds-page [heading]="'aiSettings.title' | translate">
-      <ds-button ds-page-actions variant="secondary" size="sm" (click)="refresh()" [loading]="loading()" [disabled]="loading()">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="refresh()" [loading]="loading()" [disabled]="blocked()">
         <ds-icon ds-button-leading name="refresh" [size]="18" />
         <span class="ds-label-wide">{{ 'aiSettings.refresh' | translate }}</span>
       </ds-button>
       <p class="ais__lede ds-hide-phone">{{ 'aiSettings.lede' | translate }}</p>
 
+      <op-admin-read [read]="read" source="aiSettings.title" />
       @if (view(); as v) {
         <!-- ── Settings ─────────────────────────────────────── -->
         <ds-section [heading]="'aiSettings.settings.title' | translate">
@@ -62,7 +68,7 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
                     </span>
                   </td>
                   <td class="ds-table__mark ds-hide-phone">
-                    <ds-button variant="secondary" size="sm" [disabled]="saving() || (!v.enabled && !v.keyConfigured)"
+                    <ds-button variant="secondary" size="sm" [disabled]="blocked() || (!v.enabled && !v.keyConfigured)"
                                [title]="!v.enabled && !v.keyConfigured ? ('aiSettings.settings.needsKey' | translate) : ''"
                                (click)="setEnabled(!v.enabled)">
                       {{ (v.enabled ? 'integrations.settings.welcomeMail.turnOff' : 'integrations.settings.welcomeMail.turnOn') | translate }}
@@ -83,8 +89,12 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
               </tbody>
             </table>
           </div>
-          <ds-card padding="md">
-            <form class="ais__key" (submit)="saveKey($event)">
+          <dl class="ds-props ais__phone">
+            <dt>{{ 'aiSettings.model.title' | translate }}</dt><dd>{{ modelLabel(v.defaultModel) }}</dd>
+            <dt>{{ 'aiSettings.limit.title' | translate }}</dt><dd>{{ v.hourlyLimit }}</dd>
+          </dl>
+          <ds-card class="ds-hide-phone" padding="md">
+            <form class="ais__key" [attr.inert]="blocked() ? '' : null" (submit)="saveKey($event)">
               <input class="ais__input" type="password" name="apiKey" autocomplete="off"
                      [(ngModel)]="keyInput"
                      [placeholder]="(v.keyConfigured ? 'aiSettings.key.replacePlaceholder' : 'aiSettings.key.placeholder') | translate"
@@ -95,12 +105,12 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
               </ds-button>
             </form>
             <div class="ais__actions">
-              <ds-button variant="secondary" size="sm" [disabled]="!v.keyConfigured" [loading]="testing()" (click)="test()">
+              <ds-button variant="secondary" size="sm" [disabled]="blocked() || !v.keyConfigured" [loading]="testing()" (click)="test()">
                 <ds-icon ds-button-leading name="network_check" [size]="16" />
                 {{ 'aiSettings.key.test' | translate }}
               </ds-button>
               @if (v.keyConfigured) {
-                <ds-button variant="ghost" size="sm" [disabled]="saving()" (click)="removeKey()">
+                <ds-button variant="ghost" size="sm" [disabled]="blocked()" (click)="removeKey()">
                   <ds-icon ds-button-leading name="delete" [size]="16" />
                   {{ 'aiSettings.key.remove' | translate }}
                 </ds-button>
@@ -114,7 +124,7 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
             <p class="ais__setting-hint">{{ 'aiSettings.model.hint' | translate }}</p>
             <div class="ais__models" role="radiogroup" [attr.aria-label]="'aiSettings.model.title' | translate">
               @for (m of v.models; track m.id) {
-                <button type="button" role="radio" class="ais__model"
+                <button type="button" role="radio" class="ais__model" [disabled]="blocked()"
                         [class.ais__model--active]="m.id === v.defaultModel"
                         [attr.aria-checked]="m.id === v.defaultModel"
                         (click)="setModel(m.id)">
@@ -134,7 +144,7 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
 
             <div class="ais__setting-label">{{ 'aiSettings.limit.title' | translate }}</div>
             <p class="ais__setting-hint">{{ 'aiSettings.limit.hint' | translate }}</p>
-            <form class="ais__key" (submit)="saveLimit($event)">
+            <form class="ais__key" [attr.inert]="blocked() ? '' : null" (submit)="saveLimit($event)">
               <input class="ais__input ais__input--num ds-tabular" type="number" name="hourlyLimit"
                      min="1" max="1000" step="1" inputmode="numeric"
                      [ngModel]="limitInput() ?? v.hourlyLimit" (ngModelChange)="limitInput.set($event)"
@@ -285,19 +295,11 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
             </div>
           }
         </ds-section>
-      } @else if (loading()) {
-        <ds-card padding="lg"><div class="ais__empty">{{ 'common.loading' | translate }}</div></ds-card>
-      } @else {
-        <ds-card padding="lg">
-          <div class="ais__empty">
-            <ds-icon name="cloud_off" [size]="32" />
-            <span>{{ 'aiSettings.unavailable' | translate }}</span>
-          </div>
-        </ds-card>
       }
     </ds-page>
   `,
   styles: [`
+    @media (min-width: 768px) { .ais__phone { display: none; } }
     .ais__lede { margin: 0; color: var(--text-secondary); font-size: 0.875rem; max-width: 60ch; }
     .ais__note { margin: 0.5rem 0 0; color: var(--text-muted); font-size: 0.75rem; max-width: 70ch; }
 
@@ -375,7 +377,10 @@ export class AiSettingsComponent implements OnInit {
   private readonly translate = inject(TranslateService);
 
   readonly view = this.store.admin;
-  readonly loading = signal(false);
+  readonly read = new AdminRead();
+  readonly loading = computed(() => this.read.state() === 'loading');
+  readonly blocked = computed(() => this.read.state() !== 'ready' || this.saving() || this.testing() ||
+    !!this.guideSettings()?.saving());
   readonly saving = signal(false);
   readonly testing = signal(false);
   keyInput = '';
@@ -391,21 +396,32 @@ export class AiSettingsComponent implements OnInit {
     return !!v && v.enabled && v.keyConfigured;
   });
 
+  protected readonly guard = new AdminDraft(
+    () => !!this.keyInput || (this.limitInput() !== null && this.limitInput() !== this.view()?.hourlyLimit) ||
+      !!this.guideSettings()?.guideDirty() || !!this.guideSettings()?.hasPromptEdits(),
+    () => this.saving() || !!this.guideSettings()?.saving(),
+  );
+
+  canLeave(): boolean | Promise<boolean> { return this.guard.canLeave(); }
+
   ngOnInit(): void { this.refresh(); }
 
   private readonly guideSettings = viewChild(GuideSettingsComponent);
 
   refresh(): void {
-    this.loading.set(true);
+    if (this.saving() || this.testing() || this.guideSettings()?.saving()) return;
     this.guideSettings()?.refresh();
-    this.store.loadAdmin().subscribe({
-      next: () => this.loading.set(false),
-      error: () => this.loading.set(false),
-    });
+    this.loadAdmin();
+  }
+
+  private loadAdmin(): void {
+    this.read.load(() => this.store.loadAdmin(), () => {});
   }
 
   setEnabled(on: boolean): void {
-    this.store.patchAdmin({ enabled: on }).subscribe({
+    if (this.blocked()) return;
+    this.saving.set(true);
+    this.store.patchAdmin({ enabled: on }).pipe(finalize(() => this.saving.set(false))).subscribe({
       next: () => this.toast.success(this.translate.instant(on ? 'aiSettings.toast.enabled' : 'aiSettings.toast.disabled')),
       error: (e) => this.fail(e),
     });
@@ -413,7 +429,9 @@ export class AiSettingsComponent implements OnInit {
 
   setModel(id: string): void {
     if (this.view()?.defaultModel === id) return;
-    this.store.patchAdmin({ defaultModel: id }).subscribe({
+    if (this.blocked()) return;
+    this.saving.set(true);
+    this.store.patchAdmin({ defaultModel: id }).pipe(finalize(() => this.saving.set(false))).subscribe({
       next: () => this.toast.success(this.translate.instant('aiSettings.toast.modelSaved', { model: this.modelLabel(id) })),
       error: (e) => this.fail(e),
     });
@@ -421,6 +439,7 @@ export class AiSettingsComponent implements OnInit {
 
   saveLimit(ev: Event): void {
     ev.preventDefault();
+    if (this.blocked()) return;
     const raw = this.limitInput();
     if (raw === null || !this.limitValid()) return;
     const n = +raw;
@@ -437,6 +456,7 @@ export class AiSettingsComponent implements OnInit {
 
   saveKey(ev: Event): void {
     ev.preventDefault();
+    if (this.blocked()) return;
     const key = this.keyInput.trim();
     if (!key) return;
     this.saving.set(true);
@@ -457,7 +477,7 @@ export class AiSettingsComponent implements OnInit {
       confirmLabel: this.translate.instant('aiSettings.key.remove'),
       danger: true,
     });
-    if (!ok) return;
+    if (!ok || this.blocked()) return;
     this.saving.set(true);
     this.store.setKey('').subscribe({
       next: () => { this.saving.set(false); this.toast.success(this.translate.instant('aiSettings.toast.keyRemoved')); },
@@ -466,6 +486,7 @@ export class AiSettingsComponent implements OnInit {
   }
 
   test(): void {
+    if (this.blocked()) return;
     this.testing.set(true);
     this.store.testKey().subscribe({
       next: (r) => {
@@ -473,9 +494,9 @@ export class AiSettingsComponent implements OnInit {
         this.toast.success(this.translate.instant('aiSettings.toast.testOk', {
           model: this.modelLabel(r.model), s: (r.latencyMs / 1000).toFixed(1),
         }));
-        this.store.loadAdmin().subscribe({ error: () => {} });
+        this.loadAdmin();
       },
-      error: (e) => { this.testing.set(false); this.fail(e); this.store.loadAdmin().subscribe({ error: () => {} }); },
+      error: (e) => { this.testing.set(false); this.fail(e); this.loadAdmin(); },
     });
   }
 

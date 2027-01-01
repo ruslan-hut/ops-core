@@ -1,11 +1,13 @@
+import { AdminRead, AdminReadComponent } from './admin-read';
+import { AdminDraft } from './admin-draft';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { Observable, catchError, forkJoin, of } from 'rxjs';
+import { Observable } from 'rxjs';
 
-import { AdminMail, AdminStore, AdminSystem, MailPatch } from '../../state/admin.store';
+import { AdminMail, AdminStore, MailPatch } from '../../state/admin.store';
 import { IntegrationsStore } from '../../state/integrations.store';
 import {
   ButtonComponent, PageComponent, IconComponent, InputComponent, SectionComponent, StatusDotComponent, ToastService,
@@ -26,20 +28,22 @@ interface SenderDraft {
  * switch lives with the 1C feed that triggers it.
  */
 @Component({
+  host: { '(window:beforeunload)': 'guard.beforeUnload($event)' },
   selector: 'op-admin-mail',
   imports: [
-    DatePipe, FormsModule, RouterLink, TranslateModule,
+    AdminReadComponent, DatePipe, FormsModule, RouterLink, TranslateModule,
     ButtonComponent, PageComponent, IconComponent, InputComponent, SectionComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ds-page [heading]="'adminOverview.tiles.mail' | translate">
-      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading() || saving() || testing()">
         <ds-icon ds-button-leading name="refresh" [size]="18" />
         <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
       </ds-button>
 
-      @if (mail(); as m) {
+      <op-admin-read [read]="systemRead" source="adminOverview.tiles.mail" />
+      @if (systemRead.state() === 'ready' && mail(); as m) {
         <ds-section [heading]="'adminMail.stateTitle' | translate">
           <div class="ds-table-wrap">
             <table class="ds-table">
@@ -81,10 +85,13 @@ interface SenderDraft {
                 <tr>
                   <th scope="row">{{ 'adminMail.welcome' | translate }}</th>
                   <td colspan="2">
-                    <span class="ml__state">
-                      <ds-status-dot [state]="welcomeState()" />
-                      {{ 'integrations.settings.welcomeMail.' + (welcome() ? 'on' : 'off') | translate }}
-                    </span>
+                    <op-admin-read [read]="welcomeRead" source="adminMail.welcome" />
+                    @if (welcomeRead.state() === 'ready') {
+                      <span class="ml__state">
+                        <ds-status-dot [state]="welcomeState()" />
+                        {{ 'integrations.settings.welcomeMail.' + (welcome() ? 'on' : 'off') | translate }}
+                      </span>
+                    }
                     <a class="ml__link" routerLink="/admin/integrations/onec">{{ 'adminMail.welcomeWhere' | translate }}</a>
                   </td>
                 </tr>
@@ -100,7 +107,7 @@ interface SenderDraft {
         </ds-section>
 
         <ds-section class="ds-hide-phone" [heading]="'adminMail.senderTitle' | translate">
-          <div class="ml__form">
+          <div class="ml__form" [attr.inert]="saving() ? '' : null">
             <ds-input [label]="'adminMail.sender' | translate" [help]="'adminMail.senderHelp' | translate"
                       [ngModel]="draft().senderEmail" (valueChange)="edit('senderEmail', $event)" />
             <ds-input [label]="'adminMail.senderName' | translate"
@@ -115,7 +122,7 @@ interface SenderDraft {
           </div>
 
           <div class="ml__key">
-            <ds-input type="password" [label]="'adminMail.newKey' | translate" [help]="'adminMail.newKeyHelp' | translate"
+            <ds-input [disabled]="saving()" type="password" [label]="'adminMail.newKey' | translate" [help]="'adminMail.newKeyHelp' | translate"
                       [placeholder]="'adminMail.newKeyPlaceholder' | translate"
                       [ngModel]="keyInput()" (valueChange)="keyInput.set($event)" />
             <ds-button variant="secondary" size="sm" [disabled]="saving() || !keyInput().trim()" (click)="setKey(keyInput())">
@@ -128,7 +135,7 @@ interface SenderDraft {
         <div class="ml__source">
           @if (m.custom) {
             <span>{{ 'adminMail.custom' | translate: { state: (m.defaults.enabled ? 'adminMail.on' : 'adminMail.off') | translate, sender: m.defaults.sender || '—' } }}</span>
-            <ds-button class="ds-hide-phone" variant="ghost" size="sm" [disabled]="saving()" (click)="patch({ reset: true })">
+            <ds-button class="ds-hide-phone" variant="ghost" size="sm" [disabled]="saving() || senderDirty() || !!keyInput()" (click)="patch({ reset: true })">
               <ds-icon ds-button-leading name="settings_backup_restore" [size]="16" />
               {{ 'adminTelegram.settings.reset' | translate }}
             </ds-button>
@@ -137,8 +144,6 @@ interface SenderDraft {
           }
         </div>
         <p class="ml__note">{{ 'adminMail.note' | translate }}</p>
-      } @else if (!loading()) {
-        <p class="ml__muted">{{ 'adminTelegram.loadFailed' | translate }}</p>
       }
     </ds-page>
   `,
@@ -161,11 +166,14 @@ export class MailComponent implements OnInit {
   private readonly toast = inject(ToastService);
   private readonly translate = inject(TranslateService);
 
-  protected readonly loading = signal(false);
+  protected readonly systemRead = new AdminRead();
+  protected readonly welcomeRead = new AdminRead();
+  protected readonly loading = computed(() => this.systemRead.state() === 'loading' || this.welcomeRead.state() === 'loading');
+  protected readonly guard = new AdminDraft(() => this.senderDirty() || !!this.keyInput(), () => this.saving() || this.testing());
   protected readonly saving = signal(false);
   protected readonly testing = signal(false);
   protected readonly keyInput = signal('');
-  private readonly senderDraft = signal<SenderDraft | null>(null);
+  private readonly senderDraft = signal<Partial<SenderDraft> | null>(null);
 
   protected readonly mail = computed(() => this.admin.system()?.mail ?? null);
   protected readonly welcome = computed(() => this.integrations.settings()?.onecWelcomeMail ?? false);
@@ -173,31 +181,25 @@ export class MailComponent implements OnInit {
   protected readonly welcomeState = computed(() =>
     !this.welcome() ? 'off' : this.mail()?.enabled ? 'ok' : 'warn');
 
-  protected readonly draft = computed<SenderDraft>(() => this.senderDraft() ?? this.inForce(this.mail()));
+  protected readonly draft = computed<SenderDraft>(() => ({ ...this.inForce(this.mail()), ...this.senderDraft() }));
   protected readonly senderDirty = computed(() => {
-    const d = this.senderDraft();
-    if (!d) return false;
+    const d = this.draft();
     const f = this.inForce(this.mail());
     return d.senderEmail.trim() !== f.senderEmail || d.senderName.trim() !== f.senderName || d.replyTo.trim() !== f.replyTo;
   });
 
+  canLeave(): boolean | Promise<boolean> { return this.guard.canLeave(); }
+
   ngOnInit(): void { this.load(); }
 
   load(): void {
-    this.loading.set(true);
-    forkJoin({
-      system: this.admin.loadSystem(),
-      settings: this.integrations.loadSettings().pipe(catchError(() => of(null))),
-    }).subscribe({
-      next: () => {
-        this.loading.set(false);
-        this.senderDraft.set(null);
-      },
-      error: () => {
-        this.loading.set(false);
-        this.toast.danger(this.translate.instant('adminTelegram.loadFailed'));
-      },
-    });
+    if (this.saving() || this.testing()) return;
+    this.refreshSystem();
+    this.welcomeRead.load(() => this.integrations.loadSettings(), () => {});
+  }
+
+  private refreshSystem(): void {
+    this.systemRead.load(() => this.admin.loadSystem(), () => {});
   }
 
   private inForce(m: AdminMail | null): SenderDraft {
@@ -205,7 +207,9 @@ export class MailComponent implements OnInit {
   }
 
   protected edit(field: keyof SenderDraft, value: string): void {
-    this.senderDraft.set({ ...this.draft(), [field]: value });
+    const edits = { ...this.senderDraft(), [field]: value };
+    if (value === this.inForce(this.mail())[field]) delete edits[field];
+    this.senderDraft.set(edits);
   }
 
   protected saveSender(): void {
@@ -230,11 +234,12 @@ export class MailComponent implements OnInit {
   }
 
   /** Runs one save; on success clears only what that save sent. */
-  private run(op: Observable<AdminSystem>, okKey: string, clear: () => void): void {
+  private run(op: Observable<unknown>, okKey: string, clear: () => void): void {
     this.saving.set(true);
     op.subscribe({
       next: () => {
         this.saving.set(false);
+        this.refreshSystem();
         clear();
         this.toast.success(this.translate.instant(okKey));
       },

@@ -1,7 +1,8 @@
+import { AdminRead, AdminReadComponent } from './admin-read';
+import { AdminDraft } from './admin-draft';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { forkJoin } from 'rxjs';
 
 import { AdminMcp, AdminStore, McpGroups, McpPatch, OAuthClient } from '../../state/admin.store';
 import { copyText } from '../../shared/clipboard';
@@ -30,17 +31,19 @@ const SWITCHES: readonly McpSwitch[] = [
  * only grows and is worth a look now and then.
  */
 @Component({
+  host: { '(window:beforeunload)': 'guard.beforeUnload($event)' },
   selector: 'op-admin-mcp',
-  imports: [DatePipe, TranslateModule, ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent],
+  imports: [AdminReadComponent, DatePipe, TranslateModule, ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ds-page [heading]="'adminOverview.tiles.mcp' | translate">
-      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading()">
+      <ds-button ds-page-actions variant="secondary" size="sm" (click)="load()" [loading]="loading()" [disabled]="loading() || saving()">
         <ds-icon ds-button-leading name="refresh" [size]="18" />
         <span class="ds-label-wide">{{ 'adminOverview.refresh' | translate }}</span>
       </ds-button>
 
-      @if (mcp(); as m) {
+      <op-admin-read [read]="systemRead" source="adminOverview.tiles.mcp" />
+      @if (systemRead.state() === 'ready' && mcp(); as m) {
         <ds-section [heading]="'adminMcp.switches' | translate">
           <div class="ds-table-wrap">
             <table class="ds-table">
@@ -97,10 +100,11 @@ const SWITCHES: readonly McpSwitch[] = [
         </ds-section>
       }
 
-      <ds-section [heading]="('adminMcp.clients' | translate) + ' · ' + clients().length">
-        @if (clients().length === 0) {
+      <ds-section [heading]="('adminMcp.clients' | translate) + (clientsRead.state() === 'ready' ? ' · ' + clients().length : '')">
+        <op-admin-read [read]="clientsRead" source="adminMcp.clients" />
+        @if (clientsRead.state() === 'ready' && !clients().length) {
           <p class="mc__muted">{{ 'adminMcp.noClients' | translate }}</p>
-        } @else {
+        } @else if (clientsRead.state() === 'ready') {
           <div class="ds-table-wrap">
             <table class="ds-table">
               <thead>
@@ -157,21 +161,25 @@ export class McpComponent implements OnInit {
   private readonly translate = inject(TranslateService);
 
   protected readonly switches = SWITCHES;
-  protected readonly loading = signal(false);
+  protected readonly systemRead = new AdminRead();
+  protected readonly clientsRead = new AdminRead();
+  protected readonly loading = computed(() => this.systemRead.state() === 'loading' || this.clientsRead.state() === 'loading');
+  protected readonly guard = new AdminDraft(() => false, () => this.saving());
   protected readonly clients = signal<OAuthClient[]>([]);
   protected readonly mcp = computed(() => this.admin.system()?.mcp ?? null);
+
+  canLeave(): boolean | Promise<boolean> { return this.guard.canLeave(); }
 
   ngOnInit(): void { this.load(); }
 
   load(): void {
-    this.loading.set(true);
-    forkJoin({ system: this.admin.loadSystem(), clients: this.admin.loadOAuthClients() }).subscribe({
-      next: ({ clients }) => { this.clients.set(clients); this.loading.set(false); },
-      error: () => {
-        this.loading.set(false);
-        this.toast.danger(this.translate.instant('adminTelegram.loadFailed'));
-      },
-    });
+    if (this.saving()) return;
+    this.refreshSystem();
+    this.clientsRead.load(() => this.admin.loadOAuthClients(), (clients) => this.clients.set(clients));
+  }
+
+  private refreshSystem(): void {
+    this.systemRead.load(() => this.admin.loadSystem(), () => {});
   }
 
   protected readonly saving = signal(false);
@@ -191,6 +199,7 @@ export class McpComponent implements OnInit {
     this.admin.patchMcp(p).subscribe({
       next: () => {
         this.saving.set(false);
+        this.refreshSystem();
         this.toast.success(this.translate.instant('adminMcp.saved'));
       },
       error: () => {

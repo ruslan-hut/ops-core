@@ -563,44 +563,52 @@ export const routes: Routes = [
           { path: 'integrations', pathMatch: 'full', redirectTo: 'integrations/onec' },
           {
             path: 'integrations/onec',
+            canDeactivate: [leaveForm],
             loadComponent: () =>
               import('./features/admin/onec.component').then((m) => m.OnecComponent)
           },
           {
             path: 'integrations/telegram',
+            canDeactivate: [leaveForm],
             loadComponent: () =>
               import('./features/admin/telegram.component').then((m) => m.TelegramComponent)
           },
           {
             path: 'integrations/mail',
+            canDeactivate: [leaveForm],
             loadComponent: () =>
               import('./features/admin/mail.component').then((m) => m.MailComponent)
           },
           {
             path: 'integrations/mcp',
+            canDeactivate: [leaveForm],
             loadComponent: () =>
               import('./features/admin/mcp.component').then((m) => m.McpComponent)
           },
           {
             // The office PCs' cleanup reports: endpoint and key.
             path: 'integrations/workstations',
+            canDeactivate: [leaveForm],
             loadComponent: () =>
               import('./features/admin/workstations.component').then((m) => m.WorkstationsAdminComponent)
           },
           {
             // The 1C audit agent's run wrapper: endpoint, key, account.
             path: 'integrations/onec-audit',
+            canDeactivate: [leaveForm],
             loadComponent: () =>
               import('./features/admin/onec-audit-runner.component').then((m) => m.OnecAuditRunnerComponent)
           },
           {
             // Who receives the notices 1C raises (stock back, stock low).
             path: 'integrations/notices',
+            canDeactivate: [leaveForm],
             loadComponent: () =>
               import('./features/admin/notices.component').then((m) => m.NoticesComponent)
           },
           {
             path: 'ai',
+            canDeactivate: [leaveForm],
             loadComponent: () =>
               import('./features/admin/ai-settings.component').then((m) => m.AiSettingsComponent)
           },
