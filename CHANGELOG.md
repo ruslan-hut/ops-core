@@ -20,7 +20,9 @@ All notable changes to OpsCore will be documented here.
   decisions that touch several projects are kept in a log, with a mark that
   their tasks were gone over.
 - `GET /projects/map` returns all of it as the caller may read it. Nothing about
-  a closed project reaches anyone outside it. No screens yet.
+  a closed project reaches anyone outside it.
+- The project card now shows direction and work mode. Editors manage milestones,
+  links and decisions there, including task reviews and replacement history.
 
 ### Added — MCP projects and task dependencies
 

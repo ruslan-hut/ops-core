@@ -1,6 +1,7 @@
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
 import { CreationReads } from '../tasks/task-creation';
 import { ProjectReadsComponent } from './project-reads';
+import { ProjectPlanFields, planFields, planPayload } from './project-plan-fields';
 import { bindQueryParams } from '../../core/list-query';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { rememberedSignal } from '../../core/remembered';
@@ -83,7 +84,7 @@ function readProjectsScope(): 'mine' | 'all' {
   host: { '(window:beforeunload)': 'beforeUnload($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    ProjectReadsComponent,
+    ProjectReadsComponent, ProjectPlanFields,
     PageComponent, ToolbarComponent,
     AccessBlockComponent,
     WhoSeesComponent,
@@ -258,6 +259,7 @@ function readProjectsScope(): 'mine' | 'all' {
                 </select>
               </label>
             }
+            <op-project-plan-fields [fields]="draft.plan" />
             <label class="pj__form-row" [dsFieldHelp]="'fieldHelp.projects.description' | translate">
               <span class="ds-caption">{{ 'projects.create.description' | translate }}<ds-help-tip /></span>
               <textarea class="pj__form-input pj__form-textarea" rows="3"
@@ -680,6 +682,7 @@ export class ProjectsComponent implements OnInit {
   protected readonly priorities = PRIORITIES;
 
   protected draft: {
+    plan: ReturnType<typeof planFields>;
     kind: ProjectKind; parentId: string; links: LinkRow[];
     name: string; slug: string; description: string; why: string; successCriteria: string;
     tags: string; kpiBonus: number | null; priority: string; color: string;
@@ -689,7 +692,7 @@ export class ProjectsComponent implements OnInit {
     responsible: { email: string; name: string }[];
     participants: { email: string; name: string }[];
   } = {
-    kind: 'initiative', parentId: '', links: [],
+    kind: 'initiative', parentId: '', links: [], plan: planFields(),
     name: '', slug: '', description: '', why: '', successCriteria: '',
     tags: '', kpiBonus: null, priority: 'medium', color: '',
     processMacro: '', processName: '',
@@ -918,7 +921,7 @@ export class ProjectsComponent implements OnInit {
 
   protected openCreate(): void {
     this.draft = {
-      kind: 'initiative', parentId: '', links: [],
+      kind: 'initiative', parentId: '', links: [], plan: planFields(),
       name: '', slug: '', description: '', why: '', successCriteria: '',
       tags: '', kpiBonus: null, priority: 'medium', color: '',
       processMacro: '', processName: '',
@@ -947,6 +950,7 @@ export class ProjectsComponent implements OnInit {
     const initiative = this.draft.kind === 'initiative';
     const links = cleanLinkRows(this.draft.links);
     this.store.create({
+      ...planPayload(this.draft.plan),
       name,
       slug,
       kind: this.draft.kind,
