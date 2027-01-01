@@ -17,7 +17,6 @@ import { FocusRow, NARROW, focusLayout } from './focus-layout';
  */
 @Component({
   selector: 'op-graph-focus',
-  standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslateModule, IconComponent],
   template: `
@@ -58,19 +57,22 @@ import { FocusRow, NARROW, focusLayout } from './focus-layout';
                      (click)="pick.emit(r.key)" (keydown.enter)="pick.emit(r.key)" (keydown.space)="$event.preventDefault(); pick.emit(r.key)"
                      (pointerenter)="hot.set(r.key)" (pointerleave)="hot.set('')" (focus)="hot.set(r.key)" (blur)="hot.set('')">
                     <!-- The hit area: the dot and its whole label. -->
-                    <rect class="gf__hit" [attr.x]="hitX(r)" [attr.y]="r.y - 10" [attr.width]="hitW(r)" height="20" rx="4" />
+                    <rect class="gf__hit" [attr.x]="hitX(r)" [attr.y]="r.y - 16" [attr.width]="hitW(r)" height="32" rx="4" />
                     <circle [attr.cx]="r.x" [attr.cy]="r.y" [attr.r]="r.depth === 2 ? 3.5 : 5" [class]="'gf__dot--' + r.kind" />
                     <text [attr.x]="r.labelX" [attr.y]="r.y" [attr.text-anchor]="r.anchor" dy="0.35em">{{ r.label }}</text>
                     <title>{{ r.name }}{{ r.extra ? ' · ' + r.extra : '' }}{{ r.cls ? ' · ' + (classLabel(r.cls) | translate) : '' }}</title>
                   </g>
                 }
                 @for (mo of l.mores; track mo.id) {
-                  <g class="gf__more" tabindex="0" role="button" (click)="expand(mo.id)" (keydown.enter)="expand(mo.id)">
+                  <g class="gf__more" tabindex="0" role="button" (click)="expand(mo.id)" (keydown.enter)="expand(mo.id)"
+                     (keydown.space)="$event.preventDefault(); expand(mo.id)">
+                    <rect class="gf__hit" [attr.x]="mo.anchor === 'end' ? mo.x - 96 : mo.x" [attr.y]="mo.y - 16" width="96" height="32" />
                     <text [attr.x]="mo.x" [attr.y]="mo.y" [attr.text-anchor]="mo.anchor" dy="0.35em">{{ 'graph.focus.more' | translate: { n: mo.n } }}</text>
                   </g>
                 }
                 <g class="gf__center" tabindex="0" role="button" [attr.aria-label]="'graph.focus.openCard' | translate"
-                   (click)="card.emit()" (keydown.enter)="card.emit()">
+                   (click)="card.emit()" (keydown.enter)="card.emit()" (keydown.space)="$event.preventDefault(); card.emit()">
+                  <circle class="gf__target" [attr.cx]="c.x" [attr.cy]="c.y" r="18" />
                   <circle [attr.cx]="c.x" [attr.cy]="c.y" r="13" [class]="'gf__dot--' + c.kind" />
                   @if (l.narrow) {
                     <text [attr.x]="c.x + 22" [attr.y]="c.labelY" dy="0.35em">{{ c.label }}</text>
@@ -142,8 +144,9 @@ import { FocusRow, NARROW, focusLayout } from './focus-layout';
     .gf__more text { font: 600 12px/1 var(--font-sans); fill: var(--accent); }
     .gf__more:hover text, .gf__more:focus-visible text { text-decoration: underline; }
     .gf__center { cursor: pointer; outline: none; }
-    .gf__center circle { stroke: var(--accent); stroke-width: 3; }
-    .gf__center:focus-visible circle { stroke-width: 5; }
+    .gf__center .gf__target { fill: transparent; }
+    .gf__center circle:not(.gf__target) { stroke: var(--accent); stroke-width: 3; }
+    .gf__center:focus-visible circle:not(.gf__target) { stroke-width: 5; }
     .gf__center text { font: 600 14px/1 var(--font-display); fill: var(--text-primary);
                        paint-order: stroke; stroke: var(--surface-sunken); stroke-width: 4px; }
 

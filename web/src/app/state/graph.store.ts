@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, map, tap } from 'rxjs';
+import { Observable, Subject, Subscription, map, takeUntil, tap } from 'rxjs';
 
 import { ApiService } from '../core/api.service';
 import {
@@ -24,9 +24,6 @@ export class GraphStore {
   private readonly _loading = signal(false);
   private readonly _error = signal<string | null>(null);
   private readonly _overview = signal<GraphEnvelope | null>(null);
-  private readonly _edges = signal<GraphEdge[]>([]);
-  private readonly _defects = signal<GraphDefect[]>([]);
-  private readonly _history = signal<GraphHistoryRow[]>([]);
   private readonly _meta = signal<GraphMeta | null>(null);
   private readonly _version = signal(0);
   private readonly _map = signal<GraphMap | null>(null);
@@ -38,9 +35,6 @@ export class GraphStore {
   readonly loading = this._loading.asReadonly();
   readonly error = this._error.asReadonly();
   readonly overview = this._overview.asReadonly();
-  readonly edges = this._edges.asReadonly();
-  readonly defects = this._defects.asReadonly();
-  readonly history = this._history.asReadonly();
   readonly meta = this._meta.asReadonly();
   /** Bumped on every graph.changed; components refetch what they show. */
   readonly version = this._version.asReadonly();
@@ -54,36 +48,38 @@ export class GraphStore {
 
   /** Maps already fetched, per grouping + defects; dropped on graph.changed. */
   private readonly mapCache = new Map<string, GraphMap>();
+  private mapRequest?: Subscription;
+  private readonly cancelNode = new Subject<void>();
   private mapWant: { by: GraphMapBy; defects: boolean } | null = null;
 
   /** Loads the map for a grouping. A grouping seen before switches back
    *  instantly from the cache; the server's ETag makes a refetch cheap. */
   loadMap(by: GraphMapBy, defects = false): void {
     const key = `${by}|${defects}`;
+    this.mapRequest?.unsubscribe();
+    const switching = this.mapWant?.by !== by || this.mapWant.defects !== defects;
     this.mapWant = { by, defects };
     const cached = this.mapCache.get(key);
     if (cached) {
+      this._mapLoading.set(false);
       this._map.set(cached);
       this._mapError.set(null);
       return;
     }
     this._mapLoading.set(true);
     this._mapError.set(null);
-    this.api.get<GraphMap>('/graph/map', { by, defects: defects ? '1' : undefined }).subscribe({
+    if (switching) this._map.set(null);
+    this.mapRequest = this.api.get<GraphMap>('/graph/map', { by, defects: defects ? '1' : undefined }).subscribe({
       next: (m) => {
         const norm: GraphMap = { ...m, clusters: m.clusters ?? [], nodes: m.nodes ?? [], edges: m.edges ?? [], rels: m.rels ?? [], classes: m.classes ?? [] };
         this.mapCache.set(key, norm);
-        // A slower answer for a grouping the reader already left is cached, not shown.
-        if (this.mapWant?.by === by && this.mapWant.defects === defects) {
-          this._map.set(norm);
-          this._mapLoading.set(false);
-        }
+        this._map.set(norm);
+        this._mapLoading.set(false);
       },
       error: (err) => {
-        if (this.mapWant?.by === by && this.mapWant.defects === defects) {
-          this._mapLoading.set(false);
-          this._mapError.set(err?.error?.code ?? 'load_failed');
-        }
+        this._mapLoading.set(false);
+        const code = err?.error?.code;
+        this._mapError.set(['index_unavailable', 'org_unavailable'].includes(code) ? code : 'load_failed');
       },
     });
   }
@@ -92,6 +88,8 @@ export class GraphStore {
   private lastOpts: { hops: number; types?: string; classes?: string } = { hops: 1 };
 
   loadNode(key: string, opts: { hops?: number; types?: string; classes?: string } = {}): Observable<GraphNodeResponse> {
+    this.cancelNode.next();
+    if (this._nodeKey() !== key) this._node.set(null);
     this._nodeKey.set(key);
     this._loading.set(true);
     this._error.set(null);
@@ -100,10 +98,28 @@ export class GraphStore {
       hops: String(this.lastOpts.hops),
       types: this.lastOpts.types,
       classes: this.lastOpts.classes,
-    }).pipe(tap({
-      next: (r) => { this._node.set(r); this._loading.set(false); },
-      error: (err) => { this._loading.set(false); this._node.set(null); this._error.set(err?.error?.code ?? 'load_failed'); },
-    }));
+    }).pipe(
+      takeUntil(this.cancelNode),
+      map((r) => {
+        // The server resolves aliases. Some cards (e.g. task searches) are
+        // envelopes for a list, so the neighborhood owns the canonical key.
+        const center = r.neighborhood.center;
+        const previous = this._node()?.neighborhood.center;
+        if ((previous && previous !== center) || !center || !r.neighborhood.nodes?.some(n => n.key === center && n.kind === r.kind)
+          || (['document', 'process'].includes(r.kind) && r.card.key !== center)) {
+          throw new Error('inconsistent graph node');
+        }
+        return r;
+      }),
+      tap({
+        next: (r) => { this._node.set(r); this._loading.set(false); },
+        error: (err) => {
+          this._loading.set(false);
+          const code = err?.error?.code;
+          this._error.set(['index_unavailable', 'not_found'].includes(code) ? code : 'load_failed');
+        },
+      }),
+    );
   }
 
   reloadNode(): void {
@@ -113,13 +129,27 @@ export class GraphStore {
   }
 
   clearNode(): void {
+    this.cancelNode.next();
+    this._loading.set(false);
     this._nodeKey.set('');
     this._node.set(null);
     this._error.set(null);
   }
 
+  leaveExplorer(): void {
+    this.clearNode();
+    this.mapRequest?.unsubscribe();
+    this.mapWant = null;
+    this._mapLoading.set(false);
+  }
+
   search(q: string, type?: string): Observable<GraphEnvelope> {
-    return this.api.get<GraphEnvelope>('/graph/search', { q, type });
+    return this.api.get<GraphEnvelope>('/graph/search', { q, type }).pipe(
+      map(e => {
+        if (e.error && e.error !== 'E-NOT-FOUND' && e.error !== 'E-AMBIGUOUS') throw new Error(e.error);
+        return e;
+      }),
+    );
   }
 
   loadOverview(): Observable<GraphEnvelope> {
@@ -134,16 +164,15 @@ export class GraphStore {
   }
 
   loadEdges(key: string): Observable<{ edges: GraphEdge[] }> {
-    return this.api.get<{ edges: GraphEdge[] }>('/graph/edges', { key }).pipe(tap((r) => this._edges.set(r.edges ?? [])));
+    return this.api.get<{ edges: GraphEdge[] }>('/graph/edges', { key });
   }
 
   loadDefects(node: string): Observable<{ defects: GraphDefect[] }> {
-    return this.api.get<{ defects: GraphDefect[] }>('/graph/defects', { node }).pipe(tap((r) => this._defects.set(r.defects ?? [])));
+    return this.api.get<{ defects: GraphDefect[] }>('/graph/defects', { node });
   }
 
   loadHistory(key: string): Observable<{ history: GraphHistoryRow[]; total: number }> {
-    return this.api.get<{ history: GraphHistoryRow[]; total: number }>('/graph/history', { key, limit: '50' })
-      .pipe(tap((r) => this._history.set(r.history ?? [])));
+    return this.api.get<{ history: GraphHistoryRow[]; total: number }>('/graph/history', { key, limit: '50' });
   }
 
   // --- writes (graph_editor) ------------------------------------------
@@ -217,7 +246,7 @@ export class GraphStore {
     this.reloadNode();
     if (this._overview()) this.loadOverview().subscribe({ error: () => {} });
     this.mapCache.clear();
-    if (this.mapWant && this._map()) this.loadMap(this.mapWant.by, this.mapWant.defects);
+    if (this.mapWant) this.loadMap(this.mapWant.by, this.mapWant.defects);
   }
 }
 

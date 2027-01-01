@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, linkedSignal, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { Subject, debounceTime, distinctUntilChanged, switchMap, of, catchError } from 'rxjs';
+import { Subject, timer, switchMap, of, catchError, EMPTY } from 'rxjs';
 
 import { GraphStore } from '../../state/graph.store';
 import { SessionStore } from '../../state/session.store';
@@ -30,6 +30,7 @@ import { GraphMapComponent, MapDetail, MapLinks } from './graph-map.component';
 import { GraphFocusComponent } from './graph-focus.component';
 import { GraphMinimapComponent } from './graph-minimap.component';
 import { TrailStep, backTarget, rename, visit } from './graph-trail';
+import { visibleNodes } from './graph-map.layout';
 import { MapPath, shortestPath } from './graph-path';
 import { dialogOpen } from '../../../ui/overlay';
 
@@ -51,7 +52,10 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
  */
 @Component({
   selector: 'op-graph',
-  standalone: true,
+  host: {
+    '(document:keydown.escape)': 'onEscape($event)',
+    '(window:beforeunload)': 'beforeUnload($event)',
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     TranslateModule, FormsModule, RouterLink,
@@ -151,6 +155,14 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
             }
           </div>
         </ds-filter-sheet>
+        @if (searchState() === 'loading') {
+          <p class="gr__results gr__hint" role="status">{{ 'common.loading' | translate }}</p>
+        } @else if (searchState() === 'failed') {
+          <div class="gr__results gr__hint" role="alert">
+            {{ 'graph.searchFailed' | translate }}
+            <ds-button size="sm" variant="secondary" (click)="search()">{{ 'common.retry' | translate }}</ds-button>
+          </div>
+        }
         @if (results(); as rs) {
           @if (rs.length > 0) {
             <ul class="gr__results" role="listbox">
@@ -193,6 +205,7 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
                 <div class="gr__empty">
                   <ds-icon name="error" [size]="32" />
                   <span>{{ ('graph.map.error.' + err) | translate }}</span>
+                  <ds-button variant="secondary" size="sm" (click)="store.loadMap(by(), defects())">{{ 'common.retry' | translate }}</ds-button>
                   @if (by() !== 'process') {
                     <ds-button variant="secondary" size="sm" (click)="setBy('process')">{{ 'graph.map.by.process' | translate }}</ds-button>
                   }
@@ -233,17 +246,20 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
                       <ds-icon [name]="kindIcon(sn.kind)" [size]="18" />
                       <span>{{ sn.name }}</span>
                     </div>
+                    @if (store.error(); as err) {
+                      <span role="alert">{{ ('graph.error.' + err) | translate }}</span>
+                    }
                     <div class="gr__pick-actions">
                       <ds-button variant="primary" size="sm" (click)="open(sn.key)">
                         <ds-icon ds-button-leading name="hub" [size]="18" />{{ 'graph.map.neighborhood' | translate }}
                       </ds-button>
-                      <ds-button variant="secondary" size="sm" (click)="openCard(sn.key)">
+                      <ds-button variant="secondary" size="sm" [loading]="store.loading()" (click)="openCard(sn.key)">
                         <ds-icon ds-button-leading name="info" [size]="18" />{{ 'graph.map.card' | translate }}
                       </ds-button>
                       <ds-button variant="ghost" size="sm" (click)="startPath(sn.key, sn.name)" [title]="'graph.path.start' | translate">
                         <ds-icon ds-button-leading name="route" [size]="18" /><span class="ds-label-wide">{{ 'graph.path.start' | translate }}</span>
                       </ds-button>
-                      <button type="button" class="gr__pick-close" (click)="mapSelected.set('')" [attr.aria-label]="'graph.map.clear' | translate">
+                      <button type="button" class="gr__pick-close" (click)="selectOnMap('')" [attr.aria-label]="'graph.map.clear' | translate">
                         <ds-icon name="close" [size]="18" />
                       </button>
                     </div>
@@ -269,6 +285,7 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
                       <div class="gr__empty">
                         <ds-icon name="error" [size]="32" />
                         <span>{{ ('graph.error.' + err) | translate }}</span>
+                        <ds-button variant="secondary" size="sm" (click)="store.reloadNode()">{{ 'common.retry' | translate }}</ds-button>
                         <ds-button variant="secondary" size="sm" (click)="goBack()">{{ 'common.back' | translate }}</ds-button>
                       </div>
                     </ds-card>
@@ -299,7 +316,7 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
       }
 
       @if (drawerOpen() && store.card(); as card) {
-        <op-graph-drawer [card]="card" [kind]="store.node()!.kind" [nodeKey]="store.nodeKey()"
+        <op-graph-drawer [card]="card" [kind]="store.node()!.kind" [nodeKey]="store.neighborhood()!.center"
                          [neighborhood]="store.neighborhood()" [editor]="session.isGraphEditor()"
                          (close)="closeDrawer()" (navigate)="open($event)" />
       }
@@ -330,7 +347,7 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
     .gr__empty { display: flex; flex-direction: column; align-items: center; gap: .75rem; color: var(--text-muted); text-align: center; }
     .gr__explore { flex: 1 1 auto; display: flex; flex-direction: column; gap: .5rem; min-height: 0; padding-bottom: 1rem; }
     .gr__classes { display: flex; flex-wrap: wrap; gap: .25rem; }
-    .gr__class { border: 0; background: none; padding: 0; cursor: pointer; opacity: .45; }
+    .gr__class { min-height: 32px; border: 0; background: none; padding: 0; cursor: pointer; opacity: .45; }
     .gr__class--on { opacity: 1; }
     .gr__canvas-wrap { position: relative; }
     /* The map is the screen: it takes what the header and toolbar leave. */
@@ -347,7 +364,7 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
     .gr__pick-name { display: flex; align-items: center; gap: .4rem; min-width: 0; font-weight: 500; }
     .gr__pick-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .gr__pick-name ds-icon { color: var(--text-muted); flex: none; }
-    .gr__pick-actions { display: flex; align-items: center; gap: .35rem; }
+    .gr__pick-actions { display: flex; flex-wrap: wrap; max-width: 100%; align-items: center; gap: .35rem; }
     .gr__pick-close { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 0; border-radius: var(--radius-sm, 4px);
                       background: none; color: var(--text-muted); cursor: pointer; }
     .gr__pick-close:hover { color: var(--text-primary); background: var(--surface-sunken); }
@@ -381,6 +398,12 @@ const MAP_DETAIL = new Set<string>(['top', 'auto', 'all']);
     .gr__path-sep { color: var(--text-muted); }
     /* The selection bar leaves the corner to the trail toggle on a phone. */
     .gr__pick { right: 3.5rem; }
+    @media (max-width: 767.98px) {
+      :host { --seg-height: 32px; }
+      .gr__pick:not(.gr__path) { padding-right: .5rem; }
+      .gr__pick-name { width: 100%; padding-right: 2.5rem; min-height: 40px; }
+      .gr__pick:not(.gr__path) .gr__pick-close { position: absolute; top: .5rem; right: .5rem; }
+    }
     .gr__focus-error { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 1rem; }
     @media (min-width: 768px) {
       .gr__sheet { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: .75rem 2rem; }
@@ -407,7 +430,7 @@ export class GraphComponent implements OnInit {
   protected readonly query = signal('');
   protected readonly type = signal<string>('');
   protected readonly results = signal<SearchRow[] | null>(null);
-  protected readonly searchState = signal<'idle' | 'empty' | 'ambiguous' | 'ok'>('idle');
+  protected readonly searchState = signal<'idle' | 'loading' | 'failed' | 'empty' | 'ambiguous' | 'ok'>('idle');
   protected readonly searchTotal = signal(0);
   protected readonly hops = signal('1');
   protected readonly classes = signal<Set<string>>(new Set(['describes', 'describes_media', 'tool', 'concerns', 'wrong']));
@@ -432,7 +455,14 @@ export class GraphComponent implements OnInit {
   /** Set while the reader picks the other end of a path. */
   protected readonly pathFrom = signal('');
   protected readonly pathFromName = signal('');
-  protected readonly path = signal<MapPath | null>(null);
+  protected readonly path = linkedSignal<MapPath | null>(() => {
+    this.store.map();
+    this.classes();
+    this.hiddenKinds();
+    this.hideUnassigned();
+    return null;
+  });
+  private readonly drawer = viewChild(GraphDrawerComponent);
   /** When the drawer last closed itself on Esc, so the same key doesn't also leave focus. */
   private drawerClosedAt = 0;
 
@@ -465,7 +495,7 @@ export class GraphComponent implements OnInit {
   protected readonly noImport = computed(() => {
     const ov = this.store.overview();
     const m = this.store.map();
-    return !!ov && !ov.meta?.['built'] && (!m || m.nodes.length === 0);
+    return !!ov && !ov.error && !ov.meta?.['built'] && !!m && m.nodes.length === 0 && !this.store.mapError();
   });
 
   /** The focused node's name, once loaded. */
@@ -509,7 +539,10 @@ export class GraphComponent implements OnInit {
     return (['hover', 'all'] as const).map((v) => ({ value: v, label: this.translate.instant('graph.map.links.' + v) }));
   });
 
-  private readonly query$ = new Subject<string>();
+  private readonly query$ = new Subject<{ q: string; type: string } | null>();
+  // The neighborhood API treats an empty list as unrestricted. A nonmatching
+  // class excludes classified edges while retaining structural neighbors.
+  private readonly classParam = computed(() => Array.from(this.classes()).join(',') || 'none');
 
   protected readonly typeOptions = computed<DsSelectOption[]>(() => {
     this.i18n.lang();
@@ -537,14 +570,14 @@ export class GraphComponent implements OnInit {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => this.store.leaveExplorer());
     this.query$.pipe(
-      debounceTime(250),
-      distinctUntilChanged(),
-      switchMap((q) => q.trim().length < 2
-        ? of<GraphEnvelope | null>(null)
-        : this.store.search(q.trim(), this.type() || undefined).pipe(catchError(() => of<GraphEnvelope | null>(null)))),
+      switchMap(request => request ? timer(250).pipe(
+        switchMap(() => this.store.search(request.q, request.type || undefined)),
+        catchError(() => of(null)),
+      ) : EMPTY),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe((e) => this.applySearch(e));
+    ).subscribe(e => this.applySearch(e));
     // The map's grouping, detail, links and hidden kinds live in the URL, so
     // a view of the map can be shared.
     bindQueryParams([
@@ -564,12 +597,12 @@ export class GraphComponent implements OnInit {
       const defects = this.defects();
       untracked(() => this.store.loadMap(by, defects));
     });
-    // Re-run the neighborhood when the filters change.
+    // One read per route or filter change. A map card is requested explicitly.
     effect(() => {
+      const key = this.routeKey();
       const hops = Number(this.hops());
-      const classes = Array.from(this.classes()).join(',');
-      const key = untracked(() => this.store.nodeKey());
-      if (key) this.store.loadNode(key, { hops, classes }).subscribe({ error: () => {} });
+      const classes = this.classParam();
+      if (key) untracked(() => this.store.loadNode(key, { hops, classes }).subscribe({ error: () => {} }));
     });
     // A step's name and kind fill in once its node has loaded.
     effect(() => {
@@ -578,11 +611,6 @@ export class GraphComponent implements OnInit {
       const c = nb?.nodes.find((n) => n.key === nb.center);
       if (c) untracked(() => this.trail.update((t) => rename(t, c.key, c.name, c.kind)));
     });
-    // A map from another grouping has other indices: a drawn path is dropped.
-    effect(() => {
-      this.store.map();
-      untracked(() => this.path.set(null));
-    });
   }
 
   ngOnInit(): void {
@@ -590,60 +618,77 @@ export class GraphComponent implements OnInit {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((pm) => {
       const key = pm.get('key') ?? '';
       const left = this.routeKey();
+      if (key && key !== this.store.nodeKey()) this.store.clearNode();
       this.routeKey.set(key);
+      this.clearSearch();
       this.drawerOpen.set(false);
       if (key) {
         // Every arrival reconciles the trail — a click, Back, a deep link.
         const known = this.store.map()?.nodes.find((n) => n.key === key);
         this.trail.update((t) => visit(t, { key, name: known?.name ?? '', kind: known?.kind }));
-        this.mapSelected.set('');
-        this.store.loadNode(key, { hops: Number(this.hops()), classes: Array.from(this.classes()).join(',') }).subscribe({ error: () => {} });
+        this.selectOnMap('');
       } else {
         this.trail.set([]);
         this.store.clearNode();
         // Back on the map: the node just left stays marked where it sits.
-        if (left && this.store.map()?.nodes.some((n) => n.key === left)) this.mapSelected.set(left);
+        if (left && this.store.map()?.nodes.some((n) => n.key === left)) this.selectOnMap(left);
       }
     });
   }
 
-  @HostListener('document:keydown.escape', ['$event'])
+  canLeave(): boolean | Promise<boolean> {
+    return this.drawer()?.canLeave() ?? true;
+  }
+
+  beforeUnload(event: BeforeUnloadEvent): void {
+    this.drawer()?.beforeUnload(event);
+  }
+
   protected onEscape(ev: KeyboardEvent): void {
     // The drawer and any dialog own Esc while they are up.
-    if (dialogOpen() || this.drawerOpen() || performance.now() - this.drawerClosedAt < 100) return;
+    if (ev.defaultPrevented || dialogOpen() || this.drawer() || performance.now() - this.drawerClosedAt < 100) return;
     const t = ev.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-    if (this.pathFrom()) {
+    if (this.searchState() !== 'idle') {
+      this.clearSearch();
+    } else if (this.pathFrom()) {
       this.cancelPath();
     } else if (this.routeKey()) {
       this.goBack();
     } else if (this.path()) {
       this.clearPath();
     } else if (this.mapSelected()) {
-      this.mapSelected.set('');
+      this.selectOnMap('');
     }
   }
 
   protected closeDrawer(): void {
     this.drawerOpen.set(false);
+    if (!this.routeKey()) this.store.clearNode();
     this.drawerClosedAt = performance.now();
   }
 
   protected onQuery(q: string): void {
     this.query.set(q);
-    this.query$.next(q);
+    this.search();
   }
 
   protected setType(t: string): void {
     this.type.set(t);
-    this.query$.next(this.query() + ' ');
-    this.query$.next(this.query());
+    this.search();
+  }
+
+  protected search(): void {
+    const q = this.query().trim();
+    this.results.set(null);
+    this.searchState.set(q.length < 2 ? 'idle' : 'loading');
+    this.query$.next(q.length < 2 ? null : { q, type: this.type() });
   }
 
   private applySearch(e: GraphEnvelope | null): void {
     if (!e) {
       this.results.set(null);
-      this.searchState.set('idle');
+      this.searchState.set('failed');
       return;
     }
     const rows = (e.list ?? []) as unknown as SearchRow[];
@@ -661,6 +706,7 @@ export class GraphComponent implements OnInit {
   }
 
   private clearSearch(): void {
+    this.query$.next(null);
     this.results.set(null);
     this.searchState.set('idle');
   }
@@ -702,7 +748,7 @@ export class GraphComponent implements OnInit {
       return;
     }
     if (this.hiddenKinds().has(node.kind)) this.toggleKind(node.kind);
-    this.mapSelected.set(key);
+    this.selectOnMap(key);
     // After a filter change the layout rebuilds on the next frame.
     requestAnimationFrame(() => this.mapView()?.focusNode(key));
   }
@@ -722,8 +768,16 @@ export class GraphComponent implements OnInit {
       return;
     }
     this.clearSearch();
-    this.mapSelected.set(key);
+    this.selectOnMap(key);
     this.mapView()!.focusNode(key);
+  }
+
+  protected selectOnMap(key: string): void {
+    if (!this.routeKey() && this.store.nodeKey() !== key && !this.drawer()) {
+      this.drawerOpen.set(false);
+      this.store.clearNode();
+    }
+    this.mapSelected.set(key);
   }
 
   protected onMapPick(key: string): void {
@@ -731,20 +785,23 @@ export class GraphComponent implements OnInit {
       this.finishPath(key);
       return;
     }
-    this.mapSelected.set(key);
+    this.selectOnMap(key);
   }
 
   /** The card of a node picked on the map, without leaving the map. */
   protected openCard(key: string): void {
-    this.store.loadNode(key, { hops: Number(this.hops()), classes: Array.from(this.classes()).join(',') }).subscribe({
-      next: () => this.drawerOpen.set(true),
-      error: () => this.toast.danger(this.translate.instant('graph.error.load_failed')),
-    });
+    if (key !== this.mapSelected() || this.routeKey()) return;
+    this.drawerOpen.set(true);
+    this.store.loadNode(key, { hops: Number(this.hops()), classes: this.classParam() }).subscribe({ error: () => {} });
   }
 
   // --- path A → B ----------------------------------------------------------
 
   protected startPath(key: string, name: string): void {
+    if (!this.routeKey() && !this.drawer()) {
+      this.drawerOpen.set(false);
+      this.store.clearNode();
+    }
     this.pathFrom.set(key);
     this.pathFromName.set(name);
     this.path.set(null);
@@ -783,17 +840,22 @@ export class GraphComponent implements OnInit {
       hidden.forEach((k) => next.delete(k));
       this.hiddenKinds.set(next);
     }
+    if (this.hideUnassigned()) {
+      const visible = visibleNodes(m, { hiddenKinds: this.hiddenKinds(), hideUnassigned: true });
+      if (p.nodes.some(i => !visible[i])) this.hideUnassigned.set(false);
+    }
     const show = (): void => {
+      if (m !== this.store.map()) return;
       this.path.set(p);
-      this.mapSelected.set('');
+      this.selectOnMap('');
       requestAnimationFrame(() => this.mapView()?.showNodes(p.nodes));
     };
-    if (this.routeKey()) this.router.navigate(['/graph'], { queryParamsHandling: 'preserve' }).then(show);
+    if (this.routeKey()) this.router.navigate(['/graph'], { queryParamsHandling: 'preserve' }).then(ok => { if (ok) show(); });
     else show();
   }
 
   protected setBy(b: GraphMapBy): void {
-    this.mapSelected.set('');
+    this.selectOnMap('');
     this.by.set(b);
   }
 

@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { CdkTrapFocus } from '@angular/cdk/a11y';
+import { Observable, Subscription, map } from 'rxjs';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -6,7 +8,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { GraphStore } from '../../state/graph.store';
 import { TranslationService } from '../../core/i18n/translation.service';
 import {
-  DEFECT_KEYS, GRAPH_KIND_META, GraphDefect, GraphEdge, GraphEnvelope, GraphKind, GraphNeighborhood, LINK_CLASSES
+  DEFECT_KEYS, GRAPH_KIND_META, GraphDefect, GraphEdge, GraphEnvelope, GraphHistoryRow, GraphKind, GraphNeighborhood, LINK_CLASSES
 } from '../../shared/models';
 import { dialogOpen } from '../../../ui/overlay';
 
@@ -20,6 +22,38 @@ import { ToastService } from '../../../ui/primitives/toast.service';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
 
 type Tab = 'overview' | 'edges' | 'defects' | 'history';
+
+class GraphRows<T> {
+  readonly rows = signal<T[]>([]);
+  readonly state = signal<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  private request?: Subscription;
+  private read?: () => Observable<T[]>;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.clear());
+  }
+
+  clear(): void {
+    this.request?.unsubscribe();
+    this.read = undefined;
+    this.rows.set([]);
+    this.state.set('idle');
+  }
+
+  load(read: () => Observable<T[]>): void {
+    this.clear();
+    this.read = read;
+    this.state.set('loading');
+    this.request = read().subscribe({
+      next: rows => { this.rows.set(rows); this.state.set('ready'); },
+      error: () => this.state.set('failed'),
+    });
+  }
+
+  retry(): void {
+    if (this.read && this.state() === 'failed') this.load(this.read);
+  }
+}
 
 /** Which numbers of a card the overview shows first, in this order. */
 const NUMBER_ORDER = [
@@ -36,12 +70,12 @@ const NUMBER_ORDER = [
  */
 @Component({
   selector: 'op-graph-drawer',
-  standalone: true,
+  host: { '(document:keydown.escape)': 'onEscape($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslateModule, FormsModule, DatePipe, ButtonComponent, IconComponent, ChipComponent, BadgeComponent, InputComponent, SelectComponent],
+  imports: [CdkTrapFocus, TranslateModule, FormsModule, DatePipe, ButtonComponent, IconComponent, ChipComponent, BadgeComponent, InputComponent, SelectComponent],
   template: `
-    <div class="gd__scrim" (click)="close.emit()" role="presentation"></div>
-    <aside class="gd" role="dialog" aria-modal="true" [attr.aria-label]="card().name">
+    <div class="gd__scrim" (click)="requestClose()" role="presentation"></div>
+    <aside cdkTrapFocus [cdkTrapFocusAutoCapture]="true" class="gd" role="dialog" aria-modal="true" [attr.aria-label]="card().name">
       <header class="gd__head">
         <div class="gd__title-wrap">
           <span class="gd__kind"><ds-icon [name]="kindIcon()" [size]="16" />{{ kindLabel() | translate }}</span>
@@ -52,7 +86,7 @@ const NUMBER_ORDER = [
             @if (card().error; as err) { <ds-badge variant="danger">{{ err }}</ds-badge> }
           </div>
         </div>
-        <button type="button" class="gd__close" (click)="close.emit()" [attr.aria-label]="'common.close' | translate">
+        <button cdkFocusInitial type="button" class="gd__close" [disabled]="busy()" (click)="requestClose()" [attr.aria-label]="'common.close' | translate">
           <ds-icon name="close" [size]="20" />
         </button>
       </header>
@@ -67,7 +101,23 @@ const NUMBER_ORDER = [
         }
       </nav>
 
-      <div class="gd__body">
+      @if (store.error()) {
+        <div class="gd__notice" role="alert">
+          {{ ('graph.error.' + store.error()) | translate }}
+          <ds-button size="sm" variant="secondary" (click)="store.reloadNode()">{{ 'common.retry' | translate }}</ds-button>
+        </div>
+      }
+      <div class="gd__body" [attr.inert]="busy() ? '' : null" [attr.aria-busy]="busy()">
+        @if (activeRead(); as read) {
+          @if (read.state() === 'loading') {
+            <p role="status" class="gd__hint">{{ 'common.loading' | translate }}</p>
+          } @else if (read.state() === 'failed') {
+            <div role="alert">
+              {{ 'graph.tabFailed' | translate }}
+              <ds-button size="sm" variant="secondary" (click)="read.retry()">{{ 'common.retry' | translate }}</ds-button>
+            </div>
+          }
+        }
         @switch (tab()) {
           @case ('overview') {
             @if (card().hint; as hint) { <p class="gd__hint">{{ hint }}</p> }
@@ -115,15 +165,19 @@ const NUMBER_ORDER = [
             @if (card().completeness.shown < card().completeness.total) {
               <p class="gd__hint">{{ 'graph.drawer.shown' | translate: { shown: card().completeness.shown, total: card().completeness.total } }}</p>
             }
+            @if (conflict()) {
+              <p role="alert" class="gd__hint">{{ 'graph.conflict' | translate }}</p>
+              <ds-button size="sm" variant="secondary" (click)="resetConflict()">{{ 'graph.useCurrent' | translate }}</ds-button>
+            }
             @if (editor() && kind() === 'document') {
               <section class="gd__group">
                 <h3 class="gd__group-title">{{ 'graph.drawer.docFields' | translate }}</h3>
                 <div class="gd__form">
-                  <ds-select [label]="'graph.field.docType' | translate" [options]="docTypeOptions()" [ngModel]="docForm.docType" (valueChange)="docForm.docType = $event" />
-                  <ds-select [label]="'graph.field.sensitivity' | translate" [options]="sensOptions()" [ngModel]="docForm.sensitivity" (valueChange)="docForm.sensitivity = $event" />
-                  <ds-select [label]="'graph.field.structRead' | translate" [options]="structOptions()" [ngModel]="docForm.structRead" (valueChange)="docForm.structRead = $event" />
-                  <ds-input [label]="'graph.field.docStatus' | translate" [ngModel]="docForm.docStatus" (valueChange)="docForm.docStatus = $event" />
-                  <ds-button variant="primary" size="sm" [loading]="busy()" (click)="saveDocFields()">{{ 'common.save' | translate }}</ds-button>
+                  <ds-select [label]="'graph.field.docType' | translate" [options]="docTypeOptions()" [ngModel]="docForm.docType" (valueChange)="editField('docType', $event)" />
+                  <ds-select [label]="'graph.field.sensitivity' | translate" [options]="sensOptions()" [ngModel]="docForm.sensitivity" (valueChange)="editField('sensitivity', $event)" />
+                  <ds-select [label]="'graph.field.structRead' | translate" [options]="structOptions()" [ngModel]="docForm.structRead" (valueChange)="editField('structRead', $event)" />
+                  <ds-input [label]="'graph.field.docStatus' | translate" [ngModel]="docForm.docStatus" (valueChange)="editField('docStatus', $event)" />
+                  <ds-button variant="primary" size="sm" [disabled]="!docDirty() || conflict() || blocked()" [loading]="busy()" (click)="saveDocFields()">{{ 'common.save' | translate }}</ds-button>
                 </div>
               </section>
             }
@@ -132,21 +186,41 @@ const NUMBER_ORDER = [
                 <h3 class="gd__group-title">{{ 'graph.drawer.owner' | translate }}</h3>
                 <div class="gd__form">
                   <ds-input [label]="'graph.field.ownerSearch' | translate" [ngModel]="ownerQuery()" (valueChange)="searchOwner($event)" />
+                  @if (ownerRead.state() === 'loading') {
+                    <span role="status">{{ 'common.loading' | translate }}</span>
+                  } @else if (ownerRead.state() === 'failed') {
+                    <div role="alert">
+                      {{ 'graph.searchFailed' | translate }}
+                      <ds-button size="sm" variant="secondary" (click)="ownerRead.retry()">{{ 'common.retry' | translate }}</ds-button>
+                    </div>
+                  } @else if (ownerRead.state() === 'ready' && !ownerOptions().length) {
+                    <span role="status">{{ 'graph.noResults' | translate }}</span>
+                  }
                   @if (ownerOptions().length > 0) {
                     <ds-select [label]="'graph.field.owner' | translate" [options]="ownerOptions()" [ngModel]="ownerPick()" (valueChange)="ownerPick.set($event)" />
                   }
-                  <ds-button variant="primary" size="sm" [disabled]="!ownerPick()" [loading]="busy()" (click)="saveOwner()">{{ 'common.save' | translate }}</ds-button>
+                  <ds-button variant="primary" size="sm" [disabled]="!ownerPick() || conflict() || blocked()" [loading]="busy()" (click)="saveOwner()">{{ 'common.save' | translate }}</ds-button>
                 </div>
               </section>
             }
           }
           @case ('edges') {
-            @if (editor()) {
+            @if (editor() && edgeTypeOptions().length) {
               <section class="gd__group">
                 <h3 class="gd__group-title">{{ 'graph.drawer.addEdge' | translate }}</h3>
                 <div class="gd__form">
-                  <ds-select [label]="'graph.field.edgeType' | translate" [options]="edgeTypeOptions()" [ngModel]="edgeForm.r" (valueChange)="edgeForm.r = $event" />
+                  <ds-select [label]="'graph.field.edgeType' | translate" [options]="edgeTypeOptions()" [ngModel]="edgeForm.r" (valueChange)="setRelation($event)" />
                   <ds-input [label]="'graph.field.target' | translate" [placeholder]="'graph.searchPlaceholder' | translate" [ngModel]="targetQuery()" (valueChange)="searchTarget($event)" />
+                  @if (targetRead.state() === 'loading') {
+                    <span role="status">{{ 'common.loading' | translate }}</span>
+                  } @else if (targetRead.state() === 'failed') {
+                    <div role="alert">
+                      {{ 'graph.searchFailed' | translate }}
+                      <ds-button size="sm" variant="secondary" (click)="targetRead.retry()">{{ 'common.retry' | translate }}</ds-button>
+                    </div>
+                  } @else if (targetRead.state() === 'ready' && !targetOptions().length) {
+                    <span role="status">{{ 'graph.noResults' | translate }}</span>
+                  }
                   @if (targetOptions().length > 0) {
                     <ds-select [label]="'graph.field.targetPick' | translate" [options]="targetOptions()" [ngModel]="edgeForm.target" (valueChange)="edgeForm.target = $event" />
                   }
@@ -154,11 +228,11 @@ const NUMBER_ORDER = [
                     <ds-select [label]="'graph.field.class' | translate" [options]="classOptions()" [ngModel]="edgeForm.class" (valueChange)="edgeForm.class = $event" />
                   }
                   <ds-input [label]="'graph.field.why' | translate" [ngModel]="edgeForm.why" (valueChange)="edgeForm.why = $event" />
-                  <ds-button variant="primary" size="sm" [disabled]="!edgeForm.target" [loading]="busy()" (click)="addEdge()">{{ 'common.add' | translate }}</ds-button>
+                  <ds-button variant="primary" size="sm" [disabled]="!edgeForm.target || blocked()" [loading]="busy()" (click)="addEdge()">{{ 'common.add' | translate }}</ds-button>
                 </div>
               </section>
             }
-            @if (edges().length === 0) {
+            @if (edgesRead.state() === 'ready' && !edges().length) {
               <p class="gd__hint">{{ 'graph.drawer.noEdges' | translate }}</p>
             }
             <ul class="gd__rows">
@@ -173,7 +247,7 @@ const NUMBER_ORDER = [
                   </div>
                   @if (e.why) { <p class="gd__why">{{ e.why }}</p> }
                   @if (e.evidence) { <p class="gd__why">{{ e.evidence }}</p> }
-                  @if (editor()) {
+                  @if (editor() && !blocked()) {
                     <div class="gd__edge-actions">
                       @if (e.r === 'reg' || e.r === 'reg_proc') {
                         <ds-select [ariaLabel]="'graph.field.class' | translate" [options]="classOptions()" [ngModel]="e.class ?? ''" (valueChange)="setClass(e, $event)" />
@@ -196,11 +270,11 @@ const NUMBER_ORDER = [
                   <ds-select [label]="'graph.field.defectKey' | translate" [options]="defectKeyOptions()" [ngModel]="defectForm.key" (valueChange)="defectForm.key = $event" />
                   <ds-input [label]="'graph.field.defectText' | translate" [ngModel]="defectForm.text" (valueChange)="defectForm.text = $event" />
                   <ds-input [label]="'graph.field.defectEffect' | translate" [ngModel]="defectForm.effect" (valueChange)="defectForm.effect = $event" />
-                  <ds-button variant="primary" size="sm" [disabled]="!defectForm.key || !defectForm.text || !defectForm.effect" [loading]="busy()" (click)="addDefect()">{{ 'common.add' | translate }}</ds-button>
+                  <ds-button variant="primary" size="sm" [disabled]="!defectForm.key || !defectForm.text || !defectForm.effect || blocked()" [loading]="busy()" (click)="addDefect()">{{ 'common.add' | translate }}</ds-button>
                 </div>
               </section>
             }
-            @if (defects().length === 0) {
+            @if (defectsRead.state() === 'ready' && !defects().length) {
               <p class="gd__hint">{{ 'graph.drawer.noDefects' | translate }}</p>
             }
             <ul class="gd__rows">
@@ -215,7 +289,7 @@ const NUMBER_ORDER = [
                   <p>{{ d.text }}</p>
                   <p class="gd__why">{{ d.effect }}</p>
                   @if (d.resolution) { <p class="gd__why">{{ d.resolution }}</p> }
-                  @if (editor() && d.status !== 'resolved') {
+                  @if (editor() && !blocked() && d.status !== 'resolved') {
                     <ds-button variant="secondary" size="sm" (click)="resolveDefect(d)">{{ 'graph.actions.resolve' | translate }}</ds-button>
                   }
                 </li>
@@ -223,7 +297,7 @@ const NUMBER_ORDER = [
             </ul>
           }
           @case ('history') {
-            @if (history().length === 0) {
+            @if (historyRead.state() === 'ready' && !history().length) {
               <p class="gd__hint">{{ 'graph.drawer.noHistory' | translate }}</p>
             }
             <ul class="gd__rows">
@@ -253,7 +327,8 @@ const NUMBER_ORDER = [
     .gd__title { margin: .2rem 0; overflow-wrap: anywhere; }
     .gd__ids { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
     .gd__ids code { font-size: .72rem; color: var(--text-muted); }
-    .gd__close { border: 0; background: none; color: var(--text-secondary); cursor: pointer; padding: .25rem; border-radius: var(--radius-sm, 4px); }
+    .gd__notice { padding: .75rem 1rem; }
+    .gd__close { min-width: 40px; min-height: 40px; border: 0; background: none; color: var(--text-secondary); cursor: pointer; padding: .25rem; border-radius: var(--radius-sm, 4px); }
     .gd__close:hover { color: var(--text-primary); background: var(--surface-sunken); }
     .gd__tabs { display: flex; background: var(--surface-sunken); border-bottom: 1px solid var(--border-subtle); overflow-x: auto; }
     .gd__tab { flex: 1; border: 0; border-bottom: 2px solid transparent; background: none; padding: .6rem .5rem; color: var(--text-secondary);
@@ -297,7 +372,9 @@ export class GraphDrawerComponent {
   readonly close = output<void>();
   readonly navigate = output<string>();
 
-  private readonly store = inject(GraphStore);
+  protected readonly store = inject(GraphStore);
+  private destroyed = false;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly translate = inject(TranslateService);
   private readonly i18n = inject(TranslationService);
   private readonly toast = inject(ToastService);
@@ -305,52 +382,143 @@ export class GraphDrawerComponent {
 
   protected readonly tab = signal<Tab>('overview');
   protected readonly busy = signal(false);
-  protected readonly edges = this.store.edges;
-  protected readonly defects = this.store.defects;
-  protected readonly history = this.store.history;
+  protected readonly edgesRead = new GraphRows<GraphEdge>();
+  protected readonly defectsRead = new GraphRows<GraphDefect>();
+  protected readonly historyRead = new GraphRows<GraphHistoryRow>();
+  protected readonly activeRead = computed(() => {
+    switch (this.tab()) {
+      case 'edges': return this.edgesRead;
+      case 'defects': return this.defectsRead;
+      case 'history': return this.historyRead;
+      default: return null;
+    }
+  });
+  protected readonly edges = this.edgesRead.rows;
+  protected readonly defects = this.defectsRead.rows;
+  protected readonly history = this.historyRead.rows;
   protected readonly ownerQuery = signal('');
-  protected readonly ownerOptions = signal<DsSelectOption[]>([]);
+  protected readonly ownerRead = new GraphRows<DsSelectOption>();
+  protected readonly ownerOptions = this.ownerRead.rows;
   protected readonly ownerPick = signal('');
   protected readonly targetQuery = signal('');
-  protected readonly targetOptions = signal<DsSelectOption[]>([]);
+  protected readonly targetRead = new GraphRows<DsSelectOption>();
+  protected readonly targetOptions = this.targetRead.rows;
+  private readonly conflicts = new Set<keyof typeof this.docForm>();
+  private ownerConflict = false;
 
+  protected conflict(): boolean {
+    return this.ownerConflict || [...this.conflicts].some(k => this.docForm[k] !== this.baseline[k]);
+  }
+  protected readonly blocked = computed(() => this.busy() || this.store.loading() || !!this.store.error()
+    || !this.editor() || this.store.neighborhood()?.center !== this.nodeKey());
   protected edgeForm = { r: 'reg', target: '', class: 'describes', why: '' };
   protected defectForm = { key: '', text: '', effect: '' };
   protected docForm = { docType: '', docStatus: '', sensitivity: '', structRead: '' };
 
   protected readonly tabs: { key: Tab; labelKey: string; count: () => number | null }[] = [
     { key: 'overview', labelKey: 'graph.tabs.overview', count: () => null },
-    { key: 'edges', labelKey: 'graph.tabs.edges', count: () => this.edges().length },
-    { key: 'defects', labelKey: 'graph.tabs.defects', count: () => this.defects().length },
+    { key: 'edges', labelKey: 'graph.tabs.edges', count: () => this.edgesRead.state() === 'ready' ? this.edges().length : null },
+    { key: 'defects', labelKey: 'graph.tabs.defects', count: () => this.defectsRead.state() === 'ready' ? this.defects().length : null },
     { key: 'history', labelKey: 'graph.tabs.history', count: () => null },
   ];
 
+  private currentKey = '';
+  private baseline = { ...this.docForm };
+  private ownerKey = '';
+
   constructor() {
-    // Each node: reset the forms and refetch the tabs' data. Re-run on
-    // graph.changed too (store.version) so an edit shows at once.
+    inject(DestroyRef).onDestroy(() => this.destroyed = true);
     effect(() => {
       const key = this.nodeKey();
       this.store.version();
-      if (!key) return;
-      this.store.loadEdges(key).subscribe({ error: () => {} });
-      this.store.loadDefects(key).subscribe({ error: () => {} });
-      this.store.loadHistory(key).subscribe({ error: () => {} });
+      this.edgesRead.load(() => this.store.loadEdges(key).pipe(map(r => r.edges ?? [])));
+      this.defectsRead.load(() => this.store.loadDefects(key).pipe(map(r => r.defects ?? [])));
+      this.historyRead.load(() => this.store.loadHistory(key).pipe(map(r => r.history ?? [])));
     });
     effect(() => {
+      const key = this.nodeKey();
       const meta = this.card().meta ?? {};
-      this.docForm = { docType: meta['type'] ?? '', docStatus: meta['status'] ?? '', sensitivity: meta['sensitivity'] ?? '', structRead: meta['struct'] ?? '' };
-      this.edgeForm = { r: this.defaultEdgeType(), target: '', class: 'describes', why: '' };
-      this.defectForm = { key: '', text: '', effect: '' };
-      this.ownerPick.set('');
-      this.ownerOptions.set([]);
-      this.targetOptions.set([]);
+      untracked(() => {
+        if (key !== this.currentKey) {
+          this.currentKey = key;
+          this.tab.set('overview');
+          this.searchOwner('');
+          this.resetEdge();
+          this.defectForm = { key: '', text: '', effect: '' };
+          this.baseline = this.fields(meta);
+          this.docForm = { ...this.baseline };
+          this.ownerKey = meta['ownerKey'] ?? '';
+          this.resetConflict();
+          return;
+        }
+        const updated = this.fields(meta);
+        for (const field of Object.keys(updated) as (keyof typeof updated)[]) {
+          if (this.docForm[field] === this.baseline[field] || this.docForm[field] === updated[field]) {
+            this.docForm[field] = updated[field];
+            this.conflicts.delete(field);
+          } else if (this.baseline[field] !== updated[field]) {
+            this.conflicts.add(field);
+          }
+        }
+        this.baseline = updated;
+        if (this.ownerPick() && (meta['ownerKey'] ?? '') !== this.ownerKey) this.ownerConflict = true;
+        this.ownerKey = meta['ownerKey'] ?? '';
+      });
     });
   }
 
-  @HostListener('document:keydown.escape')
-  onEscape(): void {
-    if (dialogOpen()) return;
-    this.close.emit();
+  private fields(meta: Record<string, string>) {
+    return { docType: meta['type'] ?? '', docStatus: meta['status'] ?? '',
+      sensitivity: meta['sensitivity'] ?? '', structRead: meta['struct'] ?? '' };
+  }
+
+  protected resetConflict(): void {
+    for (const field of this.conflicts) this.docForm[field] = this.baseline[field];
+    this.conflicts.clear();
+    if (this.ownerConflict) this.searchOwner('');
+  }
+
+  private resetEdge(): void {
+    this.edgeForm = { r: this.defaultEdgeType(), target: '', class: 'describes', why: '' };
+    this.searchTarget('');
+  }
+
+  protected editField(field: keyof typeof this.docForm, value: string): void {
+    this.docForm[field] = value;
+    if (this.baseline[field] === value) this.conflicts.delete(field);
+  }
+
+  protected docDirty(): boolean {
+    return Object.entries(this.docForm).some(([field, value]) => this.baseline[field as keyof typeof this.baseline] !== value);
+  }
+
+  private dirty(): boolean {
+    const f = this.defectForm;
+    return this.docDirty() || !!(this.ownerPick() || this.edgeForm.target || this.edgeForm.why || f.key || f.text || f.effect)
+      || this.edgeForm.r !== this.defaultEdgeType() || this.edgeForm.class !== 'describes';
+  }
+
+  beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.busy() || this.dirty()) event.preventDefault();
+  }
+
+  canLeave(): boolean | Promise<boolean> {
+    if (this.busy()) return false;
+    return !this.dirty() || this.confirm.ask({
+      message: this.translate.instant('ds.modal.discardBody'),
+      confirmLabel: this.translate.instant('ds.modal.discard'),
+      cancelLabel: this.translate.instant('ds.modal.keepEditing'),
+      danger: true,
+    });
+  }
+
+  protected async requestClose(): Promise<void> {
+    if (await this.canLeave()) this.close.emit();
+  }
+
+  onEscape(event: KeyboardEvent): void {
+    if (dialogOpen() || event.defaultPrevented) return;
+    void this.requestClose();
   }
 
   protected kindIcon(): string { return GRAPH_KIND_META[this.kind()]?.icon ?? 'circle'; }
@@ -481,22 +649,30 @@ export class GraphDrawerComponent {
     }
   }
 
+  protected setRelation(relation: string): void {
+    if (relation === this.edgeForm.r) return;
+    this.edgeForm.r = relation;
+    this.searchTarget('');
+  }
+
   protected searchTarget(q: string): void {
+    this.edgeForm.target = '';
     this.targetQuery.set(q);
-    if (q.trim().length < 2) { this.targetOptions.set([]); return; }
-    this.store.search(q.trim(), this.targetKind()).subscribe({
-      next: (e) => this.targetOptions.set((e.list ?? []).map((r) => ({ value: String(r['key']), label: String(r['name']), hint: String(r['info'] ?? '') }))),
-      error: () => this.targetOptions.set([]),
-    });
+    this.lookup(this.targetRead, q, this.targetKind());
   }
 
   protected searchOwner(q: string): void {
+    this.ownerConflict = false;
+    this.ownerPick.set('');
     this.ownerQuery.set(q);
-    if (q.trim().length < 2) { this.ownerOptions.set([]); return; }
-    this.store.search(q.trim(), 'position').subscribe({
-      next: (e) => this.ownerOptions.set((e.list ?? []).map((r) => ({ value: String(r['key']), label: String(r['name']), hint: String(r['info'] ?? '') }))),
-      error: () => this.ownerOptions.set([]),
-    });
+    this.lookup(this.ownerRead, q, 'position');
+  }
+
+  private lookup(read: GraphRows<DsSelectOption>, q: string, type: string): void {
+    if (q.trim().length < 2) { read.clear(); return; }
+    read.load(() => this.store.search(q.trim(), type).pipe(map(e => (e.list ?? [])
+      .filter(r => r['type'] === type && !!r['key'])
+      .map(r => ({ value: String(r['key']), label: String(r['name']), hint: String(r['info'] ?? '') })))));
   }
 
   private edgeEnds(target: string): { from: string; to: string } {
@@ -506,52 +682,69 @@ export class GraphDrawerComponent {
   }
 
   protected addEdge(): void {
+    if (!this.targetOptions().some(o => o.value === this.edgeForm.target)) return;
     const ends = this.edgeEnds(this.edgeForm.target);
-    const body: Record<string, string> = { r: this.edgeForm.r, ...ends, why: this.edgeForm.why };
-    if (this.edgeForm.r === 'reg' || this.edgeForm.r === 'reg_proc') body['class'] = this.edgeForm.class;
-    this.run(this.store.createEdge(body as never), 'graph.toast.edgeAdded');
+    const { r, why } = this.edgeForm;
+    const cls = r === 'reg' || r === 'reg_proc' ? this.edgeForm.class : undefined;
+    this.run(this.store.createEdge({ r, ...ends, why, class: cls }), 'graph.toast.edgeAdded', () => this.resetEdge());
   }
 
   protected setClass(e: GraphEdge, cls: string): void {
-    if (!cls || cls === e.class) return;
+    if (!this.edges().includes(e) || !cls || cls === e.class) return;
     this.run(this.store.patchEdge(e.id, { class: cls }), 'graph.toast.saved');
   }
 
   protected async removeEdge(e: GraphEdge): Promise<void> {
     const ok = await this.confirm.ask({ message: this.translate.instant('graph.confirm.removeEdge'), danger: true });
-    if (!ok) return;
+    if (!ok || !this.edges().includes(e)) return;
     this.run(this.store.deleteEdge(e.id), 'graph.toast.edgeRemoved');
   }
 
   protected confirmEdge(e: GraphEdge): void {
+    if (!this.edges().includes(e)) return;
     this.run(this.store.confirmEdge(e.id), 'graph.toast.saved');
   }
 
   protected addDefect(): void {
-    this.run(this.store.createDefect({ key: this.defectForm.key, object: this.nodeKey(), text: this.defectForm.text, effect: this.defectForm.effect }), 'graph.toast.defectAdded');
+    this.run(this.store.createDefect({ key: this.defectForm.key, object: this.nodeKey(), text: this.defectForm.text, effect: this.defectForm.effect }), 'graph.toast.defectAdded',
+      () => { this.defectForm = { key: '', text: '', effect: '' }; });
   }
 
   protected async resolveDefect(d: GraphDefect): Promise<void> {
     const note = await this.confirm.prompt({ message: this.translate.instant('graph.confirm.resolveDefect') });
-    if (note === null) return;
+    if (note === null || !this.defects().includes(d)) return;
     this.run(this.store.patchDefect(d.id, { status: 'resolved', resolution: note }), 'graph.toast.saved');
   }
 
   protected saveDocFields(): void {
-    this.run(this.store.patchNode(this.nodeKey(), { docType: this.docForm.docType, docStatus: this.docForm.docStatus, sensitivity: this.docForm.sensitivity, structRead: this.docForm.structRead }), 'graph.toast.saved');
+    if (this.conflict() || !this.docDirty()) return;
+    const patch = Object.fromEntries(Object.entries(this.docForm)
+      .filter(([k, v]) => this.baseline[k as keyof typeof this.baseline] !== v));
+    this.run(this.store.patchNode(this.nodeKey(), patch), 'graph.toast.saved', () => {
+      this.baseline = { ...this.docForm };
+      this.conflicts.clear();
+    });
   }
 
   protected saveOwner(): void {
     const key = this.ownerPick();
     const opt = this.ownerOptions().find((o) => o.value === key);
+    if (!opt || this.conflict()) return;
     const unitId = key.startsWith('PS:') ? key.slice(3) : '';
-    this.run(this.store.patchNode(this.nodeKey(), { owner: { raw: opt?.label ?? key, unitId } }), 'graph.toast.saved');
+    this.run(this.store.patchNode(this.nodeKey(), { owner: { raw: opt.label, unitId } }), 'graph.toast.saved', () => this.searchOwner(''));
   }
 
-  private run(obs: { subscribe: (o: { next: () => void; error: (err: unknown) => void }) => unknown }, okKey: string): void {
+  private run(obs: Observable<unknown>, okKey: string, saved?: () => void): void {
+    if (this.destroyed || this.blocked()) return;
+    this.host.nativeElement.querySelector<HTMLElement>('.gd__tab--active')?.focus();
     this.busy.set(true);
     obs.subscribe({
-      next: () => { this.busy.set(false); this.toast.success(this.translate.instant(okKey)); },
+      next: () => {
+        this.busy.set(false);
+        saved?.();
+        this.store.invalidate();
+        this.toast.success(this.translate.instant(okKey));
+      },
       error: (err: unknown) => {
         this.busy.set(false);
         const e = err as { error?: { error?: string; code?: string } };

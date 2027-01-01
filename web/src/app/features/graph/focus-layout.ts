@@ -13,7 +13,7 @@ import { GraphKind, GraphNbEdge, GraphNbNode, GraphNeighborhood } from '../../sh
  */
 
 export const NARROW = 640;
-const ROW = 22;
+const ROW = 34;
 const HEAD = 30;
 const GROUP_GAP = 14;
 const PAD = 20;

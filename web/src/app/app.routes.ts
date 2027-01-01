@@ -355,6 +355,7 @@ export const routes: Routes = [
       },
       {
         matcher: graphMatcher,
+        canDeactivate: [leaveForm],
         canActivate: [sectionGuard('knowledge_graph')],
         loadComponent: () =>
           import('./features/graph/graph.component').then((m) => m.GraphComponent)

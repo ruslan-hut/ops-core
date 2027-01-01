@@ -4442,6 +4442,10 @@
     }
   },
   "graph": {
+    "searchFailed": "Could not load search results.",
+    "tabFailed": "Could not load this tab.",
+    "conflict": "Someone changed this record. Copy your edits before loading the current values.",
+    "useCurrent": "Discard my edits and load current values",
     "title": "Knowledge graph",
     "searchPlaceholder": "Process, task, position, document, concept — in either language",
     "searchAmbiguous": "Too many matches ({n}). The first five are shown — narrow by type or phrase.",
