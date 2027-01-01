@@ -3577,6 +3577,7 @@ Query parameters, all optional:
     { "seq": 812, "time": "2026-09-30T10:14:03.221+03:00", "level": "warn",
       "msg": "tg send failed", "attrs": { "chat": 42, "err": "timeout" } }
   ],
+  "ringId": "79521939-9a58-44aa-a35a-fe1d8f62283c",
   "lastSeq": 812,
   "capacity": 5000,
   "stats": {
@@ -3587,8 +3588,11 @@ Query parameters, all optional:
 }
 ```
 
-`entries` are newest first. `lastSeq` is the newest record in the ring, whether
-or not it matches the filters, so a poller always advances. Attributes are
+`entries` are newest first. A change of `ringId` means the buffer was
+recreated. Discard old cursors and reload without a cursor.
+`lastSeq` is the newest record in the ring, whether or not it matches the
+filters. Only advance the live cursor from the latest window or a completed
+poll, never from a history page. Attributes are
 flattened to dotted keys (`group.key`), and error values are rendered as their
 message. `stats` covers the whole ring regardless of filters: `perMinute` has
 60 buckets for the last hour, oldest first. Requests to this endpoint are

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // Entry is one captured log record as the admin screen sees it. Attrs are
@@ -41,6 +43,7 @@ const (
 // monotonically for the life of the process, so a client can poll "everything
 // after the last seq I saw" without caring about wraparound.
 type Ring struct {
+	id   string
 	mu   sync.RWMutex
 	buf  []Entry
 	next int    // slot the next entry is written to
@@ -53,7 +56,7 @@ func NewRing(capacity int) *Ring {
 	if capacity < 100 {
 		capacity = 100
 	}
-	return &Ring{buf: make([]Entry, capacity)}
+	return &Ring{id: uuid.NewString(), buf: make([]Entry, capacity)}
 }
 
 // Capacity is the maximum number of entries kept.

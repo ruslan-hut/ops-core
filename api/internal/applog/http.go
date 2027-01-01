@@ -20,6 +20,7 @@ type fileInfo struct {
 }
 
 type listResponse struct {
+	RingID   string   `json:"ringId"`
 	Entries  []Entry  `json:"entries"`
 	LastSeq  uint64   `json:"lastSeq"`
 	Capacity int      `json:"capacity"`
@@ -67,6 +68,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 
 	entries, last := h.sink.Ring.Query(f)
 	resp := listResponse{
+		RingID:   h.sink.Ring.id,
 		Entries:  entries,
 		LastSeq:  last,
 		Capacity: h.sink.Ring.Capacity(),

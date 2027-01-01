@@ -47,7 +47,10 @@ export interface DocRead {
             @for (r of rows(); track r.id) {
               <tr>
                 <td class="ds-tabular drt__nowrap">{{ r.at | date: 'dd.MM.yy HH:mm' }}</td>
-                <td>{{ names().get(r.by) || r.by }}</td>
+                <td>
+                  {{ names().get(r.by) || r.by }}
+                  <span class="drt__via ds-table__sub">{{ 'docReads.via.' + r.via | translate }}</span>
+                </td>
                 @if (showDoc()) {
                   <td><a [routerLink]="['/wiki/doc', r.docId]">{{ r.title }}</a></td>
                 }
@@ -61,6 +64,7 @@ export interface DocRead {
   `,
   styles: [`
     .drt__muted { margin: 0; color: var(--text-muted); }
+    @media (min-width: 768px) { .drt__via.ds-table__sub { display: none; } }
     .drt__nowrap { white-space: nowrap; }
   `],
 })

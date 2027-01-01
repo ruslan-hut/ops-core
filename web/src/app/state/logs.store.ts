@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, tap } from 'rxjs';
+import { Observable, finalize, map, of, switchMap, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
@@ -34,6 +34,7 @@ export interface LogFileInfo {
 
 export interface LogsResponse {
   entries: LogEntry[];
+  ringId?: string;
   lastSeq: number;
   capacity: number;
   stats: LogStats;
@@ -59,10 +60,14 @@ const PAGE = 200;
  * live (cursor `after=lastSeq`) and from the bottom on "load older"
  * (`before=<oldest seq>`).
  */
-@Injectable({ providedIn: 'root' })
+@Injectable()
 export class LogsStore {
   private readonly api = inject(ApiService);
 
+  private ringId?: string;
+  private initialized = false;
+  readonly windowVersion = signal(0);
+  readonly gap = signal(false);
   private readonly _entries = signal<LogEntry[]>([]);
   private readonly _lastSeq = signal(0);
   private readonly _capacity = signal(0);
@@ -91,58 +96,89 @@ export class LogsStore {
 
   setFilters(patch: Partial<LogFilters>): void {
     this._filters.update((f) => ({ ...f, ...patch }));
+    this.initialized = false;
+    this._entries.set([]);
+    this._hasOlder.set(false);
+    this.gap.set(false);
   }
 
-  /** Fresh window for the current filters. */
-  load(): Observable<LogsResponse> {
+  private accept(r: LogsResponse): void {
+    this.ringId = r.ringId;
+    this._lastSeq.set(r.lastSeq);
+    this._capacity.set(r.capacity);
+    this._stats.set(r.stats);
+    this._file.set(r.file);
+    this._error.set(false);
+    this.initialized = true;
+  }
+
+  private restarted(r: LogsResponse): boolean {
+    return r.ringId !== this.ringId || r.lastSeq < this._lastSeq();
+  }
+
+  load(): Observable<number> {
     this._loading.set(true);
+    this.initialized = false;
     return this.fetch({ limit: String(PAGE) }).pipe(
-      tap({
-        next: (r) => {
-          this._entries.set(r.entries ?? []);
-          this._hasOlder.set((r.entries?.length ?? 0) >= PAGE);
-          this._loading.set(false);
-          this._error.set(false);
-        },
-        error: () => { this._loading.set(false); this._error.set(true); }
-      })
+      map((r) => {
+        this.accept(r);
+        this.windowVersion.update(n => n + 1);
+        this.gap.set(false);
+        this._entries.set(r.entries ?? []);
+        this._hasOlder.set((r.entries?.length ?? 0) >= PAGE);
+        return 0;
+      }),
+      tap({ error: () => this._error.set(true) }),
+      finalize(() => this._loading.set(false)),
     );
   }
 
-  /** Everything newer than what we hold. */
-  poll(): Observable<LogsResponse> {
+  /** Returns the number of prepended rows. */
+  poll(): Observable<number> {
+    if (!this.initialized) return this.load();
     const after = this._lastSeq();
-    return this.fetch({ after: after ? String(after) : undefined, limit: '1000' }).pipe(
-      tap({
-        next: (r) => {
-          const fresh = r.entries ?? [];
-          if (fresh.length) {
-            this._entries.update((cur) => {
-              const next = [...fresh, ...cur];
-              if (next.length > MAX_CLIENT_ENTRIES) {
-                this._hasOlder.set(true);
-                return next.slice(0, MAX_CLIENT_ENTRIES);
-              }
-              return next;
-            });
-          }
-          this._error.set(false);
-        },
-        error: () => this._error.set(true)
-      })
+    return this.fetch({ after: String(after), limit: '1000' }).pipe(
+      switchMap((r) => {
+        if (this.restarted(r)) return this.load();
+        const fresh = r.entries ?? [];
+        // The API returns newest first. Fill the second half of the client
+        // window before advancing past a full page of matching records.
+        if (fresh.length < 1000) return of(this.prepend(r, fresh, after));
+        return this.fetch({ after: String(after), before: String(fresh[fresh.length - 1].seq), limit: '1000' }).pipe(
+          switchMap((next) => {
+            if (this.restarted(next) || next.lastSeq < r.lastSeq) return this.load();
+            return of(this.prepend(r, [...fresh, ...(next.entries ?? [])], after, next.lastSeq));
+          }),
+        );
+      }),
+      tap({ error: () => this._error.set(true) }),
     );
   }
 
-  loadOlder(): Observable<LogsResponse> | null {
-    const cur = this._entries();
-    if (!cur.length) return null;
-    const oldest = cur[cur.length - 1].seq;
-    return this.fetch({ before: String(oldest), limit: String(PAGE) }).pipe(
-      tap((r) => {
+  private prepend(r: LogsResponse, fresh: LogEntry[], after: number, latest = r.lastSeq): number {
+    this.accept(r);
+    const expired = latest - after > r.capacity;
+    if (expired || fresh.length >= MAX_CLIENT_ENTRIES) this.gap.set(true);
+    if (fresh.length || expired) {
+      const rows = expired ? fresh : [...fresh, ...this._entries()];
+      if (expired) this._hasOlder.set(false);
+      if (rows.length > MAX_CLIENT_ENTRIES || fresh.length >= MAX_CLIENT_ENTRIES) this._hasOlder.set(true);
+      this._entries.set(rows.slice(0, MAX_CLIENT_ENTRIES));
+    }
+    return fresh.length;
+  }
+
+  loadOlder(): Observable<number> | null {
+    const oldest = this._entries().at(-1);
+    if (!oldest || !this.initialized) return null;
+    return this.fetch({ before: String(oldest.seq), limit: String(PAGE) }).pipe(
+      switchMap((r) => {
+        if (this.restarted(r)) return this.load();
         const older = r.entries ?? [];
         this._entries.update((c) => [...c, ...older]);
         this._hasOlder.set(older.length >= PAGE);
-      })
+        return of(0);
+      }),
     );
   }
 
@@ -153,13 +189,6 @@ export class LogsStore {
       q: f.q.trim() || undefined,
       hideHttp: f.hideHttp ? 'true' : undefined,
       ...extra
-    }).pipe(
-      tap((r) => {
-        this._lastSeq.set(r.lastSeq ?? 0);
-        this._capacity.set(r.capacity ?? 0);
-        this._stats.set(r.stats ?? null);
-        this._file.set(r.file ?? null);
-      })
-    );
+    });
   }
 }

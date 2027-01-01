@@ -206,6 +206,9 @@ func TestListEndpoint(t *testing.T) {
 	if rec.Code != http.StatusOK || len(resp.Entries) != 1 || resp.Entries[0].Msg != "slow query" {
 		t.Fatalf("code %d, entries %+v", rec.Code, resp.Entries)
 	}
+	if resp.RingID == "" || resp.RingID != sink.Ring.id || resp.RingID == NewRing(100).id {
+		t.Fatalf("invalid ring identity %q", resp.RingID)
+	}
 	if resp.LastSeq != 2 || !resp.File.Enabled || resp.Stats.ByLevel["warn"] != 1 {
 		t.Fatalf("resp: %+v", resp)
 	}

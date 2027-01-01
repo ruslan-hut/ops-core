@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { forkJoin } from 'rxjs';
+import { TranslateModule } from '@ngx-translate/core';
+import { AdminRead, AdminReadComponent } from './admin-read';
 
+import { bindQueryParams } from '../../core/list-query';
 import { ApiService } from '../../core/api.service';
 import { UsersStore } from '../../state/users.store';
-import { ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, ToastService } from '../../../ui';
+import { ButtonComponent, PageComponent, IconComponent, SearchBoxComponent } from '../../../ui';
 import { DocRead, DocReadsTableComponent } from '../wiki/doc-reads-table.component';
 
 /**
@@ -14,7 +15,7 @@ import { DocRead, DocReadsTableComponent } from '../wiki/doc-reads-table.compone
  */
 @Component({
   selector: 'op-admin-document-reads',
-  imports: [TranslateModule, ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, DocReadsTableComponent],
+  imports: [AdminReadComponent, TranslateModule, ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, DocReadsTableComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ds-page [heading]="'docReads.title' | translate">
@@ -26,10 +27,25 @@ import { DocRead, DocReadsTableComponent } from '../wiki/doc-reads-table.compone
       <div class="adr__toolbar">
         <ds-search-box class="adr__search" [value]="q()" (valueChange)="q.set($event)"
                        [placeholder]="'docReads.search' | translate" />
-        <span class="adr__total ds-tabular">{{ 'docReads.shown' | translate: { n: visible().length, total: rows().length } }}</span>
+        @if (read.state() === 'ready') {
+          <span class="adr__total ds-tabular">{{ 'docReads.shown' | translate: { n: visible().length, total: rows().length } }}</span>
+        }
       </div>
 
-      <op-doc-reads-table [rows]="visible()" [names]="names()" [showDoc]="true" />
+      <op-admin-read [read]="read" source="docReads.title" />
+      <op-admin-read [read]="peopleRead" source="users.title" />
+      @if (read.state() === 'ready') {
+        @if (rows().length === limit) {
+          <p class="ds-hint">{{ 'docReads.window' | translate: { limit: limit } }}</p>
+        }
+        @if (q().trim() && !visible().length) {
+          @if (peopleRead.state() !== 'loading') {
+            <p class="ds-hint" role="status">{{ 'adminRead.noMatches' | translate }}</p>
+          }
+        } @else {
+          <op-doc-reads-table [rows]="visible()" [names]="names()" [showDoc]="true" />
+        }
+      }
     </ds-page>
   `,
   styles: [`
@@ -41,11 +57,11 @@ import { DocRead, DocReadsTableComponent } from '../wiki/doc-reads-table.compone
 export class DocumentReadsComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly users = inject(UsersStore);
-  private readonly toast = inject(ToastService);
-  private readonly translate = inject(TranslateService);
+  protected readonly read = new AdminRead();
+  protected readonly peopleRead = new AdminRead();
 
   protected readonly rows = signal<DocRead[]>([]);
-  protected readonly loading = signal(false);
+  protected readonly loading = computed(() => this.read.state() === 'loading');
   protected readonly q = signal('');
   protected readonly names = computed(() => new Map(this.users.users().map((u) => [u.email.toLowerCase(), u.name || u.email])));
   /** The search matches a document's title or a reader's name or email. */
@@ -57,19 +73,17 @@ export class DocumentReadsComponent implements OnInit {
       r.title.toLowerCase().includes(q) || r.by.includes(q) || (names.get(r.by) ?? '').toLowerCase().includes(q));
   });
 
+  protected readonly limit = 1000;
+
+  constructor() {
+    bindQueryParams([{ key: 'q', get: () => this.q(), set: (v) => this.q.set(v) }]);
+  }
+
   ngOnInit(): void { this.load(); }
 
   load(): void {
-    this.loading.set(true);
-    forkJoin({ rows: this.api.get<DocRead[]>('/admin/document-reads', { limit: '1000' }), users: this.users.load() }).subscribe({
-      next: ({ rows }) => {
-        this.rows.set(rows);
-        this.loading.set(false);
-      },
-      error: () => {
-        this.loading.set(false);
-        this.toast.danger(this.translate.instant('common.error'));
-      }
-    });
+    this.read.load(() => this.api.get<DocRead[]>('/admin/document-reads', { limit: String(this.limit) }),
+      (rows) => this.rows.set(rows));
+    this.peopleRead.load(() => this.users.load(), () => {});
   }
 }

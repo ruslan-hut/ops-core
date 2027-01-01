@@ -493,6 +493,7 @@
       "now": "now"
     },
     "filters": {
+      "heading": "Log filters and activity",
       "level": "Minimum level",
       "levels": {
         "all": "All",
@@ -511,6 +512,8 @@
     "list": {
       "empty": "No records yet.",
       "emptyFiltered": "Nothing matches these filters.",
+      "stale": "Could not refresh the log. Showing the last saved results. Retry before exporting.",
+      "gap": "Some records may be missing from this view. Check the server logs for the full period.",
       "error": "Could not load logs.",
       "loadOlder": "Load older",
       "newEntries": "{count} new",
@@ -7385,6 +7388,7 @@
     "markdownCopied": "Markdown copied."
   },
   "adminRead": {
+    "noMatches": "No loaded entries match these filters.",
     "failed": "Could not load “{source}”.",
     "incomplete": "Some checks could not be completed. Refresh to try again.",
     "desktop": "Use a computer to create an account."
@@ -9537,6 +9541,7 @@
     }
   },
   "docReads": {
+    "window": "Search and counts cover only the latest {limit} reads.",
     "title": "Closed document reads",
     "heading": "Who read it",
     "search": "Document or person",

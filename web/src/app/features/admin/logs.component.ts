@@ -1,6 +1,9 @@
+import { Subscription, finalize } from 'rxjs';
+import { bindQueryParams } from '../../core/list-query';
+import { FilterSheetComponent, FilterToggleComponent } from '../../../ui/primitives/filter-sheet.component';
 import { DatePipe } from '@angular/common';
 import {
-  ChangeDetectionStrategy, Component, DestroyRef, HostListener, OnDestroy, OnInit,
+  ChangeDetectionStrategy, Component, DestroyRef, linkedSignal, OnDestroy, OnInit,
   computed, inject, signal
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -16,7 +19,7 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ChipComponent } from '../../../ui/primitives/chip.component';
 import { PageComponent } from '../../../ui/primitives/page.component';
-import { InputComponent } from '../../../ui/primitives/input.component';
+import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 import { SkeletonComponent } from '../../../ui/primitives/skeleton.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
@@ -52,12 +55,13 @@ interface Bar {
  */
 @Component({
   selector: 'op-logs',
-  standalone: true,
+  providers: [LogsStore],
+  host: { '(window:scroll)': 'onScroll()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DatePipe, TranslateModule,
     CardComponent, ButtonComponent, IconComponent, ChipComponent, PageComponent,
-    InputComponent, SegComponent, SkeletonComponent
+    SearchBoxComponent, FilterSheetComponent, FilterToggleComponent, SegComponent, SkeletonComponent
   ],
   template: `
     <ds-page [heading]="'logs.title' | translate">
@@ -80,7 +84,7 @@ interface Bar {
             <span class="ds-label-wide">{{ 'logs.actions.refresh' | translate }}</span>
           </ds-button>
           <ds-button variant="ghost" size="sm" (click)="exportJsonl()"
-                     [disabled]="!store.entries().length">
+                     [disabled]="!store.entries().length || store.loading() || store.error() || search() !== filters().q">
             <ds-icon ds-button-leading name="download" [size]="18" />
             <span class="ds-label-wide">{{ 'logs.actions.export' | translate }}</span>
           </ds-button>
@@ -88,73 +92,86 @@ interface Bar {
 
       <p class="logs__lede ds-hide-phone">{{ 'logs.lede' | translate }}</p>
 
-      <!-- ── Overview: level tiles + last-hour activity ─────────── -->
-      <div class="logs__overview">
-        <div class="logs__tiles">
-          @for (lvl of levels; track lvl) {
-            <button type="button" class="logs__tile logs__tile--{{ lvl }}"
-                    [class.logs__tile--active]="filters().level === lvl"
-                    [attr.aria-pressed]="filters().level === lvl"
-                    (click)="toggleLevelTile(lvl)">
-              <span class="logs__tile-label">{{ 'logs.level.' + lvl | translate }}</span>
-              <span class="ds-metric ds-tabular logs__tile-value">{{ byLevel()[lvl] }}</span>
-            </button>
-          }
+      <div class="logs__toolbar">
+        <ds-search-box class="logs__search" [value]="search()" (valueChange)="onSearch($event)"
+                       [placeholder]="'logs.filters.search' | translate" />
+        <ds-filter-toggle class="logs__toggle" [sheet]="sheet" />
+      </div>
+      <ds-filter-sheet #sheet="dsFilterSheet" [heading]="'logs.filters.heading' | translate" [pinned]="true"
+                       [count]="(filters().level === 'all' ? 0 : 1) + (filters().hideHttp ? 1 : 0)" (reset)="resetFilters()">
+        <!-- ── Overview: level tiles + last-hour activity ─────────── -->
+        <div class="logs__overview">
+          <div class="logs__tiles">
+            @for (lvl of levels; track lvl) {
+              <button type="button" class="logs__tile logs__tile--{{ lvl }}"
+                      [class.logs__tile--active]="filters().level === lvl"
+                      [attr.aria-pressed]="filters().level === lvl"
+                      (click)="toggleLevelTile(lvl)">
+                <span class="logs__tile-label">{{ 'logs.level.' + lvl | translate }}</span>
+                <span class="ds-metric ds-tabular logs__tile-value">{{ byLevel()[lvl] }}</span>
+              </button>
+            }
+          </div>
+
+          <ds-card padding="md" class="logs__chart-card">
+            <div class="logs__chart-head">
+              <span class="logs__tile-label">{{ 'logs.chart.title' | translate }}</span>
+              <span class="logs__chart-meta ds-tabular">
+                {{ 'logs.chart.buffered' | translate: { count: store.bufferedTotal(), capacity: store.capacity() } }}
+              </span>
+            </div>
+            <svg class="logs__chart" viewBox="0 0 600 64" preserveAspectRatio="none"
+                 role="img" [attr.aria-label]="'logs.chart.title' | translate">
+              @for (b of bars(); track b.t) {
+                <g>
+                  <title>{{ b.t | date: 'HH:mm' }} · {{ 'logs.chart.tooltip' | translate: { count: b.total } }}</title>
+                  <rect class="logs__bar-hit" [attr.x]="b.x" y="0" width="10" height="64" />
+                  @for (s of b.segs; track s.level) {
+                    <rect class="logs__bar logs__bar--{{ s.level }}"
+                          [attr.x]="b.x" [attr.y]="s.y" width="10" [attr.height]="s.h" rx="1" />
+                  }
+                </g>
+              }
+            </svg>
+            <div class="logs__chart-axis ds-tabular">
+              <span>{{ 'logs.chart.hourAgo' | translate }}</span>
+              <span>{{ 'logs.chart.now' | translate }}</span>
+            </div>
+          </ds-card>
         </div>
 
-        <ds-card padding="md" class="logs__chart-card">
-          <div class="logs__chart-head">
-            <span class="logs__tile-label">{{ 'logs.chart.title' | translate }}</span>
-            <span class="logs__chart-meta ds-tabular">
-              {{ 'logs.chart.buffered' | translate: { count: store.bufferedTotal(), capacity: store.capacity() } }}
+        <!-- ── Toolbar ─────────────────────────────────────────────── -->
+        <div class="logs__toolbar">
+          <ds-seg class="logs__seg" [options]="levelOptions()" [value]="filters().level"
+                  [inline]="true" [ariaLabel]="'logs.filters.level' | translate"
+                  (change)="setLevel($event)" />
+          <ds-button [variant]="filters().hideHttp ? 'primary' : 'secondary'" size="sm"
+                     [attr.aria-pressed]="filters().hideHttp"
+                     (click)="toggleHttp()">
+            <ds-icon ds-button-leading [name]="filters().hideHttp ? 'visibility_off' : 'http'" [size]="18" />
+            {{ 'logs.filters.hideHttp' | translate }}
+          </ds-button>
+          @if (store.file(); as f) {
+            <span class="logs__file" [title]="f.path ?? ''">
+              <ds-icon [name]="f.enabled ? 'description' : 'terminal'" [size]="16" />
+              <span class="logs__file-text">
+                {{ f.enabled
+                  ? ('logs.file.enabled' | translate: { path: f.path })
+                  : ('logs.file.disabled' | translate) }}
+              </span>
             </span>
-          </div>
-          <svg class="logs__chart" viewBox="0 0 600 64" preserveAspectRatio="none"
-               role="img" [attr.aria-label]="'logs.chart.title' | translate">
-            @for (b of bars(); track b.t) {
-              <g>
-                <title>{{ b.t | date: 'HH:mm' }} · {{ 'logs.chart.tooltip' | translate: { count: b.total } }}</title>
-                <rect class="logs__bar-hit" [attr.x]="b.x" y="0" width="10" height="64" />
-                @for (s of b.segs; track s.level) {
-                  <rect class="logs__bar logs__bar--{{ s.level }}"
-                        [attr.x]="b.x" [attr.y]="s.y" width="10" [attr.height]="s.h" rx="1" />
-                }
-              </g>
-            }
-          </svg>
-          <div class="logs__chart-axis ds-tabular">
-            <span>{{ 'logs.chart.hourAgo' | translate }}</span>
-            <span>{{ 'logs.chart.now' | translate }}</span>
-          </div>
-        </ds-card>
-      </div>
-
-      <!-- ── Toolbar ─────────────────────────────────────────────── -->
-      <div class="logs__toolbar">
-        <ds-seg class="logs__seg" [options]="levelOptions()" [value]="filters().level"
-                [inline]="true" [ariaLabel]="'logs.filters.level' | translate"
-                (change)="setLevel($event)" />
-        <ds-input class="logs__search" size="sm" type="search"
-                  [placeholder]="'logs.filters.search' | translate"
-                  [ariaLabel]="'logs.filters.search' | translate"
-                  (valueChange)="onSearch($event)" />
-        <ds-button [variant]="filters().hideHttp ? 'primary' : 'secondary'" size="sm"
-                   [attr.aria-pressed]="filters().hideHttp"
-                   (click)="toggleHttp()">
-          <ds-icon ds-button-leading [name]="filters().hideHttp ? 'visibility_off' : 'http'" [size]="18" />
-          {{ 'logs.filters.hideHttp' | translate }}
-        </ds-button>
-        @if (store.file(); as f) {
-          <span class="logs__file" [title]="f.path ?? ''">
-            <ds-icon [name]="f.enabled ? 'description' : 'terminal'" [size]="16" />
-            <span class="logs__file-text">
-              {{ f.enabled
-                ? ('logs.file.enabled' | translate: { path: f.path })
-                : ('logs.file.disabled' | translate) }}
-            </span>
-          </span>
-        }
-      </div>
+          }
+        </div>
+      </ds-filter-sheet>
+      @if (store.error() && store.entries().length) {
+        <div role="alert" class="ds-body-sm">
+          {{ 'logs.list.stale' | translate }}
+          <ds-button size="sm" variant="secondary" [disabled]="store.loading()" (click)="reload()">{{ 'common.retry' | translate }}</ds-button>
+        </div>
+      }
+      @if (store.gap()) {
+        <p role="status" class="ds-hint">{{ 'logs.list.gap' | translate }}</p>
+      }
 
       <!-- ── Stream ──────────────────────────────────────────────── -->
       <ds-card padding="none">
@@ -238,7 +255,7 @@ interface Bar {
 
           @if (store.hasOlder()) {
             <div class="logs__more">
-              <ds-button variant="ghost" size="sm" [loading]="loadingOlder()" (click)="loadOlder()">
+              <ds-button variant="ghost" size="sm" [loading]="loadingOlder()" [disabled]="loadingOlder() || store.loading() || store.error()" (click)="loadOlder()">
                 <ds-icon ds-button-leading name="expand_more" [size]="18" />
                 {{ 'logs.list.loadOlder' | translate }}
               </ds-button>
@@ -313,7 +330,8 @@ interface Bar {
     /* Toolbar */
     .logs__toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
     .logs__seg { max-width: 100%; overflow-x: auto; }
-    .logs__search { flex: 1 1 14rem; min-width: 0; }
+    .logs__search { flex: 1 1 0; min-width: 0; max-width: 28rem; }
+    @media (min-width: 768px) { .logs__toggle { display: none; } }
     .logs__file {
       display: inline-flex; align-items: center; gap: 0.375rem;
       max-width: 100%;
@@ -421,15 +439,38 @@ export class LogsComponent implements OnInit, OnDestroy {
   protected readonly skeletonRows = [0, 1, 2, 3, 4, 5, 6, 7];
 
   protected readonly live = signal(true);
-  protected readonly pending = signal(0);
+  protected readonly pending = linkedSignal(() => {
+    this.store.windowVersion();
+    return 0;
+  });
   protected readonly loadingOlder = signal(false);
-  private readonly open = signal<ReadonlySet<number>>(new Set());
+  private readonly open = linkedSignal<ReadonlySet<number>>(() => {
+    this.store.windowVersion();
+    return new Set<number>();
+  });
 
   protected readonly filters = this.store.filters;
 
   private timer: ReturnType<typeof setInterval> | null = null;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
-  private polling = false;
+  private request?: Subscription;
+  protected readonly search = signal('');
+
+  constructor() {
+    bindQueryParams([
+      { key: 'q', get: () => this.filters().q, set: (q) => this.store.setFilters({ q }) },
+      { key: 'level', get: () => this.filters().level === 'all' ? '' : this.filters().level,
+        set: (v) => this.store.setFilters({ level: LEVELS.find(l => l === v) ?? 'all' }) },
+      { key: 'hideHttp', get: () => this.filters().hideHttp ? '1' : '',
+        set: (v) => this.store.setFilters({ hideHttp: v === '1' }) },
+    ]);
+    this.search.set(this.filters().q);
+  }
+
+  protected resetFilters(): void {
+    this.store.setFilters({ level: 'all', hideHttp: false });
+    this.reload();
+  }
 
   private readonly lang = signal(this.translate.currentLang);
   protected readonly levelOptions = computed<DsSegOption<LogLevelFilter>[]>(() => {
@@ -482,17 +523,20 @@ export class LogsComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.stopTimer();
     if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.request?.unsubscribe();
     document.removeEventListener('visibilitychange', this.onVisibility);
   }
 
-  @HostListener('window:scroll')
   protected onScroll(): void {
     if (window.scrollY < SCROLL_PIN_PX && this.pending()) this.pending.set(0);
   }
 
   protected reload(): void {
     this.pending.set(0);
-    this.store.load().subscribe({ error: () => undefined });
+    this.request?.unsubscribe();
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    if (this.search() !== this.filters().q) this.store.setFilters({ q: this.search() });
+    this.request = this.store.load().subscribe({ error: () => undefined });
   }
 
   protected toggleLive(): void {
@@ -521,22 +565,18 @@ export class LogsComponent implements OnInit, OnDestroy {
 
   protected onSearch(q: string): void {
     if (this.searchTimer) clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => {
-      this.store.setFilters({ q });
-      this.reload();
-    }, SEARCH_DEBOUNCE_MS);
+    this.search.set(q);
+    this.searchTimer = setTimeout(() => this.reload(), SEARCH_DEBOUNCE_MS);
   }
 
   protected loadOlder(): void {
+    if (this.loadingOlder() || this.store.loading()) return;
     const req = this.store.loadOlder();
     if (!req) return;
+    this.request?.unsubscribe();
     this.loadingOlder.set(true);
-    req.subscribe({
-      next: () => this.loadingOlder.set(false),
-      error: () => {
-        this.loadingOlder.set(false);
-        this.toast.danger(this.translate.instant('logs.list.error'));
-      }
+    this.request = req.pipe(finalize(() => this.loadingOlder.set(false))).subscribe({
+      error: () => this.toast.danger(this.translate.instant('logs.list.error')),
     });
   }
 
@@ -627,15 +667,12 @@ export class LogsComponent implements OnInit, OnDestroy {
   }
 
   private tick(): void {
-    if (this.polling || this.store.loading() || document.visibilityState !== 'visible') return;
-    this.polling = true;
-    this.store.poll().subscribe({
-      next: (r) => {
-        this.polling = false;
-        const added = r.entries?.length ?? 0;
+    if ((this.request && !this.request.closed) || document.visibilityState !== 'visible') return;
+    this.request = this.store.poll().subscribe({
+      next: (added) => {
         if (added > 0 && window.scrollY >= SCROLL_PIN_PX) this.pending.update((n) => n + added);
       },
-      error: () => { this.polling = false; }
+      error: () => undefined,
     });
   }
 }
