@@ -3,6 +3,7 @@ package guide
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -71,6 +72,7 @@ var ErrNoSession = errors.New("guide: no session")
 
 // Repo stores sessions, the request registry and the test-suite verdicts.
 type Repo struct {
+	suiteMu  sync.RWMutex
 	sessions *mongo.Collection
 	requests *mongo.Collection
 	results  *mongo.Collection
@@ -116,6 +118,8 @@ func (r *Repo) SuiteMeta(ctx context.Context) (SuiteMeta, error) {
 // UpsertTests writes each test by id (nothing is deleted) and records the
 // import's passport.
 func (r *Repo) UpsertTests(ctx context.Context, tests []SuiteTest, meta SuiteMeta) error {
+	r.suiteMu.Lock()
+	defer r.suiteMu.Unlock()
 	for _, t := range tests {
 		if _, err := r.tests.ReplaceOne(ctx, bson.M{"_id": t.ID}, t, options.Replace().SetUpsert(true)); err != nil {
 			return err
@@ -140,9 +144,35 @@ func (r *Repo) ListResults(ctx context.Context) ([]TestResult, error) {
 	return out, nil
 }
 
-// SaveResult replaces a test's verdict.
-func (r *Repo) SaveResult(ctx context.Context, res TestResult) error {
-	_, err := r.results.ReplaceOne(ctx, bson.M{"_id": res.TestID}, res, options.Replace().SetUpsert(true))
+var errResultChanged = errors.New("test or result changed")
+
+// SaveResult replaces a verdict only for the reviewed question and revision.
+func (r *Repo) SaveResult(ctx context.Context, res TestResult, base *time.Time) error {
+	r.suiteMu.RLock()
+	defer r.suiteMu.RUnlock()
+	var test SuiteTest
+	err := r.tests.FindOne(ctx, bson.M{"_id": res.TestID}).Decode(&test)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		return err
+	}
+	if err == nil && (test.Retired || test.Question != res.Question) {
+		return errResultChanged
+	}
+	filter := bson.M{"_id": res.TestID}
+	if base != nil {
+		if base.IsZero() {
+			_, err = r.results.InsertOne(ctx, res)
+			if mongo.IsDuplicateKeyError(err) {
+				return errResultChanged
+			}
+			return err
+		}
+		filter["at"] = *base
+	}
+	result, err := r.results.ReplaceOne(ctx, filter, res, options.Replace().SetUpsert(base == nil))
+	if err == nil && base != nil && result.MatchedCount == 0 {
+		return errResultChanged
+	}
 	return err
 }
 

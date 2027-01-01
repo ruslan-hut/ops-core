@@ -5075,7 +5075,9 @@ overwrites it; every run stays in the request registry).
 askedAt, by, at }] }` ordered by test id. `PUT` body `{ question, answer,
 kind, verdict, comment, askedAt }` → 200 with the stored row; `verdict` ∈
 `pass | fail | ""` (400 `bad_verdict`), the test id is 1–32 of
-`[A-Za-z0-9._-]` (400 `bad_test`).
+`[A-Za-z0-9._-]` (400 `bad_test`). Send the last result's `at` as optional
+`baseAt` (zero time `0001-01-01T00:00:00Z` for a first write). A revision
+mismatch, a changed question or a retired test returns 409 `result_changed`.
 
 ### `GET /guide/tests` · `POST /guide/tests/import` — section `knowledge_graph`
 
@@ -5092,7 +5094,8 @@ Multipart `file` (xlsx, csv/tsv or json, ≤ 8 MiB) plus optional `version`
 workbook's first sheet with an id + question header row is read; headers are
 matched by prefix (`ID`, `Критерій` criterion, `Форма` form, `Запит` question, `Очікувана` expected, `На що
 дивимось` check, `Звідки` source, `Сценарій` scenario, `Походження` origin, `Звірка` reconcile, or the English keys
-of the screen's CSV export). Each test is **upserted by id** — tests absent
+of the screen's CSV export, including `retired=yes`). CSV and JSON accept a UTF-8 BOM.
+Each test is **upserted by id** — tests absent
 from the file stay, verdicts are never touched; a test whose content is
 unchanged keeps its edition stamp. An origin saying the test was withdrawn
 (`…знято — замінений…`, "withdrawn — replaced") marks it `retired`: kept, shown, left out of the

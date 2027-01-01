@@ -78,12 +78,17 @@ func TestParseSuiteXLSX(t *testing.T) {
 }
 
 func TestParseSuiteCSVAndJSON(t *testing.T) {
-	csv := "FEFFtest,question,verdict\r\nCLOSED-1,Яка собівартість?,pass\r\nT-01,Скільки?,\r\n"
+	csv := "\uFEFF\"test\",\"question\",\"verdict\"\r\nCLOSED-1,Яка собівартість?,pass\r\nT-01,Скільки?,\r\n"
 	tests, _, err := ParseSuite([]byte(csv), "export.csv")
 	if err != nil || len(tests) != 2 || tests[0].ID != "CLOSED-1" || tests[1].Question != "Скільки?" {
 		t.Fatalf("csv: %v %+v", err, tests)
 	}
-	js := `{"version":"v1.7 (04.11.2026)","tests":[{"id":"T-36","criterion":"1","question":"Q","expected":"E","check":"C","source":"S"}]}`
+	export := "\uFEFF\"test\",\"question\",\"form\",\"source\",\"scenario\",\"reconcile\",\"retired\"\r\n\"T1\",\"Q\",\"F\",\"S\",\"A\",\"R\",\"yes\"\r\n"
+	tests, _, err = ParseSuite([]byte(export), "export.csv")
+	if err != nil || len(tests) != 1 || !tests[0].Retired || tests[0].Form != "F" || tests[0].Source != "S" || tests[0].Scenario != "A" || tests[0].Reconcile != "R" {
+		t.Fatalf("export: %v %+v", err, tests)
+	}
+	js := "\uFEFF" + `{"version":"v1.7 (04.11.2026)","tests":[{"id":"T-36","criterion":"1","question":"Q","expected":"E","check":"C","source":"S"}]}`
 	tests, version, err := ParseSuite([]byte(js), "test-suite.json")
 	if err != nil || version != "v1.7" || len(tests) != 1 || tests[0].Check != "C" {
 		t.Fatalf("json: %v %q %+v", err, version, tests)

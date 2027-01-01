@@ -34,7 +34,7 @@ type UserLookup interface {
 // ResultStore keeps the test-suite verdicts of the web dialog's run mode.
 type ResultStore interface {
 	ListResults(ctx context.Context) ([]TestResult, error)
-	SaveResult(ctx context.Context, r TestResult) error
+	SaveResult(ctx context.Context, r TestResult, base *time.Time) error
 }
 
 // WebHandler is the web surface of the bot-guide: the same engine, limit,
@@ -222,12 +222,13 @@ func (h *WebHandler) Results(w http.ResponseWriter, r *http.Request) {
 }
 
 type resultIn struct {
-	Question string    `json:"question"`
-	Answer   string    `json:"answer"`
-	Kind     string    `json:"kind"`
-	Verdict  string    `json:"verdict"`
-	Comment  string    `json:"comment"`
-	AskedAt  time.Time `json:"askedAt"`
+	BaseAt   *time.Time `json:"baseAt"`
+	Question string     `json:"question"`
+	Answer   string     `json:"answer"`
+	Kind     string     `json:"kind"`
+	Verdict  string     `json:"verdict"`
+	Comment  string     `json:"comment"`
+	AskedAt  time.Time  `json:"askedAt"`
 }
 
 // SaveResult — PUT /guide/test-results/{test}: records the latest verdict
@@ -258,7 +259,14 @@ func (h *WebHandler) SaveResult(w http.ResponseWriter, r *http.Request) {
 		Verdict: in.Verdict, Comment: strings.TrimSpace(in.Comment), AskedAt: in.AskedAt,
 		By: c.Email, At: h.now(),
 	}
-	if err := h.results.SaveResult(r.Context(), res); err != nil {
+	res.At = res.At.Truncate(time.Millisecond)
+	if in.BaseAt != nil && !res.At.After(*in.BaseAt) {
+		res.At = in.BaseAt.Truncate(time.Millisecond).Add(time.Millisecond)
+	}
+	if err := h.results.SaveResult(r.Context(), res, in.BaseAt); errors.Is(err, errResultChanged) {
+		httpx.Error(w, http.StatusConflict, "result_changed", "test or result changed", nil)
+		return
+	} else if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "could not save the result", nil)
 		return
 	}

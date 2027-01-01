@@ -80,12 +80,13 @@ var suiteColumns = []struct {
 	{"check", []string{"на що дивимось", "умова", "check"}},
 	{"source", []string{"звідки", "джерело", "source"}},
 	{"scenario", []string{"сценарій", "scenario"}},
+	{"retired", []string{"retired"}},
 	{"origin", []string{"походження", "origin"}},
 	{"reconcile", []string{"звірка", "reconcile"}},
 }
 
 func columnOf(cell string) string {
-	c := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(cell, "FEFF")))
+	c := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(cell, "\uFEFF")))
 	if c == "" {
 		return ""
 	}
@@ -120,6 +121,7 @@ func versionOf(names ...string) string {
 // export included) or the JSON shape the suite asset used to have. Rows
 // without an id are skipped; an id seen twice keeps the last row.
 func ParseSuite(data []byte, filename string) ([]SuiteTest, string, error) {
+	data = bytes.TrimPrefix(data, []byte("\uFEFF"))
 	ext := strings.ToLower(path.Ext(filename))
 	switch {
 	case ext == ".json" || (ext == "" && json.Valid(data)):
@@ -157,7 +159,6 @@ func parseSuiteXLSX(data []byte, filename string) ([]SuiteTest, string, error) {
 }
 
 func csvGrid(data []byte) ([][]string, error) {
-	data = bytes.TrimPrefix(data, []byte("FEFF"))
 	first, _, _ := bytes.Cut(data, []byte("\n"))
 	r := csv.NewReader(bytes.NewReader(data))
 	r.FieldsPerRecord = -1
@@ -207,7 +208,7 @@ func suiteFromGrid(rows [][]string) ([]SuiteTest, error) {
 			ID: get(row, "id"), Criterion: get(row, "criterion"), Form: get(row, "form"),
 			Question: get(row, "question"), Expected: get(row, "expected"), Check: get(row, "check"),
 			Source: get(row, "source"), Scenario: get(row, "scenario"), Origin: get(row, "origin"),
-			Reconcile: get(row, "reconcile"),
+			Reconcile: get(row, "reconcile"), Retired: strings.EqualFold(get(row, "retired"), "yes"),
 		}
 		if t.ID == "" || t.Question == "" {
 			continue
@@ -224,7 +225,7 @@ type suiteJSON struct {
 
 func parseSuiteJSON(data []byte, filename string) ([]SuiteTest, string, error) {
 	var s suiteJSON
-	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("FEFF")), &s); err != nil {
+	if err := json.Unmarshal(data, &s); err != nil {
 		return nil, "", ErrSuiteFormat
 	}
 	var out []SuiteTest

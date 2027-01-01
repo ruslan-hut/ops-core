@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, finalize, map, switchMap, tap } from 'rxjs';
+import { EMPTY, Observable, finalize, of, switchMap, tap } from 'rxjs';
 
 import { ApiService } from '../core/api.service';
 
@@ -24,6 +24,7 @@ export interface GuideMessage {
   text: string;
   at: string;
   answer?: GuideAnswer;
+  failed?: boolean;
 }
 
 /** One test of the imported acceptance suite (GET /guide/tests). */
@@ -110,15 +111,20 @@ export function compareTestKeys(a: string, b: string): number {
 export function guideResultsCsv(tests: readonly GuideTest[], results: Readonly<Record<string, GuideTestResult>>): string {
   const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const head = ['test', 'criterion', 'question', 'expected', 'check', 'origin', 'retired',
-    'verdict', 'comment', 'kind', 'askedAt', 'by', 'at', 'answer'];
+    'verdict', 'comment', 'kind', 'askedAt', 'by', 'at', 'answer', 'form', 'source', 'scenario', 'reconcile', 'previousQuestion', 'previousAnswer', 'previousVerdict', 'previousComment',
+    'previousKind', 'previousAskedAt', 'previousBy', 'previousAt'];
   const byId = new Map(tests.map((t) => [t.id, t]));
   const ids = [...new Set([...tests.map((t) => t.id), ...Object.keys(results)])].sort(compareTestKeys);
   const rows = ids.map((id) => {
-    const r = results[id];
     const t = byId.get(id);
+    const saved = results[id];
+    const previous = t && saved && saved.question !== t.question ? saved : undefined;
+    const r = previous ? undefined : saved;
     return [id, t?.criterion ?? '', t?.question || r?.question || '', t?.expected ?? '', t?.check ?? '',
       t?.origin ?? '', t?.retired ? 'yes' : '', r?.verdict ?? '', r?.comment ?? '', r?.kind ?? '',
-      r?.askedAt ?? '', r?.by ?? '', r?.at ?? '', r?.answer ?? '']
+      r?.askedAt ?? '', r?.by ?? '', r?.at ?? '', r?.answer ?? '', t?.form, t?.source, t?.scenario, t?.reconcile,
+      previous?.question, previous?.answer, previous?.verdict, previous?.comment,
+      previous?.kind, previous?.askedAt, previous?.by, previous?.at]
       .map(q).join(',');
   });
   return '﻿' + [head.map(q).join(','), ...rows].join('\r\n') + '\r\n';
@@ -133,21 +139,36 @@ export function guideResultsCsv(tests: readonly GuideTest[], results: Readonly<R
 export class GuideBotStore {
   private readonly api = inject(ApiService);
 
+  readonly draft = signal('');
   readonly messages = signal<GuideMessage[]>([]);
   readonly sessionId = signal<string | null>(null);
-  readonly busy = signal(false);
+  readonly resetting = signal(false);
+  readonly started = signal<number | null>(null);
+  readonly busy = computed(() => this.started() !== null || this.resetting());
 
   readonly suite = signal<GuideSuite | null>(null);
   readonly results = signal<Record<string, GuideTestResult>>({});
-  /** Test ids whose question is being answered right now. */
-  readonly running = signal<ReadonlySet<string>>(new Set());
+  readonly suiteState = signal<'loading' | 'ready' | 'error'>('loading');
+  readonly resultsState = signal<'loading' | 'ready' | 'error'>('loading');
+  readonly ready = computed(() => this.suiteState() === 'ready' && this.resultsState() === 'ready');
+  readonly running = signal<ReadonlyMap<string, number>>(new Map());
+  readonly pending = signal<ReadonlyMap<string, GuideTestResult>>(new Map());
+  readonly conflicts = signal<ReadonlySet<string>>(new Set());
+  private readonly base = new Map<string, string>();
+  readonly failedSaves = computed(() => [...this.pending().keys()].filter(id => !this.saving().has(id)));
+  readonly saving = signal<ReadonlySet<string>>(new Set());
+  readonly importing = signal(false);
+  readonly unsettled = computed(() => this.pending().size > 0 || this.running().size > 0);
+  private suiteRead = 0;
+  private resultsRead = 0;
 
   readonly summary = computed(() => {
-    const tests = (this.suite()?.tests ?? []).filter((t) => !t.retired);
+    const tests = (this.suite()?.tests ?? []).filter(t => !t.retired);
     const res = this.results();
     let pass = 0, fail = 0, open = 0;
     for (const t of tests) {
-      const v = res[t.id]?.verdict;
+      const row = this.pending().get(t.id) ?? res[t.id];
+      const v = row?.question === t.question ? row.verdict : '';
       if (v === 'pass') pass++;
       else if (v === 'fail') fail++;
       else open++;
@@ -155,70 +176,158 @@ export class GuideBotStore {
     return { pass, fail, open, total: tests.length };
   });
 
-  /** Ask inside the running dialog. */
-  ask(text: string): Observable<GuideAnswer> {
-    const at = new Date().toISOString();
-    this.messages.update((m) => [...m, { role: 'user', text, at }]);
-    this.busy.set(true);
+  ask(text: string, retry?: GuideMessage): Observable<GuideAnswer> {
+    if (this.busy() || !text.trim() || Array.from(text.trim()).length > 4000) return EMPTY;
+    const question: GuideMessage = { role: 'user', text, at: new Date().toISOString() };
+    this.messages.update(rows => [...rows.filter(row => row !== retry), question]);
+    this.started.set(Date.now());
     return this.post(this.sessionId(), text).pipe(
-      tap((a) => {
-        this.sessionId.set(a.sessionId);
-        this.messages.update((m) => [...m, { role: 'assistant', text: a.text, at: a.at, answer: a }]);
+      tap({
+        next: a => {
+          this.sessionId.set(a.sessionId);
+          this.messages.update(rows => [...rows, { role: 'assistant', text: a.text, at: a.at, answer: a }]);
+        },
+        error: () => this.messages.update(rows => rows.map(row => row === question ? { ...row, failed: true } : row)),
       }),
-      finalize(() => this.busy.set(false)),
+      finalize(() => this.started.set(null)),
     );
   }
 
-  /** Clear the dialog: the server session's turns go too. */
-  newConversation(): Observable<void> | null {
+  newConversation(): Observable<void> {
+    if (this.busy()) return EMPTY;
     const id = this.sessionId();
-    this.messages.set([]);
-    this.sessionId.set(null);
-    return id ? this.api.post<void>('/guide/reset', { sessionId: id }) : null;
+    this.resetting.set(true);
+    const request = id ? this.api.post<void>('/guide/reset', { sessionId: id }) : of(undefined);
+    return request.pipe(
+      tap(() => {
+        this.messages.set([]);
+        this.sessionId.set(null);
+      }),
+      finalize(() => this.resetting.set(false)),
+    );
   }
 
   loadSuite(): Observable<GuideSuite> {
-    return this.api.get<GuideSuite>('/guide/tests').pipe(
-      tap((s) => this.suite.set({ ...s, tests: [...s.tests].sort((a, b) => compareTestKeys(a.id, b.id)) })),
-    );
+    const read = ++this.suiteRead;
+    this.suiteState.set('loading');
+    return this.api.get<GuideSuite>('/guide/tests').pipe(tap({
+      next: s => {
+        if (read !== this.suiteRead) return;
+        this.suite.set({ ...s, tests: [...s.tests].sort((a, b) => compareTestKeys(a.id, b.id)) });
+        this.suiteState.set('ready');
+      },
+      error: () => { if (read === this.suiteRead) this.suiteState.set('error'); },
+    }));
   }
 
-  /** Upsert the tests of a suite file by id (graph editors), then reload. */
   importSuite(file: File): Observable<GuideSuiteMeta> {
+    if (this.importing() || this.unsettled()) return EMPTY;
     const form = new FormData();
     form.append('file', file, file.name);
+    this.importing.set(true);
     return this.api.postForm<GuideSuiteMeta>('/guide/tests/import', form).pipe(
-      switchMap((meta) => this.loadSuite().pipe(map(() => meta))),
+      finalize(() => this.importing.set(false)),
     );
   }
 
   loadResults(): Observable<{ results: GuideTestResult[] }> {
-    return this.api.get<{ results: GuideTestResult[] }>('/guide/test-results').pipe(
-      tap((r) => this.results.set(Object.fromEntries(r.results.map((x) => [x.testId, x])))),
-    );
+    const read = ++this.resultsRead;
+    const before = this.results();
+    this.resultsState.set('loading');
+    return this.api.get<{ results: GuideTestResult[] }>('/guide/test-results').pipe(tap({
+      next: r => {
+        if (read !== this.resultsRead) return;
+        const rows = new Map(r.results.map(row => [row.testId, row]));
+        for (const [id, row] of Object.entries(this.results())) {
+          if (before[id] !== row) rows.set(id, row);
+        }
+        this.results.set(Object.fromEntries(rows));
+        this.resultsState.set('ready');
+      },
+      error: () => { if (read === this.resultsRead) this.resultsState.set('error'); },
+    }));
   }
 
-  /** Ask a test's question in a dialog of its own — the suite's rule that
-   *  earlier answers must not bear on the next test. The answer is stored
-   *  unjudged right away so it survives a reload. */
-  runTest(t: GuideTest): Observable<GuideAnswer> {
-    this.running.update((s) => new Set(s).add(t.id));
+  runTest(t: GuideTest): Observable<GuideTestResult> {
+    if (!this.ready() || t.retired || this.importing() || this.running().has(t.id) || this.pending().has(t.id)) return EMPTY;
+    const prev = this.results()[t.id];
+    this.running.update(runs => new Map(runs).set(t.id, Date.now()));
     return this.post(null, t.question).pipe(
-      tap((a) => {
-        const prev = this.results()[t.id];
-        // A new answer voids the old verdict: it judged a different text.
-        this.saveResult(t.id, {
-          question: t.question, answer: a.text, kind: a.kind, verdict: '',
-          comment: prev?.comment ?? '', askedAt: a.at,
-        }).subscribe();
+      switchMap(a => {
+        const comment = prev?.question === t.question ? prev.comment ?? '' : '';
+        return this.enqueue({ testId: t.id, question: t.question, answer: a.text, kind: a.kind, verdict: '', comment, askedAt: a.at }, prev?.at);
       }),
-      finalize(() => this.running.update((s) => { const n = new Set(s); n.delete(t.id); return n; })),
+      finalize(() => this.running.update(runs => {
+        const next = new Map(runs);
+        next.delete(t.id);
+        return next;
+      })),
     );
   }
 
-  saveResult(testId: string, body: Omit<GuideTestResult, 'testId' | 'by' | 'at'>): Observable<GuideTestResult> {
-    return this.api.put<GuideTestResult>(`/guide/test-results/${encodeURIComponent(testId)}`, body).pipe(
-      tap((r) => this.results.update((m) => ({ ...m, [r.testId]: r }))),
+  editResult(t: GuideTest, patch: Pick<GuideTestResult, 'comment' | 'verdict'>): Observable<GuideTestResult> {
+    const row = this.pending().get(t.id) ?? this.results()[t.id];
+    if (!this.ready() || this.importing() || t.retired || this.running().has(t.id) || this.conflicts().has(t.id) || row?.question !== t.question) return EMPTY;
+    return this.enqueue({ ...row, ...patch }, row.at);
+  }
+
+  private enqueue(row: GuideTestResult, at?: string): Observable<GuideTestResult> {
+    if (!this.pending().has(row.testId)) this.base.set(row.testId, at ?? '0001-01-01T00:00:00Z');
+    this.pending.update(rows => new Map(rows).set(row.testId, row));
+    return this.drain(row.testId);
+  }
+
+  retrySave(id: string): Observable<GuideTestResult> {
+    if (!this.ready() || !this.pending().has(id) || this.saving().has(id) || this.conflicts().has(id)) return EMPTY;
+    return this.drain(id);
+  }
+
+  discard(id: string): void {
+    if (this.saving().has(id)) return;
+    this.base.delete(id);
+    this.pending.update(rows => {
+      const next = new Map(rows);
+      next.delete(id);
+      return next;
+    });
+    this.conflicts.update(ids => {
+      const next = new Set(ids);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  private drain(id: string): Observable<GuideTestResult> {
+    if (this.saving().has(id)) return EMPTY;
+    this.saving.update(ids => new Set(ids).add(id));
+    return this.flush(id).pipe(finalize(() => this.saving.update(ids => {
+      const next = new Set(ids);
+      next.delete(id);
+      return next;
+    })));
+  }
+
+  // PUT replaces a whole row. Drain the newest merged edit only after the previous write returns.
+  private flush(id: string): Observable<GuideTestResult> {
+    const row = this.pending().get(id)!;
+    const { question, answer, kind, verdict, comment, askedAt } = row;
+    return this.api.put<GuideTestResult>(`/guide/test-results/${encodeURIComponent(id)}`,
+      { question, answer, kind, verdict, comment, askedAt, baseAt: this.base.get(id) }).pipe(
+      tap({ error: err => {
+        if (err.status === 409) this.conflicts.update(ids => new Set(ids).add(id));
+      } }),
+      switchMap(saved => {
+        this.base.set(id, saved.at ?? '0001-01-01T00:00:00Z');
+        this.results.update(rows => ({ ...rows, [id]: saved }));
+        if (this.pending().get(id) !== row) return this.flush(id);
+        this.base.delete(id);
+        this.pending.update(rows => {
+          const next = new Map(rows);
+          next.delete(id);
+          return next;
+        });
+        return of(saved);
+      }),
     );
   }
 

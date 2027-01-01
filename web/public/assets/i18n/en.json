@@ -5894,6 +5894,17 @@
     "adminsIn": "System admins enter by role. The rule opens the section to other people."
   },
   "guideBot": {
+    "unsaved": "Unsaved",
+    "reload": "Discard my changes and reload",
+    "shortTitle": "Brain",
+    "retry": "Retry",
+    "askFailed": "Could not send this question.",
+    "waiting": "Preparing an answer…",
+    "resetting": "Starting a new conversation…",
+    "outdated": "Previous question",
+    "previous": "Answer to the previous question",
+    "saving": "Saving…",
+    "saveFailed": "Result not saved. Retry saving.",
     "title": "Bot-guide «Brain»",
     "viewLabel": "Mode",
     "view": {
@@ -5951,6 +5962,7 @@
       "limited": "Limit reached"
     },
     "errors": {
+      "result_changed": "The test or result changed. Your changes were not saved.",
       "generic": "The request failed. Try again.",
       "guide_unavailable": "The bot-guide is not connected in this installation (MCP is off).",
       "text_too_long": "The question is too long — up to 4,000 characters.",

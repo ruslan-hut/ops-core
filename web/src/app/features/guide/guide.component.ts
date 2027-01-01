@@ -1,12 +1,14 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { DatePipe, DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import {
-  Component, ElementRef, OnDestroy, OnInit, computed, effect, inject, signal, viewChild,
+  ChangeDetectionStrategy, Component, ElementRef, linkedSignal, OnInit, computed, effect, inject, signal, viewChild, viewChildren, afterNextRender, Injector,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import {
-  GuideBotStore, GuideTest, GuideTestResult, GuideVerdict, guideKindToken, guideResultsCsv,
+  GuideBotStore, GuideMessage, GuideTest, GuideTestResult, GuideVerdict, guideKindToken, guideResultsCsv,
 } from '../../state/guide-bot.store';
 import { SessionStore } from '../../state/session.store';
 import { renderMarkdown } from '../../../ui/file-view';
@@ -30,13 +32,13 @@ type GuideView = 'dialog' | 'suite';
  */
 @Component({
   selector: 'op-guide',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DatePipe, DecimalPipe, NgTemplateOutlet, FormsModule, TranslateModule,
     ButtonComponent, CardComponent, ChipComponent, IconComponent, PageComponent, SegComponent,
   ],
   template: `
-    <ds-page [heading]="'guideBot.title' | translate" [fill]="view() === 'dialog'">
+    <ds-page [heading]="(narrow()?.matches ? 'guideBot.shortTitle' : 'guideBot.title') | translate" [fill]="view() === 'dialog'">
       <ds-seg ds-page-views [inline]="true" [options]="viewOptions()" [value]="view()" iconOnly="mobile"
               [ariaLabel]="'guideBot.viewLabel' | translate"
               (change)="view.set($any($event))" />
@@ -54,7 +56,7 @@ type GuideView = 'dialog' | 'suite';
             <input #suiteFile type="file" hidden accept=".xlsx,.csv,.tsv,.json"
                    (change)="importFile(suiteFile)" />
             <ds-button variant="secondary" size="toolbar"
-                       [loading]="importing()" [disabled]="importing()"
+                       [loading]="store.importing()" [disabled]="store.importing() || store.unsettled()"
                        [ariaLabel]="'guideBot.suite.import' | translate"
                        [title]="'guideBot.suite.importHint' | translate"
                        (click)="suiteFile.click()">
@@ -63,7 +65,7 @@ type GuideView = 'dialog' | 'suite';
             </ds-button>
           }
           <ds-button variant="secondary" size="toolbar"
-                     [disabled]="!store.suite()?.tests?.length"
+                     [disabled]="!store.ready() || store.importing() || store.unsettled() || !store.suite()?.tests?.length"
                      [ariaLabel]="'guideBot.suite.export' | translate"
                      (click)="exportCsv()">
             <ds-icon ds-button-leading name="download" [size]="18" />
@@ -74,13 +76,20 @@ type GuideView = 'dialog' | 'suite';
 
       @if (view() === 'dialog') {
         <section class="gd__dialog">
-          <div class="gd__log" #log aria-live="polite">
+          <div class="gd__log" #log role="log">
             @for (m of store.messages(); track $index) {
               @if (m.role === 'user') {
-                <div class="gd__msg gd__msg--user">{{ m.text }}</div>
+                <div class="gd__msg gd__msg--user"><span>{{ m.text }}</span>
+                  @if (m.failed) {
+                    <div class="gd__test-actions">
+                      <span>{{ 'guideBot.askFailed' | translate }}</span>
+                      <ds-button size="sm" variant="secondary" [disabled]="store.busy()" (click)="retryQuestion(m)">{{ 'guideBot.retry' | translate }}</ds-button>
+                    </div>
+                  }
+                </div>
               } @else {
                 <div class="gd__msg gd__msg--bot">
-                  <div class="gd__md" [innerHTML]="html(m.text)" (click)="onLinkClick($event)"></div>
+                  <div class="gd__md ds-md ds-md--flush" [innerHTML]="html(m.text)" (click)="onLinkClick($event)"></div>
                   @if (m.answer; as a) { <ng-container *ngTemplateOutlet="meta; context: { $implicit: a }" /> }
                 </div>
               }
@@ -93,17 +102,24 @@ type GuideView = 'dialog' | 'suite';
             @if (store.busy()) {
               <div class="gd__msg gd__msg--bot gd__thinking">
                 <ds-icon name="hourglass_top" [size]="16" />
-                {{ 'guideBot.thinking' | translate:{ s: elapsed() } }}
+                @if (store.resetting()) {
+                  {{ 'guideBot.resetting' | translate }}
+                } @else {
+                  <span class="sr-only">{{ 'guideBot.waiting' | translate }}</span>
+                  <span aria-hidden="true">{{ 'guideBot.thinking' | translate:{ s: elapsed(store.started()) } }}</span>
+                }
               </div>
             }
           </div>
+          @if (tooLong()) { <p id="gd-limit" role="alert">{{ 'guideBot.errors.text_too_long' | translate }}</p> }
           <form class="gd__composer" (submit)="send($event)">
-            <textarea class="gd__input" name="q" rows="2" [(ngModel)]="draft"
+            <textarea class="gd__input" name="q" rows="2" [ngModel]="store.draft()" (ngModelChange)="store.draft.set($event)"
+                      [attr.aria-invalid]="tooLong()" [attr.aria-describedby]="tooLong() ? 'gd-limit' : null"
                       [placeholder]="'guideBot.dialog.placeholder' | translate"
                       [attr.aria-label]="'guideBot.dialog.placeholder' | translate"
                       (keydown.enter)="onEnter($event)"></textarea>
             <ds-button type="submit" variant="primary" [loading]="store.busy()"
-                       [disabled]="store.busy() || !draft.trim()"
+                       [disabled]="store.busy() || tooLong() || !store.draft().trim()"
                        [ariaLabel]="'guideBot.dialog.send' | translate">
               <ds-icon name="send" [size]="18" />
             </ds-button>
@@ -111,9 +127,24 @@ type GuideView = 'dialog' | 'suite';
         </section>
       } @else {
         <section class="gd__suite">
-          @if (store.suite(); as s) {
-            <div class="gd__summary" #suiteTop>
+          @if (store.suiteState() === 'error') {
+            <div role="alert">{{ 'guideBot.errors.suite' | translate }}
+              <ds-button variant="secondary" size="sm" (click)="loadSuite()">{{ 'guideBot.retry' | translate }}</ds-button>
+            </div>
+          }
+          @if (store.resultsState() === 'error') {
+            <div role="alert">{{ 'guideBot.errors.results' | translate }}
+              <ds-button variant="secondary" size="sm" (click)="loadResults()">{{ 'guideBot.retry' | translate }}</ds-button>
+            </div>
+          }
+          @if (store.ready() && store.suite(); as s) {
+            <div class="gd__summary" #suiteTop tabindex="-1" [attr.aria-label]="'guideBot.suite.page' | translate:{ page: page() + 1, pages: pages() }">
               <span class="ds-tabular">{{ 'guideBot.suite.summary' | translate:store.summary() }}</span>
+              @for (id of store.failedSaves(); track id) {
+                <ds-button size="sm" variant="secondary" (click)="showFailed(id)">
+                  {{ 'guideBot.unsaved' | translate }} {{ id }}
+                </ds-button>
+              }
               @if (s.suite.version) {
                 <span class="gd__muted ds-hide-phone">
                   {{ 'guideBot.suite.edition' | translate:{ version: s.suite.version, at: (s.suite.at | date:'dd.MM.yyyy HH:mm') } }}
@@ -125,17 +156,21 @@ type GuideView = 'dialog' | 'suite';
             }
             @if (pages() > 1) { <ng-container *ngTemplateOutlet="pager" /> }
             @for (t of pageTests(); track t.id) {
-              <ds-card padding="md" class="gd__test" [class.gd__test--retired]="t.retired">
+              <ds-card padding="md" class="gd__test">
                 <div class="gd__test-head">
                   <ds-chip variant="neutral" size="sm">{{ t.id }}</ds-chip>
                   <span class="gd__muted">{{ t.criterion }}</span>
                   @if (t.retired) {
                     <ds-chip variant="status" size="sm" token="archived">{{ 'guideBot.suite.retired' | translate }}</ds-chip>
                   }
-                  @if (result(t.id)?.verdict; as v) {
-                    <ds-chip variant="status" size="sm" [token]="v === 'pass' ? 'done' : 'blocked'">
-                      {{ ('guideBot.verdict.' + v) | translate }}
-                    </ds-chip>
+                  @if (result(t.id); as current) {
+                    @if (current.question !== t.question) {
+                      <ds-chip variant="neutral" size="sm">{{ 'guideBot.outdated' | translate }}</ds-chip>
+                    } @else if (current.verdict) {
+                      <ds-chip variant="status" size="sm" [token]="current.verdict === 'pass' ? 'done' : 'blocked'">
+                        {{ ('guideBot.verdict.' + current.verdict) | translate }}
+                      </ds-chip>
+                    }
                   }
                 </div>
                 <p class="gd__question">{{ t.question }}</p>
@@ -151,19 +186,24 @@ type GuideView = 'dialog' | 'suite';
                     @if (t.reconcile) { <dt>{{ 'guideBot.suite.reconcile' | translate }}</dt><dd>{{ t.reconcile }}</dd> }
                   </dl>
                 </details>
-                <div class="gd__test-actions">
-                  <ds-button size="sm" [variant]="result(t.id) ? 'secondary' : 'primary'"
-                             [loading]="isRunning(t.id)" [disabled]="isRunning(t.id)" (click)="run(t)">
-                    <ds-icon ds-button-leading [name]="result(t.id) ? 'replay' : 'play_arrow'" [size]="16" />
-                    {{ (result(t.id) ? 'guideBot.suite.again' : 'guideBot.suite.ask') | translate }}
-                  </ds-button>
-                  @if (isRunning(t.id)) {
-                    <span class="gd__muted">{{ 'guideBot.thinking' | translate:{ s: elapsed() } }}</span>
-                  }
-                </div>
+                @if (!t.retired) {
+                  <div class="gd__test-actions">
+                    <ds-button size="sm" [variant]="result(t.id) ? 'secondary' : 'primary'"
+                               [loading]="isRunning(t.id)" [disabled]="isRunning(t.id) || store.pending().has(t.id) || store.importing()" (click)="run(t)">
+                      <ds-icon ds-button-leading [name]="result(t.id) ? 'replay' : 'play_arrow'" [size]="16" />
+                      {{ (result(t.id) ? 'guideBot.suite.again' : 'guideBot.suite.ask') | translate }}
+                    </ds-button>
+                    @if (isRunning(t.id)) {
+                      <span class="gd__muted" aria-live="off">{{ 'guideBot.thinking' | translate:{ s: elapsed(store.running().get(t.id)) } }}</span>
+                    }
+                  </div>
+                }
                 @if (result(t.id); as r) {
                   <div class="gd__answer">
-                    <div class="gd__md" [innerHTML]="html(r.answer)" (click)="onLinkClick($event)"></div>
+                    @if (r.question !== t.question) {
+                      <p>{{ 'guideBot.previous' | translate }} {{ r.question }}</p>
+                    }
+                    <div class="gd__md ds-md ds-md--flush" [innerHTML]="html(r.answer)" (click)="onLinkClick($event)"></div>
                     <div class="gd__meta">
                       @if (r.kind) {
                         <ds-chip variant="status" size="sm" [token]="kindToken(r.kind)">{{ kindLabel(r.kind) }}</ds-chip>
@@ -172,21 +212,38 @@ type GuideView = 'dialog' | 'suite';
                       @if (r.by) { <span>{{ r.by }}</span> }
                     </div>
                   </div>
-                  <div class="gd__judge">
-                    <ds-seg [manual]="true" [inline]="true" [options]="verdictOptions()" [value]="r.verdict || ''"
-                            [ariaLabel]="'guideBot.verdict.label' | translate"
-                            (change)="judge(t, $any($event))" />
-                    <input class="gd__comment" type="text" [ngModel]="r.comment || ''" #c
-                           [placeholder]="'guideBot.suite.comment' | translate"
-                           [attr.aria-label]="'guideBot.suite.comment' | translate"
-                           (blur)="comment(t, c.value)" (keydown.enter)="c.blur()" />
-                  </div>
+                  @if (!t.retired && r.question === t.question && !isRunning(t.id) && !store.importing() && !store.conflicts().has(t.id)) {
+                    <div class="gd__judge">
+                      <ds-seg [manual]="true" [inline]="true" [options]="verdictOptions()" [value]="r.verdict || ''"
+                              [ariaLabel]="('guideBot.verdict.label' | translate) + ' ' + t.id"
+                              (change)="judge(t, $any($event))" />
+                      <input class="gd__comment" type="text" [ngModel]="r.comment || ''" #c
+                             [placeholder]="'guideBot.suite.comment' | translate"
+                             [attr.aria-label]="('guideBot.suite.comment' | translate) + ' ' + t.id"
+                             (blur)="comment(t, c.value)" (keydown.enter)="c.blur()" />
+                    </div>
+                  } @else if (r.comment) {
+                    <p>{{ r.comment }}</p>
+                  }
                 }
+                <div role="status" tabindex="-1" #saveStatus>
+                  @if (store.saving().has(t.id)) {
+                    {{ 'guideBot.saving' | translate }}
+                  } @else if (store.conflicts().has(t.id)) {
+                    {{ 'guideBot.errors.result_changed' | translate }}
+                    <ds-button variant="secondary" size="sm" (click)="reloadConflict(t.id)">{{ 'guideBot.reload' | translate }}</ds-button>
+                  } @else if (store.pending().has(t.id)) {
+                    {{ 'guideBot.saveFailed' | translate }}
+                    <ds-button variant="secondary" size="sm" (click)="retrySave(t.id)">{{ 'guideBot.retry' | translate }}</ds-button>
+                  } @else if (isRunning(t.id)) {
+                    <span class="sr-only">{{ 'guideBot.waiting' | translate }}</span>
+                  }
+                </div>
               </ds-card>
             }
             @if (pages() > 1) { <ng-container *ngTemplateOutlet="pager" /> }
-          } @else {
-            <p class="gd__muted">{{ 'guideBot.suite.loading' | translate }}</p>
+          } @else if (store.suiteState() === 'loading' || store.resultsState() === 'loading') {
+            <p class="gd__muted" role="status">{{ 'guideBot.suite.loading' | translate }}</p>
           }
         </section>
       }
@@ -244,24 +301,15 @@ type GuideView = 'dialog' | 'suite';
     }
     .gd__input:focus-visible, .gd__comment:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-    .gd__md { font-size: 0.9375rem; line-height: 1.55; }
-    .gd__md > :first-child { margin-top: 0; }
-    .gd__md > :last-child { margin-bottom: 0; }
-    .gd__md p, .gd__md ul, .gd__md ol, .gd__md table, .gd__md blockquote { margin: 0 0 0.625em; }
-    .gd__md ul, .gd__md ol { padding-left: 1.25rem; }
-    .gd__md h1, .gd__md h2, .gd__md h3, .gd__md h4 { font-size: 1rem; margin: 0.875em 0 0.375em; }
-    .gd__md a { color: var(--accent); }
-    .gd__md code { font-size: 0.875em; background: var(--surface-sunken); border-radius: var(--radius-sm); padding: 0 0.25em; }
-    .gd__md table { border-collapse: collapse; display: block; overflow-x: auto; }
-    .gd__md th, .gd__md td { padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--border-subtle); text-align: left; }
+    .gd__md { min-width: 0; overflow-x: auto; }
     .gd__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.625rem; color: var(--text-secondary); font-size: 0.75rem; }
 
     .gd__suite { display: flex; flex-direction: column; gap: 0.75rem; }
     .gd__summary { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: baseline; font-weight: 600; scroll-margin-top: calc(var(--page-head, 0px) + 0.5rem); }
     .gd__question, .gd__criteria, .gd__answer .gd__md { max-width: 48rem; }
-    .gd__test--retired { opacity: 0.65; }
+    .gd__test { min-width: 0; overflow-wrap: anywhere; }
     .gd__pager { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
-    .gd__pager .gd__muted { margin-left: 0.5rem; }
+    .gd__pager .gd__muted { font-size: 0.75rem; }
     .gd__test-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
     .gd__question { margin: 0.5rem 0; font-weight: 600; }
     .gd__criteria { font-size: 0.8125rem; color: var(--text-secondary); }
@@ -284,84 +332,87 @@ type GuideView = 'dialog' | 'suite';
     }
   `],
 })
-export class GuideComponent implements OnInit, OnDestroy {
+export class GuideComponent implements OnInit {
   protected readonly store = inject(GuideBotStore);
   private readonly translate = inject(TranslateService);
   private readonly toast = inject(ToastService);
   private readonly log = viewChild<ElementRef<HTMLElement>>('log');
 
   protected readonly view = signal<GuideView>('dialog');
-  protected draft = '';
-
+  private readonly language = toSignal(this.translate.onLangChange);
+  protected readonly narrow = toSignal(inject(BreakpointObserver).observe('(max-width: 767.98px)'));
+  protected readonly tooLong = computed(() => Array.from(this.store.draft().trim()).length > 4000);
   private readonly session = inject(SessionStore);
   private readonly suiteTop = viewChild<ElementRef<HTMLElement>>('suiteTop');
-  /** Loading a suite edition is the graph editors' (and admins') job. */
   protected readonly canImport = this.session.isGraphEditor;
-  protected readonly importing = signal(false);
-
-  /** The suite in pages of ten, in key order (the store sorts). */
   protected readonly pageSize = 10;
-  protected readonly page = signal(0);
   protected readonly pages = computed(() => Math.max(1, Math.ceil((this.store.suite()?.tests.length ?? 0) / this.pageSize)));
-  protected readonly pageTests = computed(() => {
-    const tests = this.store.suite()?.tests ?? [];
-    const p = Math.min(this.page(), this.pages() - 1);
-    return tests.slice(p * this.pageSize, (p + 1) * this.pageSize);
+  protected readonly page = linkedSignal<number, number>({
+    source: this.pages,
+    computation: (pages, prev) => Math.min(prev?.value ?? 0, pages - 1),
   });
-  protected readonly pageNumbers = computed(() => Array.from({ length: this.pages() }, (_, i) => i));
+  protected readonly pageTests = computed(() => {
+    const start = this.page() * this.pageSize;
+    return this.store.suite()?.tests.slice(start, start + this.pageSize) ?? [];
+  });
+  protected readonly pageNumbers = computed(() => {
+    const count = Math.min(3, this.pages());
+    const start = Math.max(0, Math.min(this.page() - 1, this.pages() - count));
+    return Array.from({ length: count }, (_, i) => start + i);
+  });
   protected readonly pageRange = computed(() => {
     const total = this.store.suite()?.tests.length ?? 0;
-    const p = Math.min(this.page(), this.pages() - 1);
-    return { from: total ? p * this.pageSize + 1 : 0, to: Math.min(total, (p + 1) * this.pageSize), total };
+    const start = this.page() * this.pageSize;
+    return { from: total ? start + 1 : 0, to: Math.min(total, start + this.pageSize), total };
   });
 
-  /** Rendered Markdown per answer text — renderMarkdown is async (lazy
-   *  `marked`), so the template reads a cache filled on demand. */
   private readonly rendered = signal<Record<string, string>>({});
+  private readonly now = signal(Date.now());
 
-  /** Seconds since the oldest pending question, for the "thinking" line. */
-  protected readonly elapsed = signal(0);
-  private tick: ReturnType<typeof setInterval> | null = null;
-  private pendingSince = 0;
+  protected elapsed(start?: number | null): number {
+    return start ? Math.max(0, Math.floor((this.now() - start) / 1000)) : 0;
+  }
 
-  protected readonly viewOptions = computed<DsSegOption<GuideView>[]>(() => [
-    { value: 'dialog', label: this.translate.instant('guideBot.view.dialog'), icon: 'forum' },
-    { value: 'suite', label: this.translate.instant('guideBot.view.suite'), icon: 'checklist' },
-  ]);
-  protected readonly verdictOptions = computed<DsSegOption<GuideVerdict>[]>(() => [
-    { value: 'pass', label: this.translate.instant('guideBot.verdict.pass'), icon: 'check_circle' },
-    { value: 'fail', label: this.translate.instant('guideBot.verdict.fail'), icon: 'cancel' },
-  ]);
+  protected readonly viewOptions = computed<DsSegOption<GuideView>[]>(() => {
+    this.language();
+    return [
+      { value: 'dialog', label: this.translate.instant('guideBot.view.dialog'), icon: 'forum' },
+      { value: 'suite', label: this.translate.instant('guideBot.view.suite'), icon: 'checklist' },
+    ];
+  });
+  protected readonly verdictOptions = computed<DsSegOption<GuideVerdict>[]>(() => {
+    this.language();
+    return [
+      { value: 'pass', label: this.translate.instant('guideBot.verdict.pass'), icon: 'check_circle' },
+      { value: 'fail', label: this.translate.instant('guideBot.verdict.fail'), icon: 'cancel' },
+    ];
+  });
 
   constructor() {
-    // Keep the newest message in view and drive the elapsed counter while
-    // anything is being answered.
+    effect(cleanup => {
+      if (!this.store.started() && !this.store.running().size) return;
+      this.now.set(Date.now());
+      const timer = setInterval(() => this.now.set(Date.now()), 1000);
+      cleanup(() => clearInterval(timer));
+    });
     effect(() => {
-      const waiting = this.store.busy() || this.store.running().size > 0;
       this.store.messages();
-      if (waiting && !this.tick) {
-        this.pendingSince = Date.now();
-        this.elapsed.set(0);
-        this.tick = setInterval(() => this.elapsed.set(Math.round((Date.now() - this.pendingSince) / 1000)), 1000);
-      } else if (!waiting && this.tick) {
-        clearInterval(this.tick);
-        this.tick = null;
-      }
-      queueMicrotask(() => {
-        const el = this.log()?.nativeElement;
-        const last = el?.lastElementChild as HTMLElement | null | undefined;
-        last?.scrollIntoView?.({ block: 'nearest' });
-      });
+      const log = this.log()?.nativeElement;
+      queueMicrotask(() => log?.lastElementChild?.scrollIntoView?.({ block: 'nearest' }));
     });
   }
 
   ngOnInit(): void {
-    this.store.loadSuite().subscribe({ error: () => this.toast.danger(this.translate.instant('guideBot.errors.suite')) });
-    this.store.loadResults().subscribe({ error: () => this.toast.danger(this.translate.instant('guideBot.errors.results')) });
+    this.loadSuite();
+    this.loadResults();
   }
 
-  ngOnDestroy(): void {
-    if (this.tick) clearInterval(this.tick);
+  protected loadSuite(): void {
+    this.store.loadSuite().subscribe({ error: () => this.toast.danger(this.translate.instant('guideBot.errors.suite')) });
+  }
+
+  protected loadResults(): void {
+    this.store.loadResults().subscribe({ error: () => this.toast.danger(this.translate.instant('guideBot.errors.results')) });
   }
 
   protected html(text: string): string {
@@ -389,18 +440,22 @@ export class GuideComponent implements OnInit, OnDestroy {
 
   protected send(ev?: Event): void {
     ev?.preventDefault();
-    const text = this.draft.trim();
-    if (!text || this.store.busy()) return;
-    this.draft = '';
-    this.store.ask(text).subscribe({ error: (e) => this.failed(e) });
+    const text = this.store.draft().trim();
+    if (!text || this.store.busy() || this.tooLong()) return;
+    this.store.draft.set('');
+    this.store.ask(text).subscribe({ error: e => this.failed(e) });
+  }
+
+  protected retryQuestion(message: GuideMessage): void {
+    this.store.ask(message.text, message).subscribe({ error: e => this.failed(e) });
   }
 
   protected newConversation(): void {
-    this.store.newConversation()?.subscribe({ error: (e) => this.failed(e) });
+    this.store.newConversation().subscribe({ error: e => this.failed(e) });
   }
 
   protected result(id: string): GuideTestResult | undefined {
-    return this.store.results()[id];
+    return this.store.pending().get(id) ?? this.store.results()[id];
   }
 
   protected isRunning(id: string): boolean {
@@ -408,45 +463,65 @@ export class GuideComponent implements OnInit, OnDestroy {
   }
 
   protected run(t: GuideTest): void {
-    this.store.runTest(t).subscribe({ error: (e) => this.failed(e) });
+    this.store.runTest(t).subscribe({ error: e => this.failed(e) });
+  }
+
+  protected retrySave(id: string): void {
+    this.store.retrySave(id).subscribe({ error: e => this.failed(e) });
   }
 
   protected judge(t: GuideTest, verdict: GuideVerdict): void {
-    const r = this.result(t.id);
-    if (!r) return;
-    this.store.saveResult(t.id, { ...this.body(r), verdict }).subscribe({ error: (e) => this.failed(e) });
+    this.store.editResult(t, { verdict }).subscribe({ error: e => this.failed(e) });
   }
 
   protected comment(t: GuideTest, value: string): void {
-    const r = this.result(t.id);
-    if (!r || (r.comment ?? '') === value.trim()) return;
-    this.store.saveResult(t.id, { ...this.body(r), comment: value }).subscribe({ error: (e) => this.failed(e) });
+    const comment = value.trim();
+    if ((this.result(t.id)?.comment ?? '') === comment) return;
+    this.store.editResult(t, { comment }).subscribe({ error: e => this.failed(e) });
+  }
+
+  private readonly injector = inject(Injector);
+  private readonly statuses = viewChildren<ElementRef<HTMLElement>>('saveStatus');
+
+  protected showFailed(id: string): void {
+    const index = this.store.suite()?.tests.findIndex(t => t.id === id) ?? -1;
+    if (index < 0) return;
+    this.page.set(Math.floor(index / this.pageSize));
+    afterNextRender(() => this.statuses()[index % this.pageSize]?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected reloadConflict(id: string): void {
+    this.store.discard(id);
+    this.loadSuite();
+    this.loadResults();
   }
 
   protected goPage(n: number): void {
     this.page.set(Math.max(0, Math.min(n, this.pages() - 1)));
-    this.suiteTop()?.nativeElement.scrollIntoView?.({ block: 'start' });
+    const top = this.suiteTop()?.nativeElement;
+    top?.focus({ preventScroll: true });
+    top?.scrollIntoView?.({ block: 'start' });
   }
 
   protected importFile(input: HTMLInputElement): void {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    this.importing.set(true);
+
     this.store.importSuite(file).subscribe({
       next: (m) => {
-        this.importing.set(false);
+        this.loadSuite();
         this.toast.success(this.translate.instant('guideBot.suite.imported', {
           version: m.version || file.name, created: m.created, updated: m.updated, unchanged: m.unchanged,
         }));
       },
-      error: (e) => { this.importing.set(false); this.failed(e); },
+      error: e => this.failed(e),
     });
   }
 
   protected exportCsv(): void {
     const s = this.store.suite();
-    if (!s) return;
+    if (!s || !this.store.ready() || this.store.unsettled() || this.store.importing()) return;
     const blob = new Blob([guideResultsCsv(s.tests, this.store.results())], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -464,13 +539,6 @@ export class GuideComponent implements OnInit, OnDestroy {
     const key = `guideBot.kind.${kind || 'error'}`;
     const label = this.translate.instant(key);
     return label === key ? (kind ?? '') : label;
-  }
-
-  private body(r: { question: string; answer: string; kind?: string; verdict?: GuideVerdict; comment?: string; askedAt?: string }) {
-    return {
-      question: r.question, answer: r.answer, kind: r.kind ?? '',
-      verdict: r.verdict ?? '' as GuideVerdict, comment: r.comment ?? '', askedAt: r.askedAt,
-    };
   }
 
   private failed(e: unknown): void {

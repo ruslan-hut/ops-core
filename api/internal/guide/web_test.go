@@ -53,7 +53,7 @@ func (m *memResults) ListResults(context.Context) ([]TestResult, error) {
 	}
 	return out, nil
 }
-func (m *memResults) SaveResult(_ context.Context, r TestResult) error {
+func (m *memResults) SaveResult(_ context.Context, r TestResult, _ *time.Time) error {
 	m.rows[r.TestID] = r
 	return nil
 }
