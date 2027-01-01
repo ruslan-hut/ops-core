@@ -522,13 +522,15 @@ export const routes: Routes = [
           },
           {
             path: 'users/new',
+            canDeactivate: [leaveForm],
             data: { hideFab: true },
             loadComponent: () =>
               import('./features/users/user-detail.component').then((m) => m.UserDetailComponent)
           },
           {
             path: 'users/:id',
-            data: { hideFab: true },
+            canDeactivate: [leaveForm],
+            data: { recordKey: 'id', hideFab: true },
             loadComponent: () =>
               import('./features/users/user-detail.component').then((m) => m.UserDetailComponent)
           },
@@ -540,17 +542,21 @@ export const routes: Routes = [
           },
           {
             path: 'services/new',
+            canDeactivate: [leaveForm],
             loadComponent: () =>
               import('./features/admin/service-detail.component').then((m) => m.ServiceDetailComponent)
           },
           {
             path: 'services/:id',
+            canDeactivate: [leaveForm],
+            data: { recordKey: 'id' },
             loadComponent: () =>
               import('./features/admin/service-detail.component').then((m) => m.ServiceDetailComponent)
           },
           {
             // Who may open what: each section's rule, and everyone's access.
             path: 'access',
+            canDeactivate: [leaveForm],
             loadComponent: () =>
               import('./features/admin/access.component').then((m) => m.AccessComponent)
           },

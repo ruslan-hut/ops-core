@@ -1,3 +1,4 @@
+import { AdminRead, AdminReadComponent } from './admin-read';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -18,12 +19,12 @@ import { DsPerson, DsPersonRef } from '../../../ui/primitives/person-picker.comp
  */
 @Component({
   selector: 'op-access-rule-editor',
-  imports: [DatePipe, TranslateModule, ButtonComponent, IconComponent, ModalComponent, MultiSelectComponent, PersonPickerComponent],
+  imports: [AdminReadComponent, DatePipe, TranslateModule, ButtonComponent, IconComponent, ModalComponent, MultiSelectComponent, PersonPickerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ds-modal [open]="!!section()" size="md" [confirmClose]="edited()"
+    <ds-modal #modal [open]="!!section()" size="md" [confirmClose]="edited() && !busy()"
               [ariaLabel]="section() ? ('accessSections.names.' + section()!.key | translate) : ''"
-              (closed)="closed.emit()">
+              (closed)="!busy() && closed.emit()">
       @if (section(); as s) {
         <div class="re">
           <h2 class="ds-h3 re__title">{{ 'accessSections.names.' + s.key | translate }}</h2>
@@ -64,7 +65,7 @@ import { DsPerson, DsPersonRef } from '../../../ui/primitives/person-picker.comp
               {{ 'accessSections.journal' | translate }}
             </ds-button>
             <span class="re__spacer"></span>
-            <ds-button variant="ghost" size="sm" (click)="closed.emit()" [disabled]="busy()">
+            <ds-button variant="ghost" size="sm" (click)="modal.requestClose()" [disabled]="busy()">
               {{ 'common.cancel' | translate }}
             </ds-button>
             <ds-button variant="primary" size="sm" (click)="save(s)" [disabled]="!canSave() || busy()" [loading]="busy()">
@@ -73,9 +74,10 @@ import { DsPerson, DsPersonRef } from '../../../ui/primitives/person-picker.comp
           </div>
 
           @if (logOpen()) {
-            @if (log().length === 0) {
+            <op-admin-read [read]="logRead" source="accessSections.journal" />
+            @if (logRead.state() === 'ready' && !log().length) {
               <p class="re__meta">{{ 'accessSections.journalEmpty' | translate }}</p>
-            } @else {
+            } @else if (log().length) {
               <ul class="re__log">
                 @for (row of log(); track $index) {
                   <li>
@@ -118,7 +120,8 @@ export class AccessRuleEditorComponent {
 
   protected readonly unitIds = signal<string[]>([]);
   protected readonly pickedPeople = signal<DsPersonRef[]>([]);
-  protected readonly busy = signal(false);
+  readonly busy = signal(false);
+  protected readonly logRead = new AdminRead();
   protected readonly logOpen = signal(false);
   protected readonly log = signal<SectionChange[]>([]);
 
@@ -131,6 +134,7 @@ export class AccessRuleEditorComponent {
       untracked(() => {
         this.unitIds.set(s ? s.units.filter((u) => !u.missing).map((u) => u.id) : []);
         this.pickedPeople.set(s ? s.users.filter((u) => !u.missing && u.email).map((u) => ({ email: u.email!, name: u.name || u.email! })) : []);
+        this.logRead.clear();
         this.logOpen.set(false);
         this.log.set([]);
       });
@@ -167,7 +171,7 @@ export class AccessRuleEditorComponent {
   }
 
   /** The admin changed something — what closing without saving would lose. */
-  protected readonly edited = computed(() => {
+  readonly edited = computed(() => {
     const s = this.section();
     if (!s) return false;
     const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -205,11 +209,8 @@ export class AccessRuleEditorComponent {
       return;
     }
     this.logOpen.set(true);
-    // A late answer for a section closed meanwhile must not land under another.
-    this.store.log(s.key).subscribe({
-      next: (rows) => { if (this.section()?.key === s.key) this.log.set(rows); },
-      error: () => this.log.set([]),
-    });
+    this.log.set([]);
+    this.logRead.load(() => this.store.log(s.key), (rows) => this.log.set(rows));
   }
 
   /** A journal row in words: which units and people were added or removed. */

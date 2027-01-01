@@ -7384,6 +7384,11 @@
     "linkCopied": "Link copied.",
     "markdownCopied": "Markdown copied."
   },
+  "adminRead": {
+    "failed": "Could not load “{source}”.",
+    "incomplete": "Some checks could not be completed. Refresh to try again.",
+    "desktop": "Use a computer to create an account."
+  },
   "adminOverview": {
     "title": "System status",
     "loadedAt": "Updated at {at}",

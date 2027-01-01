@@ -1,3 +1,4 @@
+import { AdminRead, AdminReadComponent } from './admin-read';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -28,7 +29,7 @@ import { AutoLine, GrantKey, HistoryLine, ManualSwitch, autoLines, historyLines,
  */
 @Component({
   selector: 'op-access-person-panel',
-  imports: [DatePipe, RouterLink, TranslateModule, IconComponent, ModalComponent],
+  imports: [AdminReadComponent, DatePipe, RouterLink, TranslateModule, IconComponent, ModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ds-modal [open]="!!person()" size="lg"
@@ -52,7 +53,7 @@ import { AutoLine, GrantKey, HistoryLine, ManualSwitch, autoLines, historyLines,
                 <li class="ap__row">
                   <label class="ap__switch-row">
                     <input type="checkbox" role="switch" class="ap__switch"
-                           [checked]="s.on" [disabled]="busy() === s.key"
+                           [checked]="s.on" [disabled]="busy() !== null"
                            (change)="toggle(s, $event)" />
                     <span class="ap__label">
                       <span class="ap__name">{{ name(s.key) }}</span>
@@ -99,9 +100,8 @@ import { AutoLine, GrantKey, HistoryLine, ManualSwitch, autoLines, historyLines,
 
           <section class="ap__block" aria-labelledby="ap-history">
             <h3 id="ap-history" class="ap__caption">{{ 'adminAccess.person.history.title' | translate }}</h3>
-            @if (historyFailed()) {
-              <p class="ap__muted"><ds-icon name="error" [size]="16" /> {{ 'adminAccess.person.history.failed' | translate }}</p>
-            } @else if (history().length === 0) {
+            <op-admin-read [read]="historyRead" source="adminAccess.person.history.title" />
+            @if (historyRead.state() === 'ready' && !history().length) {
               <p class="ap__muted">{{ 'adminAccess.person.history.empty' | translate }}</p>
             } @else {
               <ul class="ap__list ap__hist">
@@ -202,7 +202,7 @@ export class AccessPersonPanelComponent {
 
   protected readonly busy = signal<string | null>(null);
   private readonly rows = signal<HistoryLine[]>([]);
-  protected readonly historyFailed = signal(false);
+  protected readonly historyRead = new AdminRead();
   protected readonly history = this.rows.asReadonly();
 
   protected readonly switches = computed<ManualSwitch[]>(() => {
@@ -219,16 +219,16 @@ export class AccessPersonPanelComponent {
     // The history follows the person shown, and every stored switch.
     effect(() => {
       const p = this.person();
-      untracked(() => (p ? this.loadHistory(p.id) : this.rows.set([])));
+      untracked(() => {
+        this.rows.set([]);
+        if (p) this.loadHistory(p.id);
+        else this.historyRead.clear();
+      });
     });
   }
 
   private loadHistory(id: string): void {
-    this.historyFailed.set(false);
-    this.admin.loadAccessHistory(id).subscribe({
-      next: (rows) => this.rows.set(historyLines(rows)),
-      error: () => this.historyFailed.set(true),
-    });
+    this.historyRead.load(() => this.admin.loadAccessHistory(id), (rows) => this.rows.set(historyLines(rows)));
   }
 
   protected toggle(s: ManualSwitch, event: Event): void {
@@ -245,7 +245,7 @@ export class AccessPersonPanelComponent {
         this.busy.set(null);
         this.toast.success(this.translate.instant(on ? 'adminAccess.person.savedOn' : 'adminAccess.person.savedOff', { name: this.name(s.key) }));
         this.changed.emit();
-        this.loadHistory(p.id);
+        if (this.person()?.id === p.id) this.loadHistory(p.id);
       },
       error: () => {
         this.busy.set(null);

@@ -60,12 +60,15 @@ const LOG_CAP = 200;
         </div>
 
         <ds-section [heading]="'adminOverview.attention.title' | translate: { n: o.attention.length }">
-          @if (o.attention.length === 0) {
+          @if (incomplete()) {
+            <p role="status">{{ 'adminRead.incomplete' | translate }}</p>
+          }
+          @if (!incomplete() && o.attention.length === 0) {
             <div class="ov__calm">
               <ds-icon name="check_circle" [size]="20" />
               <span>{{ 'adminOverview.attention.none' | translate }}</span>
             </div>
-          } @else {
+          } @else if (o.attention.length) {
             <ul class="ov__list">
               @for (a of o.attention; track $index) {
                 <li>
@@ -160,6 +163,8 @@ export class AdminOverviewComponent implements OnInit {
   protected readonly loading = signal(false);
   protected readonly loadedAt = signal<Date | null>(null);
   private readonly input = signal<OverviewInput | null>(null);
+
+  protected readonly incomplete = computed(() => Object.values(this.input() ?? {}).includes(null));
 
   protected readonly overview = computed(() => {
     const input = this.input();

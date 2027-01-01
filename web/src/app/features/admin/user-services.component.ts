@@ -1,7 +1,6 @@
+import { AdminRead, AdminReadComponent } from './admin-read';
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { catchError, of, switchMap } from 'rxjs';
+import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
@@ -10,12 +9,13 @@ import { CardComponent, SectionComponent } from '../../../ui';
 
 /** A person's access to services, on their admin card: each service with the
  *  role they have there. Granting and revoking happen on the service's card,
- *  where the roles are. A failed read hides the block. */
+ *  where the roles are. */
 @Component({
   selector: 'op-user-services',
-  imports: [DatePipe, RouterLink, TranslateModule, CardComponent, SectionComponent],
+  imports: [AdminReadComponent, DatePipe, RouterLink, TranslateModule, CardComponent, SectionComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <op-admin-read [read]="read" source="adminServices.userSection" />
     @if (grants(); as list) {
       <ds-section [heading]="'adminServices.userSection' | translate">
         <ds-card padding="md">
@@ -49,12 +49,18 @@ export class UserServicesComponent {
 
   private readonly store = inject(ServiceAccessStore);
   private readonly translate = inject(TranslateService);
-  protected readonly grants = toSignal(
-    toObservable(this.userId).pipe(
-      switchMap((id) => this.store.userGrants(id).pipe(catchError(() => of(null)))),
-    ),
-    { initialValue: null },
-  );
+  protected readonly read = new AdminRead();
+  protected readonly grants = signal<UserServiceGrant[] | null>(null);
+
+  constructor() {
+    effect(() => {
+      const id = this.userId();
+      untracked(() => {
+        this.grants.set(null);
+        this.read.load(() => this.store.userGrants(id), (list) => this.grants.set(list));
+      });
+    });
+  }
 
   protected role(g: UserServiceGrant): string {
     return roleName(g.roles ?? [], g.role, this.translate.currentLang);
