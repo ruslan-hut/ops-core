@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, linkedSignal, signal } from '@angular/core';
+import { Observable } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -17,7 +18,7 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { PageComponent } from '../../../ui/primitives/page.component';
 import { BadgeComponent } from '../../../ui/primitives/badge.component';
-import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
+import { SegComponent } from '../../../ui/primitives/seg.component';
 import { SelectComponent, DsSelectOption } from '../../../ui/primitives/select.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
@@ -25,7 +26,7 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
 
 const KIND_ORDER = ['process', 'subprocess', 'task', 'position', 'employee', 'document', 'concept', 'direction', 'defect', 'edge'];
 const STATES: GraphPlanState[] = ['new', 'linked', 'unchanged', 'changed', 'conflict', 'missing'];
-const MAX_RENDERED = 800;
+const PAGE_SIZE = 50;
 
 /**
  * graph.json import wizard: upload the architect's build (or pull it from
@@ -38,7 +39,7 @@ const MAX_RENDERED = 800;
  */
 @Component({
   selector: 'op-graph-import',
-  standalone: true,
+  host: { '(window:beforeunload)': 'beforeUnload($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     TranslateModule, FormsModule, RouterLink,
@@ -50,6 +51,12 @@ const MAX_RENDERED = 800;
              [back]="{ label: 'nav.graph' | translate, link: '/graph' }">
       <p class="gi__lede ds-hide-phone">{{ 'graphImport.lede' | translate }}</p>
 
+      @for (key of issues(); track key) {
+        <div class="gi__error" role="alert">
+          {{ ('graphImport.failed.' + key) | translate }}
+          <ds-button size="sm" variant="secondary" (click)="loadReference(key)">{{ 'graphImport.retry' | translate }}</ds-button>
+        </div>
+      }
       @if (store.meta(); as meta) {
         <ds-card padding="md" class="gi__current">
           <ds-icon name="history" [size]="18" />
@@ -64,9 +71,9 @@ const MAX_RENDERED = 800;
         <ds-card padding="lg">
           <div class="gi__form">
             <div class="gi__file" [dsFieldHelp]="'fieldHelp.graph.file' | translate">
-              <input #fileInput type="file" class="gi__file-input" accept=".json,application/json"
+              <input #fileInput type="file" hidden [disabled]="loading()" accept=".json,application/json"
                      [attr.aria-label]="'graphImport.source.chooseFile' | translate" (change)="onFile($event)" />
-              <ds-button variant="secondary" (click)="fileInput.click()">
+              <ds-button variant="secondary" [disabled]="loading()" (click)="fileInput.click()">
                 <ds-icon ds-button-leading name="attach_file" [size]="18" />
                 {{ 'graphImport.source.chooseFile' | translate }}
               </ds-button>
@@ -74,11 +81,11 @@ const MAX_RENDERED = 800;
               @if (file(); as f) { <span class="gi__file-name">{{ f.name }}</span> }
             </div>
             <div class="gi__actions">
-              <ds-button variant="primary" [disabled]="!file() || loading()" (click)="previewFile()">
+              <ds-button variant="primary" [disabled]="!file() || loading()" (click)="preview('file')">
                 <ds-icon ds-button-leading name="search" [size]="18" />
                 {{ 'graphImport.actions.preview' | translate }}
               </ds-button>
-              <ds-button variant="secondary" [disabled]="loading()" (click)="previewDrive()">
+              <ds-button variant="secondary" [disabled]="loading()" (click)="preview('drive')">
                 <ds-icon ds-button-leading name="cloud_download" [size]="18" />
                 {{ 'graphImport.actions.drive' | translate }}
               </ds-button>
@@ -87,12 +94,12 @@ const MAX_RENDERED = 800;
         </ds-card>
       </ds-section>
 
-      @if (loading()) {
-        <ds-card padding="lg"><div class="gi__center"><ds-icon name="hourglass_top" [size]="32" /><span>{{ 'graphImport.loading' | translate }}</span></div></ds-card>
+      @if (loading() && !plan()) {
+        <ds-card padding="lg"><div class="gi__center" role="status"><ds-icon name="hourglass_top" [size]="32" /><span>{{ 'graphImport.loading' | translate }}</span></div></ds-card>
       }
 
-      @if (errorText(); as err) {
-        <ds-card padding="md" class="gi__error"><ds-icon name="error" [size]="20" /><span>{{ err }}</span></ds-card>
+      @if (!plan() && errorText(); as err) {
+        <ds-card padding="md" class="gi__error" role="alert"><ds-icon name="error" [size]="20" /><span>{{ err }}</span></ds-card>
       }
 
       @if (result(); as res) {
@@ -103,13 +110,14 @@ const MAX_RENDERED = 800;
                 <div class="gi__stat">
                   <span class="ds-metric ds-tabular">{{ r.written }}</span>
                   <span class="ds-caption">{{ ('graphImport.kinds.' + r.key) | translate }}</span>
-                  @if (r.kept || r.deleted || r.detached) {
-                    <span class="gi__stat-sub">{{ 'graphImport.result.sub' | translate: { kept: r.kept, deleted: r.deleted, detached: r.detached } }}</span>
+                  @if (r.kept || r.deleted || r.detached || r.skipped) {
+                    <span class="gi__stat-sub">{{ 'graphImport.result.sub' | translate: { kept: r.kept, deleted: r.deleted, detached: r.detached, skipped: r.skipped } }}</span>
                   }
                 </div>
               }
             </div>
-            <p class="gi__hint">{{ 'graphImport.result.done' | translate: { built: res.passport.built } }}</p>
+            <p class="gi__hint">{{ 'graphImport.retargeted' | translate: { n: res.retargeted } }}</p>
+            <p class="gi__hint" role="status">{{ 'graphImport.result.done' | translate: { built: res.passport.built } }}</p>
             <ds-button variant="primary" size="sm" routerLink="/graph">{{ 'graphImport.toGraph' | translate }}</ds-button>
           </ds-card>
         </ds-section>
@@ -138,10 +146,13 @@ const MAX_RENDERED = 800;
             } @else {
               <p class="gi__hint">{{ 'graphImport.consistency.intro' | translate: { n: p.consistency.length } }}</p>
               <ul class="gi__mismatch">
-                @for (m of p.consistency.slice(0, 50); track $index) {
+                @for (m of p.consistency.slice(0, mismatchLimit()); track $index) {
                   <li><code>{{ m.node }}</code> · {{ m.counter }}: {{ 'graphImport.consistency.row' | translate: { build: m.build, derived: m.derived } }}</li>
                 }
               </ul>
+              @if (p.consistency.length > mismatchLimit()) {
+                <ds-button size="sm" variant="secondary" (click)="showMore()">{{ 'graphImport.more' | translate }}</ds-button>
+              }
             }
             @if (skipped().length > 0) {
               <p class="gi__hint">{{ 'graphImport.skippedEdges' | translate: { list: skipped().join(', ') } }}</p>
@@ -187,20 +198,20 @@ const MAX_RENDERED = 800;
           </div>
         </ds-section>
 
-        @if (p.unmatched.length > 0 || p.remembered.length > 0) {
+        @if (p.unmatched.length > 0 || p.remembered.length > 0 || manualMatches().length > 0) {
           <ds-section [heading]="'graphImport.unmatched.heading' | translate" [eyebrow]="'graphImport.unmatched.eyebrow' | translate">
             <ds-card padding="md">
               @if (p.unmatched.length > 0) { <p class="gi__hint">{{ 'graphImport.unmatched.intro' | translate }}</p> }
-              <ul class="gi__rows">
+              <ul class="gi__rows" [attr.inert]="loading() ? '' : null">
                 @for (u of p.unmatched; track u.kind + u.raw) {
                   <li class="gi__row">
                     <ds-badge variant="neutral">{{ ('graph.kind.' + u.kind) | translate }}</ds-badge>
                     <span class="gi__raw">{{ u.raw }}</span>
                     @if (u.kind === 'position') {
-                      <ds-select class="gi__pick" [options]="positionOptions()" [ngModel]="corrections.positions?.[u.raw] ?? ''" [clearable]="true"
+                      <ds-select class="gi__pick" [ariaLabel]="u.raw" [options]="positionOptions()" [ngModel]="corrections().positions?.[u.raw] ?? ''" [clearable]="true"
                                  [placeholder]="'graphImport.unmatched.pick' | translate" (valueChange)="setCorrection('positions', u.raw, $event)" />
                     } @else if (u.kind === 'employee') {
-                      <ds-select class="gi__pick" [options]="employeeOptions()" [ngModel]="corrections.employees?.[u.raw] ?? ''" [clearable]="true"
+                      <ds-select class="gi__pick" [ariaLabel]="u.raw" [options]="employeeOptions()" [ngModel]="corrections().employees?.[u.raw] ?? ''" [clearable]="true"
                                  [placeholder]="'graphImport.unmatched.pick' | translate" (valueChange)="setCorrection('employees', u.raw, $event)" />
                     } @else {
                       <span class="gi__hint">{{ 'graphImport.unmatched.asText' | translate }}</span>
@@ -208,21 +219,39 @@ const MAX_RENDERED = 800;
                   </li>
                 }
               </ul>
+              @if (manualMatches().length) {
+                <ul class="gi__rows" [attr.inert]="loading() ? '' : null">
+                  @for (m of manualMatches(); track m.kind + m.raw) {
+                    <li class="gi__row">
+                      <ds-badge variant="neutral">{{ ('graph.kind.' + m.kind) | translate }}</ds-badge>
+                      <span class="gi__raw">{{ m.raw }}</span>
+                      <ds-select class="gi__pick" [ariaLabel]="m.raw" [options]="m.kind === 'position' ? positionOptions() : employeeOptions()"
+                                 [ngModel]="m.id" [clearable]="true" [placeholder]="'graphImport.unmatched.pick' | translate"
+                                 (valueChange)="setCorrection(m.group, m.raw, $event, m.remembered)" />
+                    </li>
+                  }
+                </ul>
+              }
               @if (p.remembered.length > 0) {
                 <p class="gi__hint gi__sub-intro">{{ 'graphImport.unmatched.remembered.intro' | translate }}</p>
-                <ul class="gi__rows">
+                <ul class="gi__rows" [attr.inert]="loading() ? '' : null">
                   @for (r of p.remembered; track r.kind + r.raw) {
                     <li class="gi__row">
                       <ds-badge variant="neutral">{{ ('graph.kind.' + r.kind) | translate }}</ds-badge>
                       <span class="gi__raw">{{ r.raw }}</span>
                       <ds-badge variant="accent">{{ ('graphImport.unmatched.remembered.' + r.source) | translate }}</ds-badge>
-                      <ds-select class="gi__pick" [options]="r.kind === 'position' ? positionOptions() : employeeOptions()"
+                      <ds-select class="gi__pick" [ariaLabel]="r.raw" [options]="r.kind === 'position' ? positionOptions() : employeeOptions()"
                                  [ngModel]="rememberedValue(r)" [clearable]="true"
                                  [placeholder]="'graphImport.unmatched.pick' | translate"
                                  (valueChange)="setCorrection(r.kind === 'position' ? 'positions' : 'employees', r.raw, $event, true)" />
                     </li>
                   }
                 </ul>
+              }
+              @if (operation() === 'replan') {
+                @if (loading()) { <p role="status">{{ 'graphImport.loading' | translate }}</p> }
+                @if (errorText()) { <p role="alert" class="gi__error">{{ errorText() }}</p> }
+                @if (decisionsReset()) { <p role="status">{{ 'graphImport.recheck' | translate }}</p> }
               }
               <ds-button variant="secondary" size="sm" [disabled]="loading()" (click)="replan()">{{ 'graphImport.actions.replan' | translate }}</ds-button>
             </ds-card>
@@ -233,16 +262,16 @@ const MAX_RENDERED = 800;
           <ds-section [heading]="'graphImport.duplicates.heading' | translate" [eyebrow]="'graphImport.duplicates.eyebrow' | translate">
             <ds-card padding="md">
               <p class="gi__hint">{{ 'graphImport.duplicates.intro' | translate }}</p>
-              <div class="gi__bulk">
+              <div class="gi__bulk" [attr.inert]="loading() ? '' : null">
                 <ds-button variant="ghost" size="sm" (click)="dropAll(true)">{{ 'graphImport.duplicates.all' | translate }}</ds-button>
                 <ds-button variant="ghost" size="sm" [disabled]="dropRows().size === 0" (click)="dropAll(false)">{{ 'graphImport.duplicates.clear' | translate }}</ds-button>
               </div>
-              <ul class="gi__rows">
+              <ul class="gi__rows" [attr.inert]="loading() ? '' : null">
                 @for (d of p.sheetDuplicates; track d.rowId) {
                   <li class="gi__row">
                     <label class="gi__check">
                       <input type="checkbox" [checked]="dropRows().has(d.rowId)" (change)="toggleDrop(d.rowId)"
-                             [attr.aria-label]="'graphImport.duplicates.drop' | translate" />
+                             [attr.aria-label]="('graphImport.duplicates.drop' | translate) + ' ' + d.task + ' ' + d.rowId" />
                       <span class="gi__item-name">{{ d.task }}</span>
                     </label>
                     <code>{{ d.graphId }}</code>
@@ -264,12 +293,12 @@ const MAX_RENDERED = 800;
             <ds-card padding="md">
               <p class="gi__hint">{{ 'graphImport.empty.intro' | translate }}</p>
               @if (detachable().length > 0) {
-                <div class="gi__bulk">
+                <div class="gi__bulk" [attr.inert]="loading() ? '' : null">
                   <ds-button variant="ghost" size="sm" (click)="detachAll(true)">{{ 'graphImport.empty.all' | translate }}</ds-button>
                   <ds-button variant="ghost" size="sm" [disabled]="detach().size === 0" (click)="detachAll(false)">{{ 'graphImport.empty.clear' | translate }}</ds-button>
                 </div>
               }
-              <ul class="gi__rows">
+              <ul class="gi__rows" [attr.inert]="loading() ? '' : null">
                 @for (e of p.emptySubprocesses; track e.processId + e.subprocessId) {
                   <li class="gi__row">
                     @if (e.inFile) {
@@ -278,7 +307,7 @@ const MAX_RENDERED = 800;
                     } @else {
                       <label class="gi__check">
                         <input type="checkbox" [checked]="detach().has(detachKey(e))" (change)="toggleDetach(e)"
-                               [attr.aria-label]="'graphImport.empty.detach' | translate" />
+                               [attr.aria-label]="('graphImport.empty.detach' | translate) + ' ' + e.processName + ' ' + e.subprocessName" />
                         <span class="gi__item-name">{{ e.subprocessName }}</span>
                       </label>
                       <span class="gi__hint">{{ e.processName }}</span>
@@ -292,13 +321,21 @@ const MAX_RENDERED = 800;
 
         <ds-section [heading]="'graphImport.items.heading' | translate">
           <div class="gi__filters">
-            <ds-seg [options]="kindOptions()" [value]="kindFilter()" (change)="kindFilter.set($event)" [inline]="true" />
-            <ds-seg [options]="stateOptions()" [value]="stateFilter()" (change)="stateFilter.set($event)" [inline]="true" />
+            <ds-select [ariaLabel]="'graphImport.kinds.kind' | translate" [options]="kindOptions()" [ngModel]="kindFilter()" (valueChange)="kindFilter.set($event)" />
+            <ds-select [ariaLabel]="'graphImport.state' | translate" [options]="stateOptions()" [ngModel]="stateFilter()" (valueChange)="stateFilter.set($event)" />
           </div>
+          @if (truncated()) { <p class="gi__hint">{{ 'graphImport.truncated' | translate }}</p> }
+          @if (pages() > 1) {
+            <div class="gi__bulk" [attr.inert]="loading() ? '' : null">
+              <ds-button variant="secondary" size="sm" [disabled]="page() === 0" (click)="page.set(page() - 1)">{{ 'graphImport.prev' | translate }}</ds-button>
+              <span role="status">{{ page() + 1 }} / {{ pages() }}</span>
+              <ds-button variant="secondary" size="sm" [disabled]="page() + 1 >= pages()" (click)="page.set(page() + 1)">{{ 'graphImport.next' | translate }}</ds-button>
+            </div>
+          }
           @if (items().length === 0) {
             <ds-card padding="md"><p class="gi__hint">{{ 'graphImport.items.none' | translate }}</p></ds-card>
           }
-          <ul class="gi__rows">
+          <ul class="gi__rows" [attr.inert]="loading() ? '' : null">
             @for (it of items(); track it.kind + it.key) {
               <li class="gi__row gi__item">
                 <ds-badge [variant]="stateVariant(it.state)">{{ ('graphImport.states.' + it.state) | translate }}</ds-badge>
@@ -313,29 +350,35 @@ const MAX_RENDERED = 800;
                   </ul>
                 }
                 @if (it.state === 'conflict') {
-                  <ds-seg class="gi__decision" [options]="decisionOptions()" [value]="overwrite().has(it.key) ? 'file' : 'keep'"
+                  <ds-seg class="gi__decision" [ariaLabel]="it.name + ' ' + it.key" [options]="isDeletion(it) ? deletionOptions() : decisionOptions()" [value]="overwrite().has(it.key) ? 'file' : 'keep'"
                           (change)="setDecision(it.key, $event)" [inline]="true" />
                 }
               </li>
             }
           </ul>
-          @if (itemsTruncated()) { <p class="gi__hint">{{ 'graphImport.items.truncated' | translate: { n: MAX_RENDERED } }}</p> }
         </ds-section>
 
         <ds-section [heading]="'graphImport.commit.heading' | translate">
           <ds-card padding="lg">
             <div class="gi__commit">
-              <div class="gi__mode" [dsFieldHelp]="'fieldHelp.graph.mode' | translate">
+              <div class="gi__mode" [attr.inert]="loading() ? '' : null" [dsFieldHelp]="'fieldHelp.graph.mode' | translate">
                 <label class="gi__radio"><input type="radio" name="mode" value="merge" [checked]="mode() === 'merge'" (change)="mode.set('merge')" /><span>{{ 'graphImport.mode.merge' | translate }}</span></label>
                 <label class="gi__radio"><input type="radio" name="mode" value="replace" [checked]="mode() === 'replace'" (change)="mode.set('replace')" /><span>{{ 'graphImport.mode.replace' | translate }}</span></label>
                 <ds-help-tip />
               </div>
               <p class="gi__hint">{{ ('graphImport.mode.' + mode() + 'Hint') | translate }}</p>
-              <p class="gi__hint">{{ 'graphImport.commit.summary' | translate: { conflicts: totals().conflicts, overwrite: overwrite().size, missing: totals().missing } }}</p>
+              <p class="gi__hint">{{ 'graphImport.commit.summary' | translate: { conflicts: totals().conflicts, overwrite: impact().overwrite, deleted: impact().deleted, missing: totals().missing } }}</p>
               @if (dropRows().size > 0 || detach().size > 0) {
                 <p class="gi__hint">{{ 'graphImport.commit.cleanup' | translate: { rows: dropRows().size, subs: detach().size } }}</p>
               }
-              <ds-button variant="primary" [disabled]="loading()" (click)="commit()">
+              @if (decisionsReset()) { <p role="status">{{ 'graphImport.recheck' | translate }}</p> }
+              @if (pending()) {
+                <p role="status">{{ 'graphImport.pending' | translate }}</p>
+                <ds-button variant="secondary" [disabled]="loading()" (click)="replan()">{{ 'graphImport.actions.replan' | translate }}</ds-button>
+              }
+              @if (loading()) { <p role="status">{{ (operation() === 'commit' ? 'graphImport.saving' : 'graphImport.loading') | translate }}</p> }
+              @if (errorText()) { <p class="gi__error" role="alert">{{ errorText() }}</p> }
+              <ds-button variant="primary" [disabled]="loading() || pending()" (click)="commit()">
                 <ds-icon ds-button-leading name="publish" [size]="18" />
                 {{ 'graphImport.actions.commit' | translate }}
               </ds-button>
@@ -353,7 +396,7 @@ const MAX_RENDERED = 800;
     .gi__ok { color: var(--status-done-fg); margin: 0; }
     .gi__form { display: flex; flex-direction: column; gap: .75rem; }
     .gi__file { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-    .gi__file-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .gi__file-name, .gi__raw, .gi__fields, .gi__mismatch, code { overflow-wrap: anywhere; min-width: 0; }
     .gi__file-name { color: var(--text-secondary); font-size: .875rem; }
     .gi__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     .gi__center { display: flex; flex-direction: column; align-items: center; gap: .5rem; color: var(--text-muted); }
@@ -373,23 +416,24 @@ const MAX_RENDERED = 800;
     .gi__row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; padding: .5rem .6rem; border: 1px solid var(--border-subtle);
                border-radius: var(--radius-sm, 4px); background: var(--surface-raised); font-size: .875rem; }
     .gi__raw { font-weight: 500; }
-    .gi__pick { min-width: 16rem; flex: 1; }
+    .gi__pick { min-width: min(16rem, 100%); flex: 1; }
     .gi__item-name { font-weight: 500; overflow-wrap: anywhere; }
     .gi__fields { width: 100%; margin: 0; padding-left: 1rem; font-size: .8rem; color: var(--text-secondary); }
     .gi__portal { color: var(--text-muted); }
     .gi__file-val { color: var(--text-primary); }
     .gi__decision { width: 100%; }
     .gi__sub-intro { margin: .75rem 0 .375rem; }
-    .gi__bulk { display: flex; flex-wrap: wrap; gap: .25rem; margin: .5rem 0; }
+    .gi__bulk { align-items: center; display: flex; flex-wrap: wrap; gap: .25rem; margin: .5rem 0; }
     .gi__check { display: inline-flex; align-items: center; gap: .5rem; cursor: pointer; min-height: 32px; }
     .gi__check input { accent-color: var(--accent); }
     .gi__dup { width: 100%; display: grid; grid-template-columns: auto 1fr; gap: .125rem .625rem; margin: 0; font-size: .8125rem; color: var(--text-secondary); }
     .gi__dup dt { color: var(--text-muted); }
     .gi__dup dd { margin: 0; overflow-wrap: anywhere; }
+    .gi__filters ds-select { flex: 1 1 14rem; }
     .gi__filters { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .5rem; }
     .gi__commit { display: flex; flex-direction: column; gap: .5rem; align-items: flex-start; }
     .gi__mode { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
-    .gi__radio { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+    .gi__radio { min-height: 40px; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
     @media (min-width: 768px) {
       .gi__desktop { display: block; }
       .gi__mobile { display: none; }
@@ -405,11 +449,9 @@ export class GraphImportComponent implements OnInit {
   private readonly toast = inject(ToastService);
   private readonly confirm = inject(ConfirmService);
 
-  protected readonly MAX_RENDERED = MAX_RENDERED;
   protected readonly states = STATES;
   protected readonly file = signal<File | null>(null);
   protected readonly loading = signal(false);
-  protected readonly errorText = signal('');
   protected readonly plan = signal<GraphPlan | null>(null);
   protected readonly result = signal<GraphImportResult | null>(null);
   protected readonly mode = signal<'merge' | 'replace'>('merge');
@@ -418,12 +460,49 @@ export class GraphImportComponent implements OnInit {
   protected readonly stateFilter = signal('attention');
   protected readonly dropRows = signal<Set<string>>(new Set());
   protected readonly detach = signal<Set<string>>(new Set());
-  protected corrections: GraphCorrections = {};
+  protected readonly pending = signal(false);
+  protected readonly decisionsReset = signal(false);
+  protected readonly corrections = signal<GraphCorrections>({});
+  protected readonly issues = signal<string[]>([]);
+  protected readonly operation = signal<'preview' | 'replan' | 'commit'>('preview');
+  protected readonly failure = signal<{ code: string; details?: Record<string, string> } | null>(null);
+  protected readonly errorText = computed(() => {
+    this.i18n.lang();
+    const error = this.failure();
+    if (!error) return '';
+    const key = 'graphImport.error.' + error.code;
+    const message = this.translate.instant(key, error.details);
+    return message === key ? this.translate.instant('common.error') : message;
+  });
 
   ngOnInit(): void {
-    this.store.loadMeta().subscribe({ error: () => {} });
-    this.org.ensureLoaded().subscribe({ error: () => {} });
-    this.users.load().subscribe({ error: () => {} });
+    this.loadReference('meta');
+    this.loadReference('positions');
+    this.loadReference('employees');
+  }
+
+  protected loadReference(key: string): void {
+    this.issues.update(keys => keys.filter(k => k !== key));
+    const request: Observable<unknown> = key === 'meta' ? this.store.loadMeta()
+      : key === 'positions' ? this.org.ensureLoaded() : this.users.load();
+    request.subscribe({ error: err => {
+      if (key !== 'meta' || err.status !== 404) this.issues.update(keys => [...new Set([...keys, key])]);
+    } });
+  }
+
+  private dirty(): boolean {
+    return !!this.plan() && (this.mode() === 'replace' || !!this.overwrite().size ||
+      !!this.dropRows().size || !!this.detach().size ||
+      Object.values(this.corrections()).some(map => Object.keys(map).length > 0));
+  }
+
+  canLeave(): boolean | Promise<boolean> {
+    if (this.loading() && this.operation() === 'commit') return false;
+    return !this.dirty() || this.confirm.ask({ message: this.translate.instant('graphImport.discard'), danger: true });
+  }
+
+  protected beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.dirty() || (this.loading() && this.operation() === 'commit')) event.preventDefault();
   }
 
   protected readonly positionOptions = computed<DsSelectOption[]>(() =>
@@ -440,6 +519,18 @@ export class GraphImportComponent implements OnInit {
     return KIND_ORDER.filter((k) => p.kinds[k]).map((k) => ({ kind: k, plan: p.kinds[k] }));
   });
 
+  protected readonly truncated = computed(() => this.kindRows().some(k => k.plan.truncated));
+  private readonly rememberedKeys = new Set<string>();
+  protected readonly manualMatches = computed(() => {
+    const p = this.plan();
+    const visible = new Set([...(p?.unmatched ?? []), ...(p?.remembered ?? [])].map(m => m.kind + m.raw));
+    return (['positions', 'employees'] as const).flatMap(group => {
+      const kind = group === 'positions' ? 'position' : 'employee';
+      return Object.entries(this.corrections()[group] ?? {}).filter(([raw]) => !visible.has(kind + raw))
+        .map(([raw, id]) => ({ group, kind, raw, id, remembered: this.rememberedKeys.has(group + raw) }));
+    });
+  });
+
   protected readonly totals = computed(() => {
     let conflicts = 0, missing = 0;
     for (const k of this.kindRows()) { conflicts += k.plan.conflicts; missing += k.plan.missing; }
@@ -448,12 +539,12 @@ export class GraphImportComponent implements OnInit {
 
   protected readonly skipped = computed(() => Object.entries(this.plan()?.skippedEdges ?? {}).map(([k, v]) => `${k}: ${v}`));
 
-  protected readonly kindOptions = computed<DsSegOption[]>(() => {
+  protected readonly kindOptions = computed<DsSelectOption[]>(() => {
     this.i18n.lang();
     return [{ value: 'all', label: this.translate.instant('common.all') }, ...this.kindRows().map((k) => ({ value: k.kind, label: this.translate.instant('graphImport.kinds.' + k.kind) }))];
   });
 
-  protected readonly stateOptions = computed<DsSegOption[]>(() => {
+  protected readonly stateOptions = computed<DsSelectOption[]>(() => {
     this.i18n.lang();
     return [
       { value: 'attention', label: this.translate.instant('graphImport.states.attention') },
@@ -461,7 +552,7 @@ export class GraphImportComponent implements OnInit {
     ];
   });
 
-  protected readonly decisionOptions = computed<DsSegOption[]>(() => {
+  protected readonly decisionOptions = computed(() => {
     this.i18n.lang();
     return [
       { value: 'keep', label: this.translate.instant('graphImport.decision.keep') },
@@ -487,8 +578,14 @@ export class GraphImportComponent implements OnInit {
       (state === 'attention' ? (it.state === 'conflict' || it.state === 'missing' || it.state === 'changed') : it.state === state));
   });
 
-  protected readonly items = computed(() => this.filtered().slice(0, MAX_RENDERED));
-  protected readonly itemsTruncated = computed(() => this.filtered().length > MAX_RENDERED);
+  protected readonly page = linkedSignal(() => { this.filtered(); return 0; });
+  protected readonly pages = computed(() => Math.ceil(this.filtered().length / PAGE_SIZE));
+  protected readonly items = computed(() => this.filtered().slice(this.page() * PAGE_SIZE, (this.page() + 1) * PAGE_SIZE));
+  protected readonly mismatchLimit = linkedSignal(() => { this.plan(); return PAGE_SIZE; });
+  protected showMore(): void { this.mismatchLimit.update(n => n + PAGE_SIZE); }
+  protected readonly deletionOptions = computed(() => [
+    this.decisionOptions()[0], { value: 'file', label: this.translate.instant('graphImport.remove') },
+  ]);
 
   protected count(k: GraphKindPlan, s: GraphPlanState): number {
     switch (s) {
@@ -511,35 +608,53 @@ export class GraphImportComponent implements OnInit {
     }
   }
 
-  protected resultRows(res: GraphImportResult): { key: string; written: number; kept: number; deleted: number; detached: number }[] {
+  protected resultRows(res: GraphImportResult) {
     const keys = ['nodes', 'rows', 'documents', 'concepts', 'directions', 'defects', 'edges'] as const;
-    return keys.map((k) => ({ key: k, written: res[k].written, kept: res[k].kept, deleted: res[k].deleted, detached: res[k].detached }));
+    return keys.map((k) => ({ key: k, ...res[k] }));
   }
 
-  protected onFile(ev: Event): void {
-    const input = ev.target as HTMLInputElement;
-    this.file.set(input.files?.[0] ?? null);
+  private resetPlan(): void {
     this.plan.set(null);
+    this.mode.set('merge');
+    this.rememberedKeys.clear();
+    this.corrections.set({});
+    this.pending.set(false);
+    this.decisionsReset.set(false);
+    this.overwrite.set(new Set());
+    this.dropRows.set(new Set());
+    this.detach.set(new Set());
+    this.kindFilter.set('all');
+    this.stateFilter.set('attention');
+  }
+
+  protected async onFile(ev: Event): Promise<void> {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.loading() || (this.dirty() && !await this.canLeave())) return;
+    this.resetPlan();
+    this.file.set(file);
     this.result.set(null);
+    this.failure.set(null);
   }
 
-  protected previewFile(): void {
-    const f = this.file();
-    if (!f) return;
-    this.start();
-    this.store.previewFile(f).subscribe({ next: (p) => this.applyPlan(p), error: (err) => this.fail(err) });
-  }
-
-  protected previewDrive(): void {
-    this.start();
-    this.store.previewDrive().subscribe({ next: (p) => this.applyPlan(p), error: (err) => this.fail(err) });
+  protected async preview(source: 'file' | 'drive'): Promise<void> {
+    const file = source === 'file' ? this.file() : null;
+    if (this.loading() || (source === 'file' && !file) || (this.dirty() && !await this.canLeave())) return;
+    this.resetPlan();
+    this.file.set(file);
+    this.start('preview');
+    const request = file ? this.store.previewFile(file) : this.store.previewDrive();
+    request.subscribe({ next: p => this.applyPlan(p), error: err => this.fail(err) });
   }
 
   protected replan(): void {
     const p = this.plan();
-    if (!p) return;
-    this.start();
-    this.store.replan(p.sessionId, this.corrections).subscribe({ next: (np) => this.applyPlan(np), error: (err) => this.fail(err) });
+    if (!p || this.loading()) return;
+    this.start('replan');
+    this.store.replan(p.sessionId, this.corrections()).subscribe({
+      next: np => this.applyPlan(np), error: err => this.fail(err),
+    });
   }
 
   /**
@@ -547,15 +662,16 @@ export class GraphImportComponent implements OnInit {
    * sent as an empty id, which tells the server to forget it.
    */
   protected setCorrection(kind: 'positions' | 'employees', raw: string, value: string, remembered = false): void {
-    const map = { ...(this.corrections[kind] ?? {}) };
+    const map = { ...(this.corrections()[kind] ?? {}) };
     if (value) map[raw] = value;
-    else if (remembered) map[raw] = '';
+    else if (remembered || this.rememberedKeys.has(kind + raw)) map[raw] = '';
     else delete map[raw];
-    this.corrections = { ...this.corrections, [kind]: map };
+    this.corrections.update(current => ({ ...current, [kind]: map }));
+    this.pending.set(true);
   }
 
   protected rememberedValue(r: GraphRemembered): string {
-    const map = this.corrections[r.kind === 'position' ? 'positions' : 'employees'] ?? {};
+    const map = this.corrections()[r.kind === 'position' ? 'positions' : 'employees'] ?? {};
     return r.raw in map ? map[r.raw] : r.id;
   }
 
@@ -590,17 +706,36 @@ export class GraphImportComponent implements OnInit {
     this.overwrite.set(next);
   }
 
+  protected isDeletion(it: GraphPlanItem): boolean {
+    return !!it.fields?.some(f => f.name === 'presence' && f.file === 'absent');
+  }
+
+  protected readonly impact = computed(() => {
+    const replace = this.mode() === 'replace';
+    const kinds = this.plan()?.kinds;
+    const drops = this.allItems().filter(it => it.state === 'conflict' && this.overwrite().has(it.key) && this.isDeletion(it)).length;
+    return {
+      overwrite: this.overwrite().size - drops,
+      deleted: drops + (replace ? (kinds?.['edge']?.missing ?? 0) + (kinds?.['defect']?.missing ?? 0) : 0),
+      detached: replace ? kinds?.['task']?.missing ?? 0 : 0,
+      rows: this.dropRows().size, subs: this.detach().size,
+      forgotten: Object.values(this.corrections()).reduce((n, map) => n + Object.values(map).filter(v => !v).length, 0),
+    };
+  });
+
   protected async commit(): Promise<void> {
     const p = this.plan();
-    if (!p) return;
-    if (this.mode() === 'replace' || this.overwrite().size > 0 || this.dropRows().size > 0 || this.detach().size > 0) {
-      const ok = await this.confirm.ask({ message: this.translate.instant('graphImport.confirm.commit'), danger: true });
-      if (!ok) return;
+    if (!p || this.loading() || this.pending()) return;
+    const impact = this.impact();
+    if (this.mode() === 'replace' || Object.values(impact).some(Boolean)) {
+      const message = this.translate.instant('graphImport.confirm.commit', impact);
+      if (!await this.confirm.ask({ message, danger: true }) || p !== this.plan() ||
+          impact !== this.impact() || this.pending() || this.loading()) return;
     }
-    this.start();
+    this.start('commit');
     this.store.commit({
       sessionId: p.sessionId, mode: this.mode(), overwrite: Array.from(this.overwrite()),
-      deleteMissing: this.mode() === 'replace', corrections: this.corrections,
+      deleteMissing: this.mode() === 'replace', corrections: this.corrections(),
       dropRows: Array.from(this.dropRows()),
       detach: Array.from(this.detach()).map((k) => {
         const [process, subprocess] = k.split('|');
@@ -610,42 +745,46 @@ export class GraphImportComponent implements OnInit {
       next: (res) => {
         this.loading.set(false);
         this.result.set(res);
-        this.plan.set(null);
-        this.overwrite.set(new Set());
-        this.dropRows.set(new Set());
-        this.detach.set(new Set());
-        this.corrections = {};
+        this.resetPlan();
         this.toast.success(this.translate.instant('graphImport.toast.done'));
-        this.store.loadMeta().subscribe({ error: () => {} });
+        this.loadReference('meta');
       },
       error: (err) => this.fail(err),
     });
   }
 
-  private start(): void {
+  private start(operation: 'preview' | 'replan' | 'commit'): void {
+    this.operation.set(operation);
     this.loading.set(true);
-    this.errorText.set('');
+    this.failure.set(null);
     this.result.set(null);
   }
 
   private applyPlan(p: GraphPlan): void {
-    this.loading.set(false);
+    const previous = this.plan();
+    if (previous && previous.sessionId !== p.sessionId) this.resetPlan();
+    const selected = this.overwrite();
+    const reviewed = new Map(this.allItems().filter(it => selected.has(it.key)).map(it => [it.key, JSON.stringify(it)]));
+    for (const r of p.remembered) this.rememberedKeys.add((r.kind === 'position' ? 'positions' : 'employees') + r.raw);
     this.plan.set(p);
-    this.overwrite.set(new Set());
-    // Keep only the checks the new plan still offers.
-    const dups = new Set(p.sheetDuplicates.map((d) => d.rowId));
-    this.dropRows.set(new Set(Array.from(this.dropRows()).filter((id) => dups.has(id))));
-    const subs = new Set(p.emptySubprocesses.filter((e) => !e.inFile).map((e) => this.detachKey(e)));
-    this.detach.set(new Set(Array.from(this.detach()).filter((k) => subs.has(k))));
+    const retained = new Set(this.allItems().filter(it => it.state === 'conflict' &&
+      reviewed.get(it.key) === JSON.stringify(it)).map(it => it.key));
+    this.decisionsReset.set(retained.size !== selected.size);
+    this.overwrite.set(retained);
+    const dups = new Set(p.sheetDuplicates.map(d => d.rowId));
+    this.dropRows.update(ids => new Set([...ids].filter(id => dups.has(id))));
+    const subs = new Set(this.detachable().map(e => this.detachKey(e)));
+    this.detach.update(keys => new Set([...keys].filter(k => subs.has(k))));
+    if (!p.kinds[this.kindFilter()] || this.decisionsReset()) this.kindFilter.set('all');
     this.stateFilter.set('attention');
+    this.pending.set(false);
+    this.loading.set(false);
   }
 
   private fail(err: unknown): void {
     this.loading.set(false);
-    const e = err as { error?: { error?: string; code?: string; details?: { got?: string; want?: string } } };
-    const code = e?.error?.code ?? '';
-    const key = 'graphImport.error.' + code;
-    const t = this.translate.instant(key, e?.error?.details ?? {});
-    this.errorText.set(t !== key ? t : (e?.error?.error ?? this.translate.instant('common.error')));
+    const error = (err as { error?: { code?: string; details?: Record<string, string> } })?.error;
+    if (error?.code === 'session_expired') this.resetPlan();
+    this.failure.set({ code: error?.code ?? '', details: error?.details });
   }
 }

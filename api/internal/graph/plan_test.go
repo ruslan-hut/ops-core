@@ -14,6 +14,36 @@ import (
 
 var t0 = time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
 
+func TestConflictBeyondPreviewLimit(t *testing.T) {
+	p := planner{plan: &Plan{Kinds: map[string]KindPlan{}}}
+	for i := 0; i <= maxPlanItems; i++ {
+		p.add(KindDefect, Item{State: StateNew})
+	}
+	p.add(KindDefect, Item{State: StateConflict})
+	k := p.plan.Kinds[KindDefect]
+	if !k.Truncated || k.New != maxPlanItems+1 || len(k.Items) != maxPlanItems+1 || k.Items[maxPlanItems].State != StateConflict {
+		t.Fatal("late conflict missing from truncated preview")
+	}
+}
+
+func TestAbsentDefectDecision(t *testing.T) {
+	for _, d := range []Defect{
+		{ID: "DFgone", Audit: Audit{Source: SourceImport}, Text: "old", Status: DefectResolved},
+		{ID: "DFgone", Audit: Audit{Source: SourceImport, LocalEdit: true}, Text: "old"},
+	} {
+		p := planner{file: &File{}, snap: Snapshot{Defects: []Defect{d}}}
+		p.plan = &Plan{Kinds: map[string]KindPlan{}}
+		p.res = &Resolution{}
+		p.defects()
+		if len(p.res.Defects) != 1 || !p.res.Defects[0].dropConflict(true) || p.res.Defects[0].dropConflict(false) {
+			t.Fatalf("unexpected decisions for %+v", d)
+		}
+		if (DefectRes{State: StateConflict, Kept: &d}).dropConflict(true) {
+			t.Fatal("a present conflict must be overwritten, not dropped")
+		}
+	}
+}
+
 func loadMini(t *testing.T) *File {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "mini_graph.json"))

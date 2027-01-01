@@ -348,6 +348,7 @@ export const routes: Routes = [
       // one route covers /graph and /graph/:key (graphMatcher).
       {
         path: 'graph/import',
+        canDeactivate: [leaveForm],
         canActivate: [sectionGuard('knowledge_graph'), graphEditorGuard],
         data: { hideFab: true },
         loadComponent: () =>

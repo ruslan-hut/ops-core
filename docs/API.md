@@ -5253,7 +5253,9 @@ Reply (the plan): `{ sessionId, passport, previous?, kinds: { process |
 subprocess | task | position | employee | document | concept | direction |
 defect | edge → { new, linked, unchanged, changed, conflicts, missing,
 items[], truncated? } }, consistency[], unmatched[], remembered[],
-sheetDuplicates[], emptySubprocesses[], skippedEdges? }`. Item
+sheetDuplicates[], emptySubprocesses[], skippedEdges? }`. Each kind includes
+the first 5000 items and all subsequent conflicts. `truncated` indicates
+omitted non-conflict rows. Counts cover the full plan. Item
 states: `new` (not in the portal), `linked` (an existing record matched for
 the first time — gets its pipeline id and import stamp), `unchanged`,
 `changed` (the file differs, the portal did not edit since the last
@@ -5288,6 +5290,8 @@ nodes, matrix rows (`graph_task_id`, `source_row`), documents (link-only
 records created for unknown addresses, graph cards set), concepts,
 directions, defects, edges, the id map, `graph_meta`, one history row.
 Conflicts take the portal's version unless their key is in `overwrite`.
+For an imported edge or defect absent from the file and in conflict
+(`presence` changes to `absent`), selecting the file deletes it even in merge mode.
 `replace` (or `deleteMissing`) removes imported edges/defects the file no
 longer lists and detaches rows from vanished task ids. `dropRows` deletes
 the listed sheet duplicates (edges on the row's task key move to the graph

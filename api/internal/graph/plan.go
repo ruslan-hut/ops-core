@@ -118,8 +118,7 @@ type Plan struct {
 	EmptySubprocesses []EmptySubprocess `json:"emptySubprocesses"`
 }
 
-// maxPlanItems caps the items the wizard receives per kind; counts stay
-// exact, the list is what gets truncated.
+// maxPlanItems limits the preview per kind, except for actionable conflicts.
 const maxPlanItems = 5000
 
 // Resolution is the plan's write side: everything apply needs, resolved
@@ -195,6 +194,11 @@ type DefectRes struct {
 	Defect Defect
 	State  string
 	Kept   *Defect
+}
+
+// A conflict has a separate portal copy only when the file contains the defect.
+func (d DefectRes) dropConflict(overwrite bool) bool {
+	return d.State == StateConflict && overwrite && d.Kept == nil
 }
 
 type EdgeRes struct {
@@ -351,7 +355,7 @@ func (p *planner) add(kind string, it Item) {
 	case StateMissing:
 		kp.Missing++
 	}
-	if len(kp.Items) < maxPlanItems {
+	if len(kp.Items) < maxPlanItems || it.State == StateConflict {
 		kp.Items = append(kp.Items, it)
 	} else {
 		kp.Truncated = true

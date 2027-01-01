@@ -313,14 +313,10 @@ func Apply(ctx context.Context, res *Resolution, dec Decisions, deps Deps, actor
 			defects = append(defects, dr.Defect)
 			out.Defects.Skipped++
 		case StateConflict:
-			if overwrite[dr.Defect.ID] {
-				if dr.Kept != nil && dr.Kept.Status == DefectResolved && len(dr.Kept.Procs) == 0 && dr.Defect.Text == "" {
-					// Conflict of the "missing but resolved" shape: overwrite
-					// means drop it along with the file.
-					dropDefects = append(dropDefects, dr.Defect.ID)
-					out.Defects.Deleted++
-					continue
-				}
+			if dr.dropConflict(overwrite[dr.Defect.ID]) {
+				dropDefects = append(dropDefects, dr.Defect.ID)
+				out.Defects.Deleted++
+			} else if overwrite[dr.Defect.ID] {
 				defects = append(defects, dr.Defect)
 				out.Defects.Written++
 			} else if dr.Kept != nil {

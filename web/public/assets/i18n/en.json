@@ -4750,6 +4750,7 @@
     }
   },
   "graphImport": {
+    "truncated": "Some rows were omitted due to plan size. All conflicts are available.",
     "title": "Graph import",
     "lede": "The architect's graph.json build comes in as a reviewed diff: what is new, what changed, where the portal edited after the last import. After the import the portal holds the truth.",
     "toGraph": "To the graph",
@@ -4768,7 +4769,7 @@
     "loading": "Reading the file and comparing with the portal…",
     "result": {
       "heading": "Result",
-      "sub": "kept {kept} · deleted {deleted} · detached {detached}",
+      "sub": "kept {kept} · deleted {deleted} · detached {detached} · skipped {skipped}",
       "done": "Build {built} imported. The index refreshes in a few seconds."
     },
     "passport": {
@@ -4833,8 +4834,7 @@
     },
     "items": {
       "heading": "Records",
-      "none": "Nothing under this filter.",
-      "truncated": "The first {n} are shown. Narrow the filter to see the rest."
+      "none": "Nothing under this filter."
     },
     "decision": {
       "keep": "keep the portal",
@@ -4842,17 +4842,17 @@
     },
     "commit": {
       "heading": "Import",
-      "summary": "Conflicts {conflicts}, of them overwritten {overwrite}. Gone from the file: {missing}.",
+      "summary": "Conflicts {conflicts}. Overwrites {overwrite}. Missing {missing}. Links and defects to delete {deleted}.",
       "cleanup": "Delete Sheets rows: {rows}. Detach subprocesses: {subs}."
     },
     "mode": {
       "merge": "Merge",
       "replace": "Replace",
-      "mergeHint": "Writes what the file has; what the file lacks stays.",
+      "mergeHint": "Missing records stay unless explicitly selected for deletion.",
       "replaceHint": "Like merge, plus deletes imported links and defects the file no longer lists and detaches rows from vanished tasks."
     },
     "confirm": {
-      "commit": "Import with overwriting local edits / deletions? The action is recorded, but it cannot be undone."
+      "commit": "Apply import? Overwrite {overwrite} records, delete {deleted} links or defects and {rows} Sheets rows, detach {detached} task rows and {subs} subprocesses, and forget {forgotten} matches. This cannot be undone."
     },
     "toast": {
       "done": "Graph imported"
@@ -4887,7 +4887,23 @@
       "detach": "Detach",
       "all": "Check all",
       "clear": "Uncheck all"
-    }
+    },
+    "discard": "Discard your import decisions?",
+    "failed": {
+      "meta": "Could not load the last import.",
+      "positions": "Could not load positions.",
+      "employees": "Could not load employees."
+    },
+    "retry": "Retry",
+    "retargeted": "Retargeted keys — {n}.",
+    "more": "Show more",
+    "remove": "delete from portal",
+    "state": "Record state",
+    "prev": "Previous",
+    "next": "Next",
+    "pending": "Recompute the plan after changing matches.",
+    "recheck": "Some conflicts changed. Review those decisions again.",
+    "saving": "Importing the graph…"
   },
   "aiSettings": {
     "title": "AI & bot-guide",
