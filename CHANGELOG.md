@@ -7,6 +7,8 @@ All notable changes to OpsCore will be documented here.
 ### Added — project map screen
 
 - Projects now has a read-only map with milestones by direction, related projects and recent decisions.
+- The map opens with what needs attention: milestones out of order or overdue,
+  tasks due too late, gaps in a plan, unreviewed decisions and overloaded weeks.
 
 ### Added — project map in MCP
 

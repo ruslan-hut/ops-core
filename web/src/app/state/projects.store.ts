@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, Subject, defer, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import {
-  Project, ProjectDecision, ProjectDetail, ProjectKind, ProjectLink, ProjectMap, ProjectMilestone, ProjectMode,
+  Project, ProjectConflicts, ProjectDecision, ProjectDetail, ProjectKind, ProjectLink, ProjectMap, ProjectMilestone, ProjectMode,
   ProjectRelation, ProjectRelationType, ProjectStatus, Task, Visibility
 } from '../shared/models';
 import { TaskPage, TaskPageState } from '../shared/paged-tasks';
@@ -245,6 +245,11 @@ export class ProjectsStore {
   /** Reads the map again if anyone has asked for it. */
   refreshMap(): void {
     if (this.mapRequest) this.loadMap().subscribe({ error: () => undefined });
+  }
+
+  /** What the server finds wrong with the map. Not kept: dates and tasks age it. */
+  loadConflicts(): Observable<ProjectConflicts> {
+    return this.api.get<ProjectConflicts>('/projects/conflicts');
   }
 
   addMilestone(projectId: string, body: MilestonePayload): Observable<ProjectMilestone> {

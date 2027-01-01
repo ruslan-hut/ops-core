@@ -27,7 +27,7 @@ describe('Project plan on a project card', () => {
     TestBed.configureTestingModule({
       imports: [ProjectPlan, TranslateModule.forRoot()],
       providers: [provideRouter([]), { provide: ApiService, useValue: api },
-        { provide: TasksStore, useValue: { byId: () => undefined } },
+        { provide: TasksStore, useValue: { byId: () => undefined, tasks: () => [{}], loading: () => false } },
         { provide: PermissionService, useValue: { canEditProject: () => false } }],
     });
     const fixture = TestBed.createComponent(ProjectPlan);

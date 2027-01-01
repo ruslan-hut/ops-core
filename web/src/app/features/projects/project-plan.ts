@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, injec
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Project } from '../../shared/models';
 import { ProjectsStore } from '../../state/projects.store';
+import { TasksStore } from '../../state/tasks.store';
 import { ReadState } from './plan-block';
 import { ProjectDecisions } from './project-decisions';
 import { ProjectMilestones } from './project-milestones';
@@ -22,6 +23,7 @@ export class ProjectPlan implements OnInit {
   readonly project = input.required<Project>();
   readonly editable = input.required<boolean>();
   private readonly store = inject(ProjectsStore);
+  private readonly tasks = inject(TasksStore);
   private readonly destroyRef = inject(DestroyRef);
   readonly state = signal<ReadState>('loading');
   readonly current = computed(() => this.store.map()?.projects.find(p => p.id === this.project().id)
@@ -49,6 +51,8 @@ export class ProjectPlan implements OnInit {
       }
     });
     this.load();
+    // The linked tasks are named from the list. Without it they show their references.
+    if (!this.tasks.tasks().length && !this.tasks.loading()) this.tasks.load().subscribe({ error: () => undefined });
   }
 
   load(): void {

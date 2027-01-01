@@ -3,8 +3,9 @@ import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule } from '@ngx-translate/core';
 import { ButtonComponent, InputComponent } from '../../../ui';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { ProjectMilestone } from '../../shared/models';
-import { PlanBlock, PlanBlockView } from './plan-block';
+import { PlanActions, PlanBlock, PlanBlockView } from './plan-block';
 import { PlanTasks } from './plan-tasks';
 
 type Draft = ProjectMilestone & { taskIds: string[] };
@@ -12,7 +13,8 @@ type Draft = ProjectMilestone & { taskIds: string[] };
 @Component({
   selector: 'op-project-milestones',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, FormsModule, TranslateModule, ButtonComponent, InputComponent, PlanBlockView, PlanTasks],
+  imports: [NgTemplateOutlet, FormsModule, TranslateModule, LiveDatePipe, ButtonComponent, InputComponent, PlanActions,
+    PlanBlockView, PlanTasks],
   styleUrl: './plan-block.css',
   template: `
     <op-plan-block [block]="this" [dirty]="dirty()" heading="projects.plan.milestones" addLabel="projects.plan.addMilestone"
@@ -32,7 +34,7 @@ type Draft = ProjectMilestone & { taskIds: string[] };
       }
       <ng-template #row let-m>
         <article>
-          <time class="ds-caption ds-tabular">{{ m.date.slice(0, 10) }}</time>
+          <time class="ds-caption ds-tabular">{{ m.date.slice(0, 10) | date:'d MMM y' }}</time>
           <strong>{{ m.title }}</strong>
           <op-plan-tasks [ids]="m.taskIds ?? []" [hiddenCount]="m.hiddenTasks" />
           @if (editable()) {
@@ -40,11 +42,9 @@ type Draft = ProjectMilestone & { taskIds: string[] };
               <ds-button size="sm" variant="secondary" [disabled]="busy()" (click)="toggle(m)">
                 {{ (m.doneAt ? 'projects.plan.reopen' : 'projects.plan.finish') | translate }}
               </ds-button>
-              <ds-button size="sm" variant="ghost" [disabled]="busy()" (click)="edit(m)">{{ 'common.edit' | translate }}</ds-button>
-              <ds-button size="sm" variant="ghost" [disabled]="busy()" (click)="remove(m.title, store.deleteMilestone(project().id, m.id))">
-                {{ 'common.delete' | translate }}
-              </ds-button>
             </div>
+            <op-plan-actions [name]="m.title" [disabled]="busy()" (edit)="edit(m)"
+                             (remove)="remove(m.title, store.deleteMilestone(project().id, m.id))" />
           }
         </article>
       </ng-template>

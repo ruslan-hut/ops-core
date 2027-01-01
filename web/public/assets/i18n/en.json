@@ -2553,6 +2553,7 @@
       "unreviewed": "Tasks not reviewed",
       "superseded": "Superseded",
       "attention": "Needs attention",
+      "conflictsError": "Could not check the map for problems.",
       "high": "High",
       "medium": "Medium",
       "low": "Low",

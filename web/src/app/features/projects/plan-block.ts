@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, Directive, computed, in
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { Observable } from 'rxjs';
-import { ButtonComponent, CardComponent, ConfirmService, ModalComponent } from '../../../ui';
+import { ButtonComponent, CardComponent, ConfirmService, IconComponent, ModalComponent } from '../../../ui';
 import { Project } from '../../shared/models';
 import { ProjectsStore } from '../../state/projects.store';
 
@@ -70,6 +70,26 @@ export abstract class MapBlock<T> extends PlanBlock<T> {
   });
   readonly others = computed(() => [...this.projects().values()].filter(p => p.id !== this.project().id)
     .map(p => ({ value: p.id, label: p.name })));
+}
+
+/** Edit and delete of one row, named after it for a screen reader. */
+@Component({
+  selector: 'op-plan-actions',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ButtonComponent, IconComponent, TranslateModule],
+  styles: [`:host { display: flex; align-items: start; }`],
+  template: `
+    <ds-button size="icon" variant="ghost" [disabled]="disabled()" [ariaLabel]="('common.edit' | translate) + ': ' + name()"
+               (click)="edit.emit()"><ds-icon name="edit" [size]="18" /></ds-button>
+    <ds-button size="icon" variant="ghost" [disabled]="disabled()" [ariaLabel]="('common.delete' | translate) + ': ' + name()"
+               (click)="remove.emit()"><ds-icon name="delete" [size]="18" /></ds-button>
+  `,
+})
+export class PlanActions {
+  readonly name = input.required<string>();
+  readonly disabled = input(false);
+  readonly edit = output<void>();
+  readonly remove = output<void>();
 }
 
 @Component({

@@ -1,6 +1,9 @@
 :host { display: block; min-width: 0; overflow-wrap: anywhere; }
 [editor] { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; }
-article { display: grid; gap: .375rem; padding-top: 1rem; }
+article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .375rem; padding-block: .875rem; }
+article + article { border-top: 1px solid var(--border-subtle); }
+article > * { grid-column: 1; }
+article > op-plan-actions { grid-area: 1 / 2 / span 2 / auto; }
 p { margin: 0; white-space: pre-wrap; max-width: 48rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .375rem; }
 summary { cursor: pointer; padding-block: .625rem; }

@@ -28,6 +28,13 @@
   }
   @if (groups().length || decisions().length) {
     <div class="canvas ds-tabular">
+      @if (conflictsFailed()) {
+        <div role="alert" class="attention">{{ 'projects.map.conflictsError' | translate }}
+          <ds-button variant="secondary" size="sm" (click)="retryConflicts()">{{ 'projects.map.retry' | translate }}</ds-button>
+        </div>
+      } @else if (conflicts()) {
+        <op-map-conflicts class="attention" [response]="conflicts()!" [map]="map()!" [only]="only()" />
+      }
       @if (groups().length && !hasMilestones()) {
         <p role="status">{{ 'projects.map.add' | translate }}</p>
       }
@@ -56,7 +63,9 @@
                       (click)="selected.set(active ? '' : p.id)">
                 @if (linked().has(p.id)) { <ds-icon name="link" [size]="16" /> }
                 <span>{{ p.name }}</span>
-                <small [class.focus]="p.mode === 'focus'">{{ ('projects.map.modes.' + modeOf(p)) | translate }}</small>
+                @if (p.mode) {
+                  <small [class.focus]="p.mode === 'focus'">{{ ('projects.map.modes.' + p.mode) | translate }}</small>
+                }
                 <ds-icon [name]="active ? 'expand_less' : 'expand_more'" [size]="16" />
               </button>
               <div class="track">
@@ -65,7 +74,7 @@
                 @for (m of p.milestones; track m.id) {
                   @let column = days().indexOf(m.date.slice(0, 10));
                   @if (column >= 0) {
-                    @let label = p.name + ', ' + m.title + ', ' + (m.date.slice(0, 10) | date) + ', ' + (('projects.map.' + status(m)) | translate);
+                    @let label = p.name + ', ' + m.title + ', ' + (m.date.slice(0, 10) | date:'d MMM y') + ', ' + (('projects.map.' + status(m)) | translate);
                     <a class="point" [class.late]="status(m) === 'late'" [class.done]="m.doneAt"
                        [style.grid-column]="column + 1" [routerLink]="['/projects', p.id]"
                        [dsTooltip]="label" [attr.aria-label]="label">
@@ -79,7 +88,7 @@
               <div class="details">
                 <a [routerLink]="['/projects', p.id]">{{ 'projects.map.open' | translate }}</a>
                 @for (m of p.milestones; track m.id) {
-                  <p>{{ m.date.slice(0, 10) | date }} · {{ m.title }} · {{ ('projects.map.' + status(m)) | translate }}</p>
+                  <p>{{ m.date.slice(0, 10) | date:'d MMM y' }} · {{ m.title }} · {{ ('projects.map.' + status(m)) | translate }}</p>
                 } @empty { <p>{{ 'projects.map.add' | translate }}</p> }
                 <h3>{{ 'projects.map.links' | translate }}</h3>
                 @for (r of relations(); track r.id) {
@@ -108,7 +117,7 @@
         <h2>{{ 'projects.map.decisions' | translate }}</h2>
         @for (d of decisions(); track d.id) {
           <article>
-            <time>{{ d.date.slice(0, 10) | date }}</time>
+            <time>{{ d.date.slice(0, 10) | date:'d MMM y' }}</time>
             <div><strong>{{ d.title }}</strong>
               @if (!d.reviewedAt) { <small>{{ 'projects.map.unreviewed' | translate }}</small> }
               @if (d.status === 'superseded') { <small>{{ 'projects.map.superseded' | translate }}</small> }

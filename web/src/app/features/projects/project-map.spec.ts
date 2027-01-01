@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { of, throwError } from 'rxjs';
@@ -7,6 +7,7 @@ import { TranslationService } from '../../core/i18n/translation.service';
 import { Project, ProjectMap } from '../../shared/models';
 import { ProjectsStore } from '../../state/projects.store';
 import { SessionStore } from '../../state/session.store';
+import { TasksStore } from '../../state/tasks.store';
 import { MapConflictsComponent } from './map-conflicts';
 import { calendarDays, groupProjects, relatedProjects } from './map-rows';
 import { ProjectMapComponent } from './project-map';
@@ -55,11 +56,16 @@ describe('Project map', () => {
       fail = false;
       return throwError(() => new Error('offline'));
     });
+    const loadConflicts = jasmine.createSpy().and.returnValue(of({ generatedAt: '', items: [
+      { severity: 'high', kind: 'milestone_late_task', projectIds: ['child'] },
+      { severity: 'low', kind: 'plan_gap', projectIds: ['root'], missing: ['milestone'] },
+    ] }));
     TestBed.configureTestingModule({
       imports: [ProjectMapComponent, TranslateModule.forRoot()],
       providers: [
         provideRouter([]),
-        { provide: ProjectsStore, useValue: { map, loadMap } },
+        { provide: ProjectsStore, useValue: { map, loadMap, loadConflicts } },
+        { provide: TasksStore, useValue: { byId: () => undefined, tasks: () => [{}], loading: () => false } },
         { provide: SessionStore, useValue: { user: () => ({ email }) } },
         { provide: TranslationService, useValue: { lang: () => 'en', t: (key: string) => key } },
       ],
@@ -68,7 +74,7 @@ describe('Project map', () => {
     spyOnProperty(TestBed.inject(ActivatedRoute).snapshot, 'queryParamMap').and.returnValue(convertToParamMap(params));
     const fixture = TestBed.createComponent(ProjectMapComponent);
     fixture.detectChanges();
-    return { fixture, map, navigate, el: fixture.nativeElement as HTMLElement };
+    return { fixture, map, navigate, loadConflicts, el: fixture.nativeElement as HTMLElement };
   }
 
   it('reads the URL, filters inherited directions and clears the URL on reset', () => {
@@ -109,15 +115,38 @@ describe('Project map', () => {
     expect(el.querySelectorAll('.agenda a').length).toBe(150);
   });
 
-  it('orders conflicts by severity', () => {
-    TestBed.configureTestingModule({ imports: [MapConflictsComponent, TranslateModule.forRoot()], providers: [provideRouter([])] });
+  it('reads conflicts after the map, narrows them by the filters and survives a failure', fakeAsync(() => {
+    const { fixture, map, loadConflicts, el } = setup();
+    map.update(m => ({ ...m, projects: [product, child] }));
+    fixture.detectChanges();
+    tick(300);
+    fixture.detectChanges();
+    expect(el.querySelectorAll('op-map-conflicts li').length).toBe(2);
+    fixture.componentInstance['apply']({ mode: 'focus' });
+    fixture.detectChanges();
+    expect(el.querySelectorAll('op-map-conflicts li').length).toBe(1);
+    loadConflicts.and.returnValue(throwError(() => new Error('offline')));
+    map.update(m => ({ ...m }));
+    fixture.detectChanges();
+    tick(300);
+    fixture.detectChanges();
+    expect(el.querySelector('[role=alert]')?.textContent).toContain('projects.map.conflictsError');
+    expect(el.querySelectorAll('.project').length).toBe(1);
+    fixture.destroy();
+  }));
+
+  it('orders conflicts by severity and names a task it has no title for by its short reference', () => {
+    TestBed.configureTestingModule({ imports: [MapConflictsComponent, TranslateModule.forRoot()],
+      providers: [provideRouter([]), { provide: TasksStore, useValue: { byId: () => undefined, tasks: () => [{}], loading: () => false } }] });
     const fixture = TestBed.createComponent(MapConflictsComponent);
     fixture.componentRef.setInput('map', { projects: [], decisions: [], relations: [] });
     fixture.componentRef.setInput('response', { generatedAt: '', items: [
       { severity: 'low', kind: 'plan_gap', projectIds: [] },
-      { severity: 'high', kind: 'milestone_order', projectIds: [] },
+      { severity: 'high', kind: 'milestone_late_task', projectIds: [], taskIds: ['T1234abcd-0000-0000-0000-000000000000'] },
     ] });
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('strong').textContent).toContain('projects.map.high');
+    const first = (fixture.nativeElement as HTMLElement).querySelector('li')!;
+    expect(first.textContent).toContain('projects.map.high');
+    expect(first.querySelector('a')?.textContent).toBe('T1234abcd');
   });
 });

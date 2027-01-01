@@ -871,6 +871,29 @@ export interface ProjectMap {
   decisions: ProjectDecision[];
 }
 
+/** One finding of GET /projects/conflicts. `milestoneIds` follow `projectIds`. */
+export interface ProjectConflict {
+  kind: 'milestone_order' | 'milestone_late_task' | 'retiring_work' | 'plan_gap' | 'decision_not_reviewed' | 'overload';
+  severity: 'high' | 'medium' | 'low';
+  projectIds: string[];
+  relationId?: string;
+  milestoneIds?: string[];
+  decisionId?: string;
+  taskIds?: string[];
+  /** Email. */
+  person?: string;
+  /** Monday, YYYY-MM-DD. */
+  weekStart?: string;
+  count?: number;
+  missing?: string[];
+}
+
+/** GET /projects/conflicts. */
+export interface ProjectConflicts {
+  items: ProjectConflict[];
+  generatedAt: string;
+}
+
 export interface Project {
   id: string;
   name: string;

@@ -5,7 +5,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { Subscription, map, switchMap, timer } from 'rxjs';
 import { ButtonComponent, DsSelectOption, SelectComponent } from '../../../ui';
 import { ApiService } from '../../core/api.service';
-import { taskRefFromQuery } from '../../shared/task-ref';
+import { shortTaskRef, taskRefFromQuery } from '../../shared/task-ref';
 import { TasksStore } from '../../state/tasks.store';
 
 type TaskOption = { id: string; title: string };
@@ -32,7 +32,7 @@ type TaskOption = { id: string; title: string };
     }
     @for (id of ids(); track id) {
       <div class="row ds-body-sm">
-        @let title = tasks.byId(id)?.title || picked.get(id) || id;
+        @let title = tasks.byId(id)?.title || picked.get(id) || shortRef(id);
         @if (editing()) {
           <span>{{ title }}</span>
           <ds-button size="sm" variant="ghost" (click)="remove(id)">{{ 'common.remove' | translate }}</ds-button>
@@ -59,6 +59,7 @@ export class PlanTasks {
   protected readonly failed = signal(false);
   protected readonly message = signal('projects.plan.search');
   protected query = '';
+  protected readonly shortRef = shortTaskRef;
 
   protected search(query: string): void {
     this.request?.unsubscribe();

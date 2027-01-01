@@ -4,8 +4,9 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { ButtonComponent, InputComponent, MultiSelectComponent, SelectComponent } from '../../../ui';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { ProjectDecision } from '../../shared/models';
-import { MapBlock, PlanBlockView } from './plan-block';
+import { MapBlock, PlanActions, PlanBlockView } from './plan-block';
 import { PlanTasks } from './plan-tasks';
 
 interface Draft {
@@ -24,7 +25,7 @@ interface Draft {
   selector: 'op-project-decisions',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [NgTemplateOutlet, FormsModule, RouterLink, TranslateModule, ButtonComponent, InputComponent,
-    MultiSelectComponent, SelectComponent, PlanBlockView, PlanTasks],
+    MultiSelectComponent, SelectComponent, LiveDatePipe, PlanActions, PlanBlockView, PlanTasks],
   styleUrl: './plan-block.css',
   template: `
     <op-plan-block [block]="this" [dirty]="dirty()" heading="projects.plan.decisions" addLabel="projects.plan.addDecision"
@@ -44,7 +45,7 @@ interface Draft {
       }
       <ng-template #row let-d>
         <article>
-          <time class="ds-caption ds-tabular">{{ d.date.slice(0, 10) }}</time>
+          <time class="ds-caption ds-tabular">{{ d.date.slice(0, 10) | date:'d MMM y' }}</time>
           <strong>{{ d.title }}</strong>
           @if (d.text) { <p>{{ d.text }}</p> }
           <div class="actions ds-body-sm">
@@ -55,7 +56,7 @@ interface Draft {
           </div>
           <op-plan-tasks [ids]="d.taskIds ?? []" [hiddenCount]="d.hiddenTasks" />
           @if (d.reviewedAt) {
-            <span class="ds-body-sm">{{ 'projects.plan.reviewed' | translate }} {{ d.reviewedAt.slice(0, 10) }} {{ d.reviewedBy }}</span>
+            <span class="ds-body-sm">{{ 'projects.plan.reviewed' | translate }} {{ d.reviewedAt | date:'d MMM y' }}, {{ d.reviewedBy }}</span>
           }
           @if (titles().get(d.supersededBy); as title) {
             <span class="ds-body-sm">{{ 'projects.plan.successor' | translate }}: {{ title }}</span>
@@ -65,11 +66,9 @@ interface Draft {
               <ds-button size="sm" variant="secondary" [disabled]="busy()" (click)="review(d)">
                 {{ (d.reviewedAt ? 'projects.plan.undoReview' : 'projects.plan.review') | translate }}
               </ds-button>
-              <ds-button size="sm" variant="ghost" [disabled]="busy()" (click)="edit(d)">{{ 'common.edit' | translate }}</ds-button>
-              <ds-button size="sm" variant="ghost" [disabled]="busy()" (click)="remove(d.title, store.deleteDecision(d.id))">
-                {{ 'common.delete' | translate }}
-              </ds-button>
             </div>
+            <op-plan-actions [name]="d.title" [disabled]="busy()" (edit)="edit(d)"
+                             (remove)="remove(d.title, store.deleteDecision(d.id))" />
           }
         </article>
       </ng-template>

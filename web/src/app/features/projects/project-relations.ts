@@ -2,19 +2,19 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
-import { ButtonComponent, InputComponent, SelectComponent } from '../../../ui';
+import { InputComponent, SelectComponent } from '../../../ui';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { PermissionService } from '../../core/permissions.service';
 import { ProjectRelation } from '../../shared/models';
 import { CreateRelationPayload } from '../../state/projects.store';
-import { MapBlock, PlanBlockView } from './plan-block';
+import { MapBlock, PlanActions, PlanBlockView } from './plan-block';
 
 type Draft = CreateRelationPayload & { id: string };
 
 @Component({
   selector: 'op-project-relations',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, TranslateModule, ButtonComponent, InputComponent, SelectComponent, PlanBlockView],
+  imports: [FormsModule, RouterLink, TranslateModule, InputComponent, SelectComponent, PlanActions, PlanBlockView],
   styleUrl: './plan-block.css',
   template: `
     <op-plan-block [block]="this" [dirty]="dirty()" heading="projects.plan.relations" addLabel="projects.plan.addRelation"
@@ -31,12 +31,8 @@ type Draft = CreateRelationPayload & { id: string };
             <span class="ds-body-sm">{{ projects().get(r.to)?.name }}: {{ to }}</span>
           }
           @if (canChange(r.from)) {
-            <div class="actions">
-              <ds-button size="sm" variant="ghost" [disabled]="busy()" (click)="edit(r)">{{ 'common.edit' | translate }}</ds-button>
-              <ds-button size="sm" variant="ghost" [disabled]="busy()" (click)="remove(r.note, store.deleteRelation(r.id))">
-                {{ 'common.delete' | translate }}
-              </ds-button>
-            </div>
+            <op-plan-actions [name]="projects().get(other)?.name ?? ''" [disabled]="busy()" (edit)="edit(r)"
+                             (remove)="remove(r.note, store.deleteRelation(r.id))" />
           }
         </article>
       } @empty {

@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
+import { EMPTY, catchError, debounceTime, filter, switchMap, tap } from 'rxjs';
 import { ButtonComponent, IconComponent, PageComponent, SegComponent, ToolbarComponent, TooltipDirective } from '../../../ui';
 import { DsFilter, DsFilterChange } from '../../../ui/toolbar-filters';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
@@ -9,20 +10,23 @@ import { TranslationService } from '../../core/i18n/translation.service';
 import { bindQueryParams } from '../../core/list-query';
 import { ProjectsStore } from '../../state/projects.store';
 import { SessionStore } from '../../state/session.store';
-import { ProjectMilestone } from '../../shared/models';
+import { TasksStore } from '../../state/tasks.store';
+import { ProjectConflicts, ProjectMilestone } from '../../shared/models';
+import { MapConflictsComponent } from './map-conflicts';
 import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './projects-view';
-import { calendarDays, dayKey, groupProjects, modeOf, modes, relatedProjects } from './map-rows';
+import { calendarDays, dayKey, groupProjects, modes, relatedProjects } from './map-rows';
 
 @Component({
   selector: 'op-project-map',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, TranslateModule, LiveDatePipe, ButtonComponent, IconComponent, PageComponent,
-    SegComponent, ToolbarComponent, TooltipDirective],
+    SegComponent, ToolbarComponent, TooltipDirective, MapConflictsComponent],
   templateUrl: './project-map.html',
   styleUrl: './project-map.css',
 })
 export class ProjectMapComponent {
   private readonly store = inject(ProjectsStore);
+  private readonly tasks = inject(TasksStore);
   private readonly session = inject(SessionStore);
   private readonly router = inject(Router);
   private readonly i18n = inject(TranslationService);
@@ -42,7 +46,6 @@ export class ProjectMapComponent {
   private readonly mode = signal('');
   private readonly mine = signal(false);
   protected readonly selected = signal('');
-  protected readonly modeOf = modeOf;
   protected readonly offset = signal(0);
   protected readonly today = signal(dayKey(new Date()));
   protected readonly days = computed(() => calendarDays(new Date(this.today() + 'T12:00:00'), this.offset()));
@@ -55,10 +58,13 @@ export class ProjectMapComponent {
   protected readonly relations = computed(() => this.visible().has(this.selected())
     ? relatedProjects(this.map()?.relations ?? [], this.selected()) : []);
   protected readonly linked = computed(() => new Set(this.relations().map(r => r.other)));
+  protected readonly only = computed(() => this.direction() || this.mode() || this.mine() ? this.visible() : null);
+  protected readonly conflicts = signal<ProjectConflicts | null>(null);
+  protected readonly conflictsFailed = signal(false);
   protected readonly decisions = computed(() => {
     const all = this.map()?.decisions ?? [];
-    const filtered = this.direction() || this.mode() || this.mine();
-    return all.filter(d => !filtered || d.projectIds.some(id => this.visible().has(id)))
+    const only = this.only();
+    return all.filter(d => !only || d.projectIds.some(id => only.has(id)))
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 10);
   });
 
@@ -83,7 +89,36 @@ export class ProjectMapComponent {
       { key: 'mode', get: this.mode, set: v => this.mode.set(v) },
       { key: 'mine', get: () => this.mine() ? '1' : '', set: v => this.mine.set(v === '1') },
     ]);
+    // Every change of the map, an event's included, can settle or raise a conflict.
+    toObservable(this.map).pipe(
+      filter(map => !!map?.projects.length),
+      debounceTime(300),
+      switchMap(() => this.readConflicts()),
+      takeUntilDestroyed(),
+    ).subscribe();
     this.load();
+  }
+
+  protected readConflicts() {
+    return this.store.loadConflicts().pipe(
+      tap(found => {
+        this.conflicts.set(found);
+        this.conflictsFailed.set(false);
+        // Tasks are named from the list. Without it they show their references.
+        if (found.items.some(c => c.taskIds?.length) && !this.tasks.tasks().length && !this.tasks.loading()) {
+          this.tasks.load().subscribe({ error: () => undefined });
+        }
+      }),
+      catchError(() => {
+        this.conflicts.set(null);
+        this.conflictsFailed.set(true);
+        return EMPTY;
+      }),
+    );
+  }
+
+  protected retryConflicts(): void {
+    this.readConflicts().pipe(takeUntilDestroyed(this.destroy)).subscribe();
   }
 
   protected load(): void {
