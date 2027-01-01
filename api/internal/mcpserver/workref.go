@@ -75,3 +75,34 @@ func (t *Tools) resolveTaskID(ctx context.Context, c *httpx.Claims, e *Envelope,
 	e.Fail(ErrBadInput, "ambiguous task reference "+ref+", pass a longer one: "+strings.Join(cands, "; "))
 	return "", false
 }
+
+func (t *Tools) dependencyIDs(ctx context.Context, c *httpx.Claims, e *Envelope, refs []string) ([]string, bool) {
+	if t.tasks == nil {
+		e.Fail(ErrUnavailable, "dependency lookup is not wired")
+		return nil, false
+	}
+	ids := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		id, ok := t.resolveTaskID(ctx, c, e, ref)
+		if !ok {
+			return nil, false
+		}
+		ids = append(ids, id)
+	}
+	return ids, true
+}
+
+func (t *Tools) splitDependencies(ctx context.Context, c *httpx.Claims, ids []string) (visible, hidden []string, err error) {
+	for _, id := range ids {
+		_, err := t.tasks.GetTask(ctx, c, id)
+		switch {
+		case err == nil:
+			visible = append(visible, id)
+		case errors.Is(err, tasks.ErrNotFound):
+			hidden = append(hidden, id)
+		default:
+			return nil, nil, err
+		}
+	}
+	return visible, hidden, nil
+}

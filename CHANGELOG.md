@@ -4,6 +4,11 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Added — MCP projects and task dependencies
+
+- Read a project brief, task summary and visible initiatives with `get_project`. Edit the brief, dates, parent product, tags and links with `update_project`.
+- Set `dependsOn` when creating or updating work tasks. Replacing the list preserves hidden dependencies and reports their count.
+
 ### Fixed — creating tasks
 
 - Quick creation carries edits to the full form without putting task text in the URL. Both forms protect unsaved edits and offer a retry when a directory fails to load.

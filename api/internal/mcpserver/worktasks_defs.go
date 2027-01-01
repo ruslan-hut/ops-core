@@ -48,6 +48,7 @@ type createWorkTaskIn struct {
 	Visibility      string   `json:"visibility,omitempty" jsonschema:"who else may read the task (read only, no rights): chiefs = every chief, all = everyone; omit for the department rule; ignored on a restricted task"`
 	Reviewer        string   `json:"reviewer,omitempty" jsonschema:"who signs the finished work off, by email or by a name that matches exactly one person; default: the caller when they head or lead whoever does it, else that person's team lead, else nobody (own, ops and agent tasks get nobody); none = closes without review"`
 	Project         string   `json:"project,omitempty" jsonschema:"project name (list_projects) — a product or an initiative; omit when none fits"`
+	DependsOn       []string `json:"dependsOn,omitempty" jsonschema:"task ids, short forms or links, omit or [] for no dependencies"`
 }
 
 type updateWorkTaskIn struct {
@@ -65,6 +66,7 @@ type updateWorkTaskIn struct {
 	Visibility      string   `json:"visibility,omitempty" jsonschema:"who else may read the task: chiefs | all | default (the department rule); whoever manages it; omit to keep"`
 	Reviewer        string   `json:"reviewer,omitempty" jsonschema:"who signs the finished work off, by email or by a name that matches exactly one person; none = no review, the doer closes it; omit to keep"`
 	Project         string   `json:"project,omitempty" jsonschema:"move the task into this project (list_projects); none detaches it; omit to keep"`
+	DependsOn       []string `json:"dependsOn,omitempty" jsonschema:"task ids, short forms or links, replace visible dependencies, [] clears them, omit to keep. Hidden dependencies stay"`
 }
 
 type moveWorkTaskIn struct {
@@ -106,14 +108,27 @@ type createProjectIn struct {
 	Restricted      bool          `json:"restricted,omitempty" jsonschema:"closed project: only its author, responsible and participants and system admins see it and its tasks, not the department or chiefs"`
 }
 
+type getProjectIn struct {
+	Project string `json:"project" jsonschema:"project slug or name from list_projects"`
+}
+
 // updateProjectIn converts to UpdateProjectIn: keep both field lists identical.
 type updateProjectIn struct {
-	Project      string   `json:"project" jsonschema:"the project: its slug, or failing that its name (list_projects)"`
-	Status       string   `json:"status,omitempty" jsonschema:"active | completed | archived; a product is never completed"`
-	Priority     string   `json:"priority,omitempty" jsonschema:"low | medium | high | critical"`
-	Responsible  []string `json:"responsible,omitempty" jsonschema:"full replacement of who leads it, by email or a name that matches exactly one person"`
-	Participants []string `json:"participants,omitempty" jsonschema:"full replacement of who is involved, same form"`
-	Restricted   *bool    `json:"restricted,omitempty" jsonschema:"open (false) or close (true) the project; its responsible or an admin only. Closing fails while a live task names someone outside its circle"`
+	Name            string        `json:"name,omitempty" jsonschema:"new display name, cannot be cleared"`
+	Description     string        `json:"description,omitempty" jsonschema:"description or none to clear"`
+	Why             string        `json:"why,omitempty" jsonschema:"purpose or none to clear"`
+	SuccessCriteria string        `json:"successCriteria,omitempty" jsonschema:"initiatives only, definition of done or none to clear"`
+	StartDate       string        `json:"startDate,omitempty" jsonschema:"initiatives only, YYYY-MM-DD or none to clear"`
+	EndDate         string        `json:"endDate,omitempty" jsonschema:"initiatives only, YYYY-MM-DD or none to clear"`
+	Product         string        `json:"product,omitempty" jsonschema:"initiatives only, product slug or name, none to detach"`
+	Tags            []string      `json:"tags,omitempty" jsonschema:"replace all tags, [] clears"`
+	Links           []ProjectLink `json:"links,omitempty" jsonschema:"replace all links, [] clears"`
+	Project         string        `json:"project" jsonschema:"the project: its slug, or failing that its name (list_projects)"`
+	Status          string        `json:"status,omitempty" jsonschema:"active | completed | archived; a product is never completed"`
+	Priority        string        `json:"priority,omitempty" jsonschema:"low | medium | high | critical"`
+	Responsible     []string      `json:"responsible,omitempty" jsonschema:"full replacement of who leads it, by email or a name that matches exactly one person"`
+	Participants    []string      `json:"participants,omitempty" jsonschema:"full replacement of who is involved, same form"`
+	Restricted      *bool         `json:"restricted,omitempty" jsonschema:"open (false) or close (true) the project; its responsible or an admin only. Closing fails while a live task names someone outside its circle"`
 }
 
 type attachFileIn struct {
@@ -216,8 +231,10 @@ func (t *Tools) workTaskDefs() []ToolDef {
 			func(ctx context.Context, in workTaskIn) Envelope { return t.GetWorkTask(ctx, in.ID) }),
 	}
 	if t.projects != nil {
-		defs = append(defs, def("list_projects", "OpsCore projects (open to every user): key, slug, name, kind, status, for an initiative its product (slug), and materials — how many project materials (list_materials) the caller may read, when there are any. A product is a standing system (a service, an app) with no end; an initiative is work with a goal and an end, optionally inside a product. The slug (or, failing that, the name) is what the project parameter of list/create/update_work_task takes. Archived projects are left out.",
-			func(ctx context.Context, _ emptyIn) Envelope { return t.ListProjects(ctx) }))
+		defs = append(defs, def("list_projects", "OpsCore projects visible to the caller: key, slug, name, kind, status, for an initiative its product (slug), and materials — how many project materials (list_materials) the caller may read, when there are any. A product is a standing system (a service, an app) with no end; an initiative is work with a goal and an end, optionally inside a product. The slug (or, failing that, the name) is what the project parameter of list/create/update_work_task takes. Archived projects are left out.",
+			func(ctx context.Context, _ emptyIn) Envelope { return t.ListProjects(ctx) }),
+			def("get_project", "Read a visible project by slug or name. Meta has its brief, priority, dates and visible parent. Sections hold summary, responsible, participants, tags and links. List shows visible initiatives of a product.",
+				func(ctx context.Context, in getProjectIn) Envelope { return t.GetProject(ctx, in.Project) }))
 	}
 	if t.directory != nil {
 		defs = append(defs, def("find_people", "OpsCore staff directory: people whose name or email contains every word of query, in any order (\"Роман\", \"хоменко\", \"роман хоменко\", part of an email) — the same search as the person pickers in the UI. Rows: email, name, position, department, assignable (whether the caller may make them responsible). Use the email in responsible / reviewer; a name there works too when it matches exactly one person. Only accounts that can sign in: someone 1C lists without an email is not here — list_employees has them.",
@@ -241,11 +258,11 @@ func (t *Tools) workTaskDefs() []ToolDef {
 	firstWrite := len(defs)
 	const writeNote = " Acts as the caller with exactly the rights they have in the OpsCore UI; replies with the task as it now stands. E-REJECTED / E-FORBIDDEN hints carry the server's reason — relay it, do not retry blindly."
 	defs = append(defs,
-		def("create_work_task", "Create a work task in draft. Needs title and a deadline (unless tagged ops). Responsible defaults to the project's, else the caller; the responsible hold the rights on the task, an author who isn't one only reads and comments. The reviewer signs the finished work off. Unless one is named it is the caller when they head or lead whoever does the work, else that person's team lead (from their own department, whatever the project); nobody on a task the caller does themselves, an ops task or an agent's, nor where there is no team lead — then the doer closes it. A subtask (parentId) is signed off by whoever holds the task it is part of. project puts it in a product or initiative by name (list_projects). A task on someone besides the caller is handed over with move_work_task → awaiting_acceptance: each of them accepts it or returns it (respond_work_task), and it reaches awaiting_start once all have accepted; until then it is the author's. A task only the caller does is released straight to awaiting_start with no acceptance; a task an agent's account files on someone is too, unless the agent asks for awaiting_acceptance explicitly (do that when the people named should be able to hand the work to someone else — after acceptance only an admin changes who does it); ops-tagged ones can go straight to in_progress."+writeNote,
+		def("create_work_task", "Create a work task in draft. dependsOn takes task ids, short forms or links. Omit or pass [] for no dependencies. Needs title and a deadline (unless tagged ops). Responsible defaults to the project's, else the caller; the responsible hold the rights on the task, an author who isn't one only reads and comments. The reviewer signs the finished work off. Unless one is named it is the caller when they head or lead whoever does the work, else that person's team lead (from their own department, whatever the project); nobody on a task the caller does themselves, an ops task or an agent's, nor where there is no team lead — then the doer closes it. A subtask (parentId) is signed off by whoever holds the task it is part of. project puts it in a product or initiative by name (list_projects). A task on someone besides the caller is handed over with move_work_task → awaiting_acceptance: each of them accepts it or returns it (respond_work_task), and it reaches awaiting_start once all have accepted; until then it is the author's. A task only the caller does is released straight to awaiting_start with no acceptance; a task an agent's account files on someone is too, unless the agent asks for awaiting_acceptance explicitly (do that when the people named should be able to hand the work to someone else — after acceptance only an admin changes who does it); ops-tagged ones can go straight to in_progress."+writeNote,
 			func(ctx context.Context, in createWorkTaskIn) Envelope {
 				return t.CreateWorkTask(ctx, CreateWorkTaskIn(in))
 			}),
-		def("update_work_task", "Change a work task's title, description, why, success criteria, priority, deadline, start date, tags, responsible, reviewer or project; omitted fields stay. Who may: everyone on the task except its participants (watchers) — its author, its responsible, its reviewer — plus the chief or a team lead over its unit or over the unit of any of its responsible, its project's responsible and admins. The responsible can't change or remove an existing reviewer. Responsible, reviewer and participants change up to and including awaiting_review; a closed or archived task only an admin edits at all. Who sees the task (restricted, visibility) stays with whoever manages it. Every change is logged with the task's status at the time and the role it was made in, and shown in get_work_task."+writeNote,
+		def("update_work_task", "Change a work task's title, description, why, success criteria, priority, deadline, start date, tags, responsible, reviewer, project or dependsOn. Omitted fields stay. dependsOn replaces visible dependencies, [] clears them. Hidden dependencies stay and numbers.hiddenDependenciesPreserved counts them. Who may: everyone on the task except its participants (watchers) — its author, its responsible, its reviewer — plus the chief or a team lead over its unit or over the unit of any of its responsible, its project's responsible and admins. The responsible can't change or remove an existing reviewer. Responsible, reviewer and participants change up to and including awaiting_review; a closed or archived task only an admin edits at all. Who sees the task (restricted, visibility) stays with whoever manages it. Every change is logged with the task's status at the time and the role it was made in, and shown in get_work_task."+writeNote,
 			func(ctx context.Context, in updateWorkTaskIn) Envelope {
 				return t.UpdateWorkTask(ctx, UpdateWorkTaskIn(in))
 			}),
@@ -322,7 +339,7 @@ func (t *Tools) workTaskDefs() []ToolDef {
 				func(ctx context.Context, in createProjectIn) Envelope {
 					return t.CreateProject(ctx, CreateProjectIn(in))
 				}),
-			def("update_project", "Change one project's status (active / completed / archived), priority, responsible or participants — only the fields given change; the people lists are full replacements. Name the project by slug (list_projects)."+writeNote,
+			def("update_project", "Update a project by slug or name. Omitted fields stay. Use none to clear description, why, successCriteria, startDate, endDate or product. Use [] to clear tags or links. Nonempty people lists replace existing lists."+writeNote,
 				func(ctx context.Context, in updateProjectIn) Envelope {
 					return t.UpdateProject(ctx, UpdateProjectIn(in))
 				}),

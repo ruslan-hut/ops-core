@@ -3,6 +3,8 @@ package mcpserver
 import (
 	"context"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -445,5 +447,50 @@ func TestLatestOpenEscalation(t *testing.T) {
 	}
 	if got := latestOpenEscalation(escs[2:]); got != "" {
 		t.Errorf("none open = %q", got)
+	}
+}
+
+func TestWorkTaskDependencies(t *testing.T) {
+	ctx := callerCtx("ops@example.com", "Ops")
+	w := newFakeWriter()
+	src := workFixture()
+	const dep = "Taabbccdd-1111-2222-3333-444444444444"
+	src.rows = append(src.rows, tasks.Task{ID: dep})
+	src.visible[dep] = true
+	tl := writeTools(w).WithTasks(src)
+	for _, ref := range []string{dep, "Taabbccdd", "https://ops.example.com/work/list?open=Taabbccdd", "https://ops.example.com/task/Taabbccdd"} {
+		e := tl.CreateWorkTask(ctx, CreateWorkTaskIn{Title: "Build", Tags: []string{"ops"}, DependsOn: []string{ref}})
+		if e.Error != "" || !slices.Equal(w.body["dependsOn"].([]string), []string{dep}) {
+			t.Fatalf("%s: %v %v", ref, e, w.body)
+		}
+	}
+	src.rows[0].DependsOn = []string{dep, "T2"}
+	if e := tl.GetWorkTask(ctx, "T1"); e.Meta["dependsOn"] != dep {
+		t.Fatalf("read: %v", e)
+	}
+	for _, id := range []string{"T2", "missing"} {
+		w.body = nil
+		if e := tl.UpdateWorkTask(ctx, UpdateWorkTaskIn{ID: "T1", DependsOn: []string{id}}); e.Error != ErrNotFound || w.body != nil {
+			t.Fatalf("unknown: %v", e)
+		}
+	}
+	for _, tc := range []struct {
+		refs, want []string
+		kept       int
+	}{
+		{[]string{"Taabbccdd"}, []string{dep, "T2"}, 1},
+		{[]string{}, []string{"T2"}, 1},
+	} {
+		e := tl.UpdateWorkTask(ctx, UpdateWorkTaskIn{ID: "T1", DependsOn: tc.refs})
+		if e.Error != "" || e.Numbers["hiddenDependenciesPreserved"] != tc.kept || !slices.Equal(w.body["dependsOn"].([]string), tc.want) {
+			t.Fatalf("replacement: %v %v", e, w.body)
+		}
+	}
+	src.rows[0].DependsOn = []string{dep}
+	if e := tl.UpdateWorkTask(ctx, UpdateWorkTaskIn{ID: "T1", DependsOn: []string{}}); e.Error != "" || !reflect.DeepEqual(w.body["dependsOn"], []string{}) {
+		t.Fatalf("clear: %v %v", e, w.body)
+	}
+	if e := tl.UpdateWorkTask(ctx, UpdateWorkTaskIn{ID: "T1", Title: "Next"}); e.Error != "" || w.body["dependsOn"] != nil {
+		t.Fatalf("omit: %v %v", e, w.body)
 	}
 }

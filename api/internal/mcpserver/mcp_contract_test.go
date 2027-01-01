@@ -72,7 +72,7 @@ func snake(s string) string {
 // shipped once (escalate_work_task, resolve_escalation_work_task, 04.12), with
 // unit tests green because they call the methods directly.
 func TestWorkTaskToolsContract(t *testing.T) {
-	tools := listTools(t, fixtureTools().WithTasks(workFixture()).WithTaskWriter(newFakeWriter(), nil))
+	tools := listTools(t, fixtureTools().WithTasks(workFixture()).WithTaskWriter(newFakeWriter(), nil).WithProjects(projectFixture()).WithProjectWriter(&fakeProjectWriter{}))
 
 	want := []string{
 		"list_work_tasks", "get_work_task",
@@ -114,6 +114,10 @@ func TestWorkTaskToolsContract(t *testing.T) {
 	for tool, props := range map[string][]string{
 		"list_work_tasks":              {"lens", "status", "due", "tag", "search", "project", "escalated", "offset"},
 		"get_work_task":                {"id"},
+		"get_project":                  {"project"},
+		"update_project":               {"project", "name", "description", "why", "successCriteria", "startDate", "endDate", "product", "links", "tags"},
+		"create_work_task":             {"dependsOn"},
+		"update_work_task":             {"dependsOn"},
 		"escalate_work_task":           {"id", "level", "reason"},
 		"resolve_escalation_work_task": {"id", "escalationId", "resolution", "deadline"},
 		"stop_timer_work_task":         {"id", "comment", "discard"},

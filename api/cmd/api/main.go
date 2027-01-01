@@ -583,13 +583,14 @@ func main() {
 		mcpTools = mcpserver.NewTools(wikiSvc, cfg.PublicURL).
 			WithLegacy(legacyTools).
 			WithGroups(func() mcpserver.Groups { return mcpserver.Groups(mcpGroups()) })
+		projectReplay := newMCPProjectWriter(projects.NewHandler(projectsRepo, taskRepo, hub).WithOrgTree(orgResolver))
 		mcpTools.WithTasks(mcpTaskAdapter{repo: taskRepo, org: orgResolver}).
-			WithProjects(mcpProjectAdapter{repo: projectsRepo}).
+			WithProjects(mcpProjectAdapter{repo: projectsRepo, routes: projectReplay.routes}).
 			WithPeople(newMCPPeopleDirectory(userH)).
 			WithEmployees(mcpEmployeeRegister{users: authRepo, org: orgResolver}).
 			WithTimeReports(newMCPTimeReports(timeReportH)).
 			WithTaskWriter(newMCPTaskWriter(taskH, authRepo), loc).
-			WithProjectWriter(newMCPProjectWriter(projects.NewHandler(projectsRepo, taskRepo, hub).WithOrgTree(orgResolver))).
+			WithProjectWriter(projectReplay).
 			WithFiles(newMCPFileStore(fileH))
 		mcpTools.WithGraphWriter(newMCPGraphWriter(graph.NewHandler(
 			graph.Deps{Catalog: respCatalogRepo, Rows: respMatrixRepo, Docs: docRepo, Graph: graphRepoForIndex},
@@ -2061,7 +2062,20 @@ func (a mcpIdentityAdapter) PostsForEmail(email string) []wikigraph.CallerPost {
 // mcpProjectAdapter satisfies mcpserver.ProjectSource from the projects repo,
 // scoped to the caller: a closed project exists only for its circle. No caller
 // in the context reads as nobody, so it fails closed.
-type mcpProjectAdapter struct{ repo *projects.Repo }
+type mcpProjectAdapter struct {
+	repo   *projects.Repo
+	routes http.Handler
+}
+
+func (a mcpProjectAdapter) GetProject(ctx context.Context, c *httpx.Claims, id string) (mcpserver.ProjectDetail, error) {
+	var p mcpserver.ProjectDetail
+	raw, err := replayREST(ctx, a.routes, c, http.MethodGet, "/projects/"+url.PathEscape(id), nil)
+	if err != nil {
+		return p, err
+	}
+	err = json.Unmarshal(raw, &p)
+	return p, err
+}
 
 func (a mcpProjectAdapter) ListProjects(ctx context.Context) ([]mcpserver.Project, error) {
 	ps, err := a.repo.List(ctx)
@@ -2232,6 +2246,7 @@ type mcpProjectWriter struct{ routes http.Handler }
 
 func newMCPProjectWriter(h *projects.Handler) mcpProjectWriter {
 	r := chi.NewRouter()
+	r.Get("/projects/{id}", h.Get)
 	r.Post("/projects", h.Create)
 	r.Patch("/projects/{id}", h.Patch)
 	return mcpProjectWriter{routes: r}

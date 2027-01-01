@@ -70,6 +70,7 @@ type CreateWorkTaskIn struct {
 	Visibility      string
 	Reviewer        string
 	Project         string
+	DependsOn       []string
 }
 
 // UpdateWorkTaskIn is the update_work_task input: empty / nil = unchanged.
@@ -88,6 +89,7 @@ type UpdateWorkTaskIn struct {
 	Visibility      string
 	Reviewer        string
 	Project         string
+	DependsOn       []string
 }
 
 // CheckinWorkTaskIn is the checkin_work_task input.
@@ -137,6 +139,13 @@ func (t *Tools) CreateWorkTask(ctx context.Context, in CreateWorkTaskIn) Envelop
 	putStr(body, "why", in.Why)
 	putStr(body, "successCriteria", in.SuccessCriteria)
 	putStr(body, "parentId", in.ParentID)
+	if in.DependsOn != nil {
+		ids, ok := t.dependencyIDs(ctx, claims, &e, in.DependsOn)
+		if !ok {
+			return e
+		}
+		body["dependsOn"] = ids
+	}
 	if d := strings.TrimSpace(in.Description); d != "" {
 		body["description"] = textToHTML(d)
 	}
@@ -220,11 +229,39 @@ func (t *Tools) UpdateWorkTask(ctx context.Context, in UpdateWorkTaskIn) Envelop
 	if !t.putProject(ctx, &e, body, in.Project) {
 		return e
 	}
+	preserved := 0
+	if in.DependsOn != nil {
+		ids, ok := t.dependencyIDs(ctx, claims, &e, in.DependsOn)
+		if !ok {
+			return e
+		}
+		cur, err := t.tasks.GetTask(ctx, claims, id)
+		if errors.Is(err, tasks.ErrNotFound) {
+			e.Fail(ErrNotFound, "no visible task with this id")
+			return e
+		}
+		if err != nil {
+			e.Fail(ErrUnavailable, "task store read failed")
+			return e
+		}
+		_, hidden, err := t.splitDependencies(ctx, claims, cur.DependsOn)
+		if err != nil {
+			e.Fail(ErrUnavailable, "dependency lookup failed")
+			return e
+		}
+		body["dependsOn"] = append(ids, hidden...)
+		preserved = len(hidden)
+		ctx = tasks.WithExpectedDependencies(ctx, cur.DependsOn)
+	}
 	if len(body) == 0 {
 		e.Fail(ErrBadInput, "nothing to change: pass at least one field")
 		return e
 	}
-	return t.write(ctx, claims, e, http.MethodPatch, "/tasks/"+url.PathEscape(id), body)
+	result := t.write(ctx, claims, e, http.MethodPatch, "/tasks/"+url.PathEscape(id), body)
+	if result.Error == "" && in.DependsOn != nil {
+		result.Numbers["hiddenDependenciesPreserved"] = preserved
+	}
+	return result
 }
 
 // MoveWorkTask is move_work_task.

@@ -22,10 +22,87 @@ type Project struct {
 	Restricted bool
 }
 
-// ProjectSource lists the projects the caller in ctx may read, for list_projects
-// and for resolving the project slugs and names the work-task tools take.
+// ProjectSource lists and reads projects visible to the caller.
 type ProjectSource interface {
 	ListProjects(ctx context.Context) ([]Project, error)
+	GetProject(ctx context.Context, c *httpx.Claims, id string) (ProjectDetail, error)
+}
+
+// ProjectDetail selects the fields exposed by get_project from the REST response.
+type ProjectDetail struct {
+	Project
+	Description     string
+	Why             string
+	SuccessCriteria string
+	StartDate       string
+	EndDate         string
+	Priority        string
+	Tags            []string
+	Links           []map[string]any
+	Responsible     []map[string]any
+	Participants    []map[string]any
+	Summary         map[string]any
+	Initiatives     []Project
+}
+
+// GetProject reads one project through GET /projects/{id} as the caller.
+func (t *Tools) GetProject(ctx context.Context, project string) Envelope {
+	e := liveEnvelope(strings.TrimSpace(project), "project")
+	c, ok := httpx.FromContext(ctx)
+	if !ok || c.Email == "" || t.projects == nil {
+		e.Fail(ErrUnavailable, errNoProjects.Error())
+		return e
+	}
+	ps, err := t.projects.ListProjects(ctx)
+	if err != nil {
+		e.Fail(ErrUnavailable, "project store read failed")
+		return e
+	}
+	id, err := projectID(ps, e.Key)
+	if errors.Is(err, errAmbiguousProject) {
+		e.Fail(ErrBadInput, err.Error())
+		return e
+	}
+	if err != nil || id == "" {
+		e.Fail(ErrNotFound, "no visible project with this slug or name")
+		return e
+	}
+	p, err := t.projects.GetProject(ctx, c, id)
+	if err != nil {
+		var we *WriteError
+		if errors.As(err, &we) && we.Status == 404 {
+			e.Fail(ErrNotFound, "no visible project with this slug or name")
+		} else {
+			e.Fail(ErrUnavailable, "project store read failed")
+		}
+		return e
+	}
+	e.Key, e.Name = p.ID, p.Name
+	e.Meta = map[string]string{
+		"slug": p.Slug, "kind": p.Kind, "status": p.Status,
+		"priority": p.Priority, "restricted": boolStr(p.Restricted),
+		"description": p.Description, "why": p.Why, "successCriteria": p.SuccessCriteria,
+		"startDate": p.StartDate, "endDate": p.EndDate,
+	}
+	if parent := projectNames(ps)[p.ParentID]; parent != "" {
+		e.Meta["product"], e.Meta["parentId"] = parent, p.ParentID
+	}
+	e.Sections = map[string][]map[string]any{"summary": {p.Summary}}
+	for key, rows := range map[string][]map[string]any{"responsible": p.Responsible, "participants": p.Participants, "links": p.Links} {
+		if len(rows) > 0 {
+			e.Sections[key] = rows
+		}
+	}
+	for _, tag := range p.Tags {
+		e.Sections["tags"] = append(e.Sections["tags"], map[string]any{"tag": tag})
+	}
+	rows := make([]map[string]any, 0, len(p.Initiatives))
+	for _, child := range p.Initiatives {
+		rows = append(rows, map[string]any{"key": child.ID, "slug": child.Slug, "name": child.Name, "status": child.Status, "restricted": child.Restricted})
+	}
+	e.Numbers["initiatives"] = len(rows)
+	e.SetList(rows, len(rows))
+	return e
 }
 
 // ProjectWriter creates projects as the caller, through the REST handler
@@ -74,7 +151,7 @@ func (t *Tools) ListProjects(ctx context.Context) Envelope {
 			if p.Restricted {
 				row["restricted"] = true
 			}
-			if p.ParentID != "" {
+			if names[p.ParentID] != "" {
 				row["product"] = names[p.ParentID]
 			}
 			if n := materials[p.ID]; n > 0 {
@@ -145,6 +222,12 @@ func (t *Tools) resolveProject(ctx context.Context, name string) (string, error)
 	if err != nil {
 		return "", errors.New("project store read failed")
 	}
+	return projectID(ps, name)
+}
+
+var errAmbiguousProject = errors.New("several projects match this name; use the slug")
+
+func projectID(ps []Project, name string) (string, error) {
 	var hits []Project
 	valid := make([]string, 0, len(ps))
 	for _, p := range ps {
@@ -165,7 +248,7 @@ func (t *Tools) resolveProject(ctx context.Context, name string) (string, error)
 	case 0:
 		return "", errors.New("no project " + name + "; projects: " + strings.Join(valid, ", "))
 	}
-	return "", errors.New("several projects are named " + name + "; use the slug")
+	return "", errAmbiguousProject
 }
 
 // projectHandle is how a project is named to an agent: its slug, else (a
@@ -204,12 +287,21 @@ type CreateProjectIn struct {
 
 // UpdateProjectIn is the update_project input: only the fields given change.
 type UpdateProjectIn struct {
-	Project      string
-	Status       string
-	Priority     string
-	Responsible  []string
-	Participants []string
-	Restricted   *bool
+	Name            string
+	Description     string
+	Why             string
+	SuccessCriteria string
+	StartDate       string
+	EndDate         string
+	Product         string
+	Tags            []string
+	Links           []ProjectLink
+	Project         string
+	Status          string
+	Priority        string
+	Responsible     []string
+	Participants    []string
+	Restricted      *bool
 }
 
 // ProjectLink is one labelled URL on a project.
@@ -265,9 +357,7 @@ func (t *Tools) CreateProject(ctx context.Context, in CreateProjectIn) Envelope 
 	return t.projectWritten(ctx, e, "create", claims, p, err)
 }
 
-// UpdateProject is update_project: status, priority and people of one
-// project, as the caller, through PATCH /projects/{id}. The project is named
-// by slug or name, like the project parameter of the work-task tools.
+// UpdateProject patches the named project as the caller through PATCH /projects/{id}.
 func (t *Tools) UpdateProject(ctx context.Context, in UpdateProjectIn) Envelope {
 	e := liveEnvelope(strings.TrimSpace(in.Project), "project")
 	claims, ok := httpx.FromContext(ctx)
@@ -281,6 +371,30 @@ func (t *Tools) UpdateProject(ctx context.Context, in UpdateProjectIn) Envelope 
 		return e
 	}
 	body := map[string]any{}
+	for key, value := range map[string]string{
+		"name": in.Name, "description": in.Description, "why": in.Why,
+		"successCriteria": in.SuccessCriteria, "startDate": in.StartDate, "endDate": in.EndDate,
+	} {
+		if strings.EqualFold(strings.TrimSpace(value), noProject) {
+			body[key] = ""
+		} else {
+			putStr(body, key, value)
+		}
+	}
+	if strings.TrimSpace(in.Product) != "" {
+		parent, err := t.resolveProject(ctx, in.Product)
+		if err != nil {
+			e.Fail(ErrBadInput, "product: "+err.Error())
+			return e
+		}
+		body["parentId"] = parent
+	}
+	if in.Tags != nil {
+		body["tags"] = in.Tags
+	}
+	if in.Links != nil {
+		body["links"] = in.Links
+	}
 	putStr(body, "status", in.Status)
 	putStr(body, "priority", in.Priority)
 	if in.Restricted != nil {
@@ -290,7 +404,7 @@ func (t *Tools) UpdateProject(ctx context.Context, in UpdateProjectIn) Envelope 
 		return e
 	}
 	if len(body) == 0 {
-		e.Fail(ErrBadInput, "nothing to change: give status, priority, responsible, participants or restricted")
+		e.Fail(ErrBadInput, "nothing to change: pass at least one field")
 		return e
 	}
 	p, err := t.projectWriter.UpdateProject(ctx, claims, id, body)
@@ -330,7 +444,9 @@ func (t *Tools) projectWritten(ctx context.Context, e Envelope, op string, claim
 		e.Key, e.Name = p.ID, p.Name
 		e.Meta = map[string]string{"slug": p.Slug, "kind": p.Kind, "status": p.Status}
 		if p.ParentID != "" {
-			e.Meta["product"] = projectNames(t.mustList(ctx))[p.ParentID]
+			if parent := projectNames(t.mustList(ctx))[p.ParentID]; parent != "" {
+				e.Meta["product"] = parent
+			}
 		}
 	case errors.As(err, &we) && we.Status == 403:
 		e.Fail(ErrForbidden, we.Code+": "+we.Message)
