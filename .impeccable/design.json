@@ -648,7 +648,7 @@
       "name": "Card",
       "kind": "card",
       "refersTo": "card",
-      "description": "A borderless raised thing on the page or in a lane.",
+      "description": "A borderless raised thing on the page or in a lane. Project cards show known completion with a ds-progress ring in the upper right.",
       "html": "<div class=\"ds-sample-card\" tabindex=\"0\"><b>Prepare the price list</b><span>Tomorrow, 12:00</span></div>",
       "css": ".ds-sample-card { display: flex; flex-direction: column; gap: 0.25rem; padding: 1rem; font: 400 0.875rem var(--font-sans); color: var(--text-primary); background: var(--surface-raised); border-radius: var(--radius-md); box-shadow: var(--shadow-card); cursor: pointer; transition: box-shadow var(--motion-base) var(--motion-ease), transform var(--motion-fast) var(--motion-ease); } .ds-sample-card span { color: var(--text-muted); font-size: 0.8125rem; } .ds-sample-card:hover { background: var(--surface-raised-hover); box-shadow: var(--shadow-card-hover); transform: translateY(-1px); } .ds-sample-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }"
     },

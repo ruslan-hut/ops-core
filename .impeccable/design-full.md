@@ -227,6 +227,9 @@ Pills of 18 or 22px in Fira Sans; status and priority take their token pair, neu
 ### Cards
 White on paper with no border; an interactive card rises by one pixel. A footer is a sunken strip, a muted card is sunken as a whole.
 
+### Progress
+Use `ds-progress` as a bar by default. Project cards use `[ring]="true"` for a 3rem ring with a centered percentage in the upper right. Omit the ring when completion is unknown.
+
 ### Inputs and selects
 A strong border is the affordance. Focus turns it accent with a 3px soft halo; an invalid field does the same in the blocked hue.
 

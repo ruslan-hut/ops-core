@@ -152,7 +152,7 @@ Don't:
 Do:
 - Do take every colour, font, radius, shadow and layer from a token.
 - Do use the `<ds-*>` primitives and extend them when something is missing.
-Components (14): Buttons, Chips, Cards, Inputs and selects, Navigation, Focus, Primary Button, Secondary Button, Ghost Button, Input, Status Chip, Card, Segmented Control, Navigation Item
+Components (15): Buttons, Chips, Cards, Progress, Inputs and selects, Navigation, Focus, Primary Button, Secondary Button, Ghost Button, Input, Status Chip, Card, Segmented Control, Navigation Item
 Map: web/src/ui/
 Map: CLAUDE.md
 Map: docs/DESIGN_POLICY.md
