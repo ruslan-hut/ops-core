@@ -1,5 +1,6 @@
+import { AdminDraft } from './admin-draft';
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { forkJoin } from 'rxjs';
@@ -53,6 +54,7 @@ const VIA_ICON: Record<string, string> = {
  * server enforces.
  */
 @Component({
+  host: { '(window:beforeunload)': 'guard.beforeUnload($event)' },
   selector: 'op-admin-access',
   imports: [
     DatePipe, FormsModule, TranslateModule,
@@ -258,6 +260,8 @@ export class AccessComponent implements OnInit {
   protected readonly col = signal('');
   protected readonly loading = signal(false);
   protected readonly failed = signal(false);
+  private readonly editor = viewChild(AccessRuleEditorComponent);
+  protected readonly guard = new AdminDraft(() => !!this.editor()?.edited(), () => !!this.editor()?.busy());
   protected readonly editing = signal<SectionView | null>(null);
 
   private readonly matrix = signal<AccessMatrix>({ columns: [], people: [] });
@@ -323,6 +327,8 @@ export class AccessComponent implements OnInit {
     this.personId.set('');
     this.editing.set(section);
   }
+
+  canLeave(): boolean | Promise<boolean> { return this.guard.canLeave(); }
 
   ngOnInit(): void { this.load(); }
 

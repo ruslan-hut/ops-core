@@ -1,5 +1,9 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { AdminDraft } from '../admin/admin-draft';
+import { AdminRead, AdminReadComponent } from '../admin/admin-read';
 import { DatePipe } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -8,7 +12,7 @@ import { UsersStore, PatchUserInput } from '../../state/users.store';
 import { SessionStore } from '../../state/session.store';
 import { TelegramStore } from '../../state/telegram.store';
 import { AccessCell, AdminStore } from '../../state/admin.store';
-import { Observable } from 'rxjs';
+import { map, Observable } from 'rxjs';
 import { AuthUser, PaymentRequestAccess, SystemRole, WikiEditorAccess } from '../../shared/models';
 import { copyText } from '../../shared/clipboard';
 
@@ -40,20 +44,19 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
  * isSystemAdmin() flips during the session.
  */
 @Component({
+  host: { '(window:beforeunload)': 'guard.beforeUnload($event)' },
   selector: 'op-user-detail',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    FormsModule, TranslateModule, DatePipe, RouterLink,
+    AdminReadComponent, FormsModule, TranslateModule, DatePipe, RouterLink,
     CardComponent, ButtonComponent, ChipComponent, IconComponent,
     ModalComponent, PageComponent, SectionComponent, FieldHelpDirective, HelpTipComponent, UserServicesComponent
   ],
   template: `
     <ds-page [heading]="isNew() ? ('users.detail.titleNew' | translate) : (form.name || ('users.detail.fallback' | translate))"
-             [back]="{ label: 'users.title' | translate, link: '/admin/users' }">
+             [back]="{ label: 'users.title' | translate, link: '/admin/users', query: listQuery }">
 
-      @if (loading()) {
-        <p class="ud__muted">{{ 'common.loading' | translate }}</p>
-      }
+      <op-admin-read [read]="userRead" source="users.title" />
 
       @if (notFound()) {
         <ds-card padding="md">
@@ -64,15 +67,17 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
         </ds-card>
       }
 
-      @if (!loading() && !notFound()) {
-        <div class="ds-form">
+      @if (isNew() && phone()) {
+        <p>{{ 'adminRead.desktop' | translate }}</p>
+      } @else if (isNew() || (userRead.state() === 'ready' && !notFound())) {
+        <div class="ds-form" [attr.inert]="busy() ? '' : null">
         <div class="ds-form__main">
         <!-- Identity -->
         <ds-section [heading]="'users.detail.sections.identity' | translate">
           <ds-card padding="md">
             <div class="ud__field">
               <label class="ud__label">{{ 'team.fields.name' | translate }}</label>
-              <input class="ud__input" [(ngModel)]="form.name" name="nm" />
+              <input class="ud__input" [readonly]="phone()" [(ngModel)]="form.name" name="nm" />
               <p class="ud__hint">{{ 'users.detail.nameHint' | translate }}</p>
             </div>
             <div class="ud__field">
@@ -93,6 +98,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
           <ds-card padding="md">
             <!-- What the person can open right now, every source counted — the
                  switches below are only part of it. -->
+            <op-admin-read [read]="effectiveRead" source="users.detail.effective.label" />
             @if (effective(); as eff) {
               <div class="ud__field">
                 <label class="ud__label">{{ 'users.detail.effective.label' | translate }}</label>
@@ -116,7 +122,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
               <div class="ud__radio-row">
                 @for (opt of systemRoles; track opt) {
                   <label class="ud__radio">
-                    <input type="radio" name="sys"
+                    <input [disabled]="phone()" type="radio" name="sys"
                            [value]="opt"
                            [checked]="form.systemRole === opt"
                            (change)="form.systemRole = opt" />
@@ -136,7 +142,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
                  from heading a department. -->
             <div class="ud__field" [dsFieldHelp]="'fieldHelp.users.graphEditor' | translate">
               <label class="ud__chip-toggle" [class.ud__chip-toggle--on]="form.graphEditor">
-                <input type="checkbox" class="ud__chip-input"
+                <input [disabled]="phone()" type="checkbox" class="ud__chip-input"
                        [checked]="form.graphEditor"
                        (change)="form.graphEditor = !form.graphEditor" />
                 <ds-icon class="ud__chip-mark" [name]="form.graphEditor ? 'check_box' : 'check_box_outline_blank'" [size]="18" />
@@ -151,7 +157,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
                  a system admin. -->
             <div class="ud__field" [dsFieldHelp]="'fieldHelp.users.matrixEditor' | translate">
               <label class="ud__chip-toggle" [class.ud__chip-toggle--on]="form.matrixEditor">
-                <input type="checkbox" class="ud__chip-input"
+                <input [disabled]="phone()" type="checkbox" class="ud__chip-input"
                        [checked]="form.matrixEditor"
                        (change)="form.matrixEditor = !form.matrixEditor" />
                 <ds-icon class="ud__chip-mark" [name]="form.matrixEditor ? 'check_box' : 'check_box_outline_blank'" [size]="18" />
@@ -169,14 +175,15 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
             <div class="ud__field">
               <label class="ud__label">{{ 'users.detail.extraUnits.label' | translate }}</label>
               <p class="ud__hint">{{ 'users.detail.extraUnits.hint' | translate }}</p>
-              @if (departments().length === 0) {
+              <op-admin-read [read]="unitsRead" source="users.detail.extraUnits.label" />
+              @if (unitsRead.state() === 'ready' && departments().length === 0) {
                 <p class="ud__hint">{{ 'users.detail.extraUnits.noTree' | translate }}</p>
-              } @else {
+              } @else if (unitsRead.state() === 'ready') {
                 <div class="ud__chip-grid">
                   @for (u of departments(); track u.id) {
                     <label class="ud__chip-toggle"
                            [class.ud__chip-toggle--on]="hasExtraUnit(u.id)">
-                      <input type="checkbox" class="ud__chip-input"
+                      <input [disabled]="phone()" type="checkbox" class="ud__chip-input"
                              [checked]="hasExtraUnit(u.id)"
                              (change)="toggleExtraUnit(u.id)" />
                       <ds-icon class="ud__chip-mark" [name]="(hasExtraUnit(u.id)) ? 'check_box' : 'check_box_outline_blank'" [size]="18" />
@@ -184,7 +191,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
                     </label>
                   }
                 </div>
-                <div class="ud__row">
+                <div class="ud__row ds-hide-phone">
                   <ds-button variant="ghost" size="sm" (click)="grantAllDepartments()">
                     {{ 'users.detail.extraUnits.selectAll' | translate }}
                   </ds-button>
@@ -199,6 +206,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
 
             <!-- Payment requests. Applied at once, not with the form: the right
                  has two sources and only the admin's grant can be switched here. -->
+            <op-admin-read [read]="paymentRead" source="users.detail.paymentAccess.label" />
             @if (paymentAccess(); as access) {
               <div class="ud__divider"></div>
               <div class="ud__field">
@@ -211,7 +219,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
                   <label class="ud__chip-toggle" [class.ud__chip-toggle--on]="access.granted">
                     <input type="checkbox" class="ud__chip-input"
                            [checked]="access.granted"
-                           [disabled]="paymentAccessBusy() || isSelf()"
+                           [disabled]="phone() || paymentAccessBusy() || isSelf()"
                            (change)="togglePaymentGrant($event)" />
                     <ds-icon class="ud__chip-mark" [name]="(access.granted) ? 'check_box' : 'check_box_outline_blank'" [size]="18" />
                     <span>{{ (access.granted ? 'users.detail.paymentAccess.granted' : 'users.detail.paymentAccess.grant') | translate }}</span>
@@ -219,7 +227,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
                   <label class="ud__chip-toggle" [class.ud__chip-toggle--on]="access.viewAll">
                     <input type="checkbox" class="ud__chip-input"
                            [checked]="access.viewAll"
-                           [disabled]="paymentAccessBusy() || isSelf()"
+                           [disabled]="phone() || paymentAccessBusy() || isSelf()"
                            (change)="togglePaymentViewAll($event)" />
                     <ds-icon class="ud__chip-mark" [name]="(access.viewAll) ? 'check_box' : 'check_box_outline_blank'" [size]="18" />
                     <span>{{ 'users.detail.paymentAccess.viewAll' | translate }}</span>
@@ -259,6 +267,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
 
             <!-- Wiki sections: applied at once, like the payment grant. A post
                  never gives it — only this switch. -->
+            <op-admin-read [read]="wikiRead" source="users.detail.wikiEditor.label" />
             @if (wikiEditor(); as wiki) {
               <div class="ud__divider"></div>
               <div class="ud__field">
@@ -268,7 +277,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
                   <label class="ud__chip-toggle" [class.ud__chip-toggle--on]="wiki.granted">
                     <input type="checkbox" class="ud__chip-input"
                            [checked]="wiki.granted"
-                           [disabled]="wikiEditorBusy()"
+                           [disabled]="phone() || wikiEditorBusy()"
                            (change)="toggleWikiEditor($event)" />
                     <ds-icon class="ud__chip-mark" [name]="wiki.granted ? 'check_box' : 'check_box_outline_blank'" [size]="18" />
                     <span>{{ (wiki.granted ? 'users.detail.wikiEditor.granted' : 'users.detail.wikiEditor.grant') | translate }}</span>
@@ -289,6 +298,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
         @if (!isNew()) {
           <ds-section [heading]="'users.detail.onec.title' | translate">
             <ds-card padding="md">
+              <op-admin-read [read]="mergeRead" source="users.title" />
               @if (onecRef()) {
                 <div class="ud__row">
                   <ds-chip variant="status" token="done" size="sm">
@@ -300,7 +310,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
               } @else {
                 <p class="ud__hint">{{ 'users.detail.onec.notLinked' | translate }}</p>
 
-                @if (mergeCandidates().length > 0) {
+                @if (!phone() && mergeCandidates().length > 0) {
                   <div class="ud__field">
                     <label class="ud__label">{{ 'users.detail.onec.mergeLabel' | translate }}</label>
                     <p class="ud__hint">{{ 'users.detail.onec.mergeHint' | translate }}</p>
@@ -320,7 +330,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
                       </ds-button>
                     </div>
                   </div>
-                } @else {
+                } @else if (!phone()) {
                   <p class="ud__hint">{{ 'users.detail.onec.noCandidates' | translate }}</p>
                 }
               }
@@ -343,12 +353,12 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
               <div class="ud__hr-row">
                 <div class="ud__field">
                   <label class="ud__label">{{ 'users.detail.hr.birthDate' | translate }}</label>
-                  <input class="ud__input" type="date" [(ngModel)]="form.birthDate" name="bd" />
+                  <input class="ud__input" [readonly]="phone()" type="date" [(ngModel)]="form.birthDate" name="bd" />
                   <p class="ud__hint">{{ 'users.detail.hr.birthDateHint' | translate }}</p>
                 </div>
                 <div class="ud__field">
                   <label class="ud__label">{{ 'users.detail.hr.hireDate' | translate }}</label>
-                  <input class="ud__input" type="date" [(ngModel)]="form.hireDate" name="hd" />
+                  <input class="ud__input" [readonly]="phone()" type="date" [(ngModel)]="form.hireDate" name="hd" />
                   <p class="ud__hint">{{ 'users.detail.hr.hireDateHint' | translate }}</p>
                 </div>
               </div>
@@ -404,13 +414,13 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
                 <div class="ud__hr-row">
                   <div class="ud__field">
                     <label class="ud__label">{{ 'users.detail.hr.position' | translate }}</label>
-                    <input class="ud__input" [(ngModel)]="form.position" name="pos"
+                    <input class="ud__input" [readonly]="phone()" [(ngModel)]="form.position" name="pos"
                            [placeholder]="'users.detail.hr.positionPlaceholder' | translate" />
                     <p class="ud__hint">{{ 'users.detail.hr.positionHint' | translate }}</p>
                   </div>
                   <div class="ud__field">
                     <label class="ud__label">{{ 'users.detail.hr.department' | translate }}</label>
-                    <input class="ud__input" [(ngModel)]="form.department" name="dept"
+                    <input class="ud__input" [readonly]="phone()" [(ngModel)]="form.department" name="dept"
                            [placeholder]="'users.detail.hr.departmentPlaceholder' | translate" />
                     <p class="ud__hint">{{ 'users.detail.hr.departmentHint' | translate }}</p>
                   </div>
@@ -420,7 +430,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
 
               <div class="ud__field">
                 <label class="ud__label">{{ 'users.detail.hr.contractType' | translate }}</label>
-                <select class="ud__input" [(ngModel)]="form.contractType" name="ct">
+                <select [disabled]="phone()" class="ud__input" [(ngModel)]="form.contractType" name="ct">
                   @for (opt of contractTypes; track opt.code) {
                     <option [value]="opt.code">{{ opt.labelKey | translate }}</option>
                   }
@@ -432,13 +442,13 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
               <div class="ud__hr-row">
                 <div class="ud__field">
                   <label class="ud__label">{{ 'users.detail.hr.phone' | translate }}</label>
-                  <input class="ud__input ds-mono" [(ngModel)]="form.phone" name="ph"
+                  <input class="ud__input ds-mono" [readonly]="phone()" [(ngModel)]="form.phone" name="ph"
                          [placeholder]="'users.detail.hr.phonePlaceholder' | translate" />
                   <p class="ud__hint">{{ 'users.detail.hr.phoneHint' | translate }}</p>
                 </div>
                 <div class="ud__field">
                   <label class="ud__label">{{ 'users.detail.hr.address' | translate }}</label>
-                  <input class="ud__input" [(ngModel)]="form.address" name="addr"
+                  <input class="ud__input" [readonly]="phone()" [(ngModel)]="form.address" name="addr"
                          [placeholder]="'users.detail.hr.addressPlaceholder' | translate" />
                   <p class="ud__hint">{{ 'users.detail.hr.addressHint' | translate }}</p>
                 </div>
@@ -450,16 +460,16 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
               <div class="ud__hr-row">
                 <div class="ud__field">
                   <label class="ud__label">{{ 'users.detail.hr.emergencyName' | translate }}</label>
-                  <input class="ud__input" [(ngModel)]="form.emergencyName" name="ename" />
+                  <input class="ud__input" [readonly]="phone()" [(ngModel)]="form.emergencyName" name="ename" />
                 </div>
                 <div class="ud__field">
                   <label class="ud__label">{{ 'users.detail.hr.emergencyPhone' | translate }}</label>
-                  <input class="ud__input ds-mono" [(ngModel)]="form.emergencyPhone" name="ephone"
+                  <input class="ud__input ds-mono" [readonly]="phone()" [(ngModel)]="form.emergencyPhone" name="ephone"
                          [placeholder]="'users.detail.hr.emergencyPhonePlaceholder' | translate" />
                 </div>
                 <div class="ud__field">
                   <label class="ud__label">{{ 'users.detail.hr.emergencyRelation' | translate }}</label>
-                  <input class="ud__input" [(ngModel)]="form.emergencyRelation" name="erel"
+                  <input class="ud__input" [readonly]="phone()" [(ngModel)]="form.emergencyRelation" name="erel"
                          [placeholder]="'users.detail.hr.emergencyRelationPlaceholder' | translate" />
                 </div>
               </div>
@@ -472,7 +482,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
 
         <div class="ds-form__side">
         <!-- Security -->
-        <ds-section [heading]="'users.detail.sections.security' | translate">
+        <ds-section class="ds-hide-phone" [heading]="'users.detail.sections.security' | translate">
           <ds-card padding="md">
             @if (isNew()) {
               <div class="ud__field">
@@ -543,7 +553,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
                           : 'users.detail.telegram.activeHint') | translate }}
                   </p>
                 </div>
-                <div class="ud__tg-actions">
+                <div class="ud__tg-actions ds-hide-phone">
                   @if (telegramPaused()) {
                     <ds-button variant="secondary" size="sm"
                                (click)="setTelegramPaused(false)" [loading]="tgBusy()">
@@ -569,11 +579,11 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
         }
 
         <!-- Danger zone -->
-        @if (!isNew()) {
+        @if (!isNew() && !phone()) {
           <ds-section [heading]="'users.detail.sections.danger' | translate">
             <ds-card padding="md">
               <p class="ud__copy ud__muted">{{ 'users.detail.deleteExplain' | translate }}</p>
-              <ds-button variant="danger" size="sm" (click)="askDelete()">
+              <ds-button variant="danger" size="sm" [disabled]="writing()" (click)="askDelete()">
                 <ds-icon ds-button-leading name="delete" [size]="16" />
                 {{ 'users.detail.delete' | translate }}
               </ds-button>
@@ -581,7 +591,7 @@ type RevealDialog = { email: string; password: string; kind: 'created' | 'reset'
           </ds-section>
         }
 
-        <div class="ds-form__bar">
+        <div class="ds-form__bar ds-hide-phone">
           <ds-button variant="ghost" (click)="back()" [disabled]="busy()">
             {{ 'common.cancel' | translate }}
           </ds-button>
@@ -884,7 +894,15 @@ export class UserDetailComponent implements OnInit {
 
   readonly systemRoles: SystemRole[] = ['admin', 'user', 'agent'];
 
-  protected readonly loading = signal(false);
+  protected readonly phone = toSignal(inject(BreakpointObserver).observe('(max-width: 767.98px)').pipe(map((v) => v.matches)), { initialValue: true });
+  protected readonly listQuery = Object.fromEntries(['q', 'show', 'sort', 'dir']
+    .map((key) => [key, this.route.snapshot.queryParamMap.get(key)]).filter(([, value]) => value !== null));
+  protected readonly mergeRead = new AdminRead();
+  protected readonly userRead = new AdminRead();
+  protected readonly unitsRead = new AdminRead();
+  protected readonly effectiveRead = new AdminRead();
+  protected readonly paymentRead = new AdminRead();
+  protected readonly wikiRead = new AdminRead();
   protected readonly busy = signal(false);
   protected readonly resetBusy = signal(false);
   protected readonly notFound = signal(false);
@@ -968,7 +986,9 @@ export class UserDetailComponent implements OnInit {
         this.mergeConfirmOpen.set(false);
         this.mergeFromId = '';
         this.toast.success(this.translate.instant('users.detail.onec.merged'));
-        this.users.load().subscribe();
+        this.mergeRead.load(() => this.users.load(), () => {
+          if (this.userId) this.loadEffective(this.userId);
+        });
       },
       error: (err) => {
         this.mergeBusy.set(false);
@@ -1000,6 +1020,14 @@ export class UserDetailComponent implements OnInit {
     emergencyRelation: '',
   };
 
+  private baseline = JSON.stringify(this.form);
+  protected readonly writing = computed(() => this.busy() || this.resetBusy() || this.mergeBusy() ||
+    this.tgBusy() || this.paymentAccessBusy() || this.wikiEditorBusy());
+  protected readonly guard = new AdminDraft(
+    () => JSON.stringify(this.form) !== this.baseline,
+    this.writing,
+  );
+
   /** Contract-type select options. Codes are stored as-is in the DB;
    *  the i18n keys are resolved at render time so adding a new code
    *  only needs the en/uk pair plus an entry here. */
@@ -1025,8 +1053,10 @@ export class UserDetailComponent implements OnInit {
     });
   }
 
+  canLeave(): boolean | Promise<boolean> { return this.guard.canLeave(); }
+
   ngOnInit(): void {
-    this.users.loadOrgUnits().subscribe({ error: () => {} });
+    this.unitsRead.load(() => this.users.loadOrgUnits(), () => {});
     this.tg.ensureLoaded();
 
     const id = this.route.snapshot.paramMap.get('id');
@@ -1036,41 +1066,25 @@ export class UserDetailComponent implements OnInit {
       return;
     }
     this.userId = id;
-    this.loading.set(true);
-    this.users.load().subscribe({
-      next: () => {
-        const u = this.users.byId(id);
-        this.loading.set(false);
-        if (!u) {
-          this.notFound.set(true);
-          return;
-        }
-        this.hydrateForm(u);
-        this.loadPaymentAccess(id);
-        this.loadWikiEditor(id);
-        this.loadEffective(id);
-      },
-      error: () => { this.loading.set(false); this.notFound.set(true); }
+    this.userRead.load(() => this.users.load(), () => {
+      const u = this.users.byId(id);
+      if (!u) {
+        this.notFound.set(true);
+        return;
+      }
+      this.hydrateForm(u);
+      this.baseline = JSON.stringify(this.form);
+      this.paymentRead.load(() => this.users.paymentRequestAccess(id), (access) => this.paymentAccess.set(access));
+      this.wikiRead.load(() => this.users.wikiEditor(id), (wiki) => this.wikiEditor.set(wiki));
+      this.loadEffective(id);
     });
   }
 
-  /** A failure only hides the block: the rest of the page does not depend on it. */
-  private loadPaymentAccess(id: string): void {
-    this.users.paymentRequestAccess(id).subscribe({
-      next: (access) => this.paymentAccess.set(access),
-      error: () => this.paymentAccess.set(null),
-    });
-  }
-
-  /** The access matrix answers for everyone at once; this card shows its own
-   *  row. A failure hides the block. */
   private loadEffective(id: string): void {
-    this.adminStore.loadAccess().subscribe({
-      next: (m) => {
-        const row = m.people.find((p) => p.id === id);
-        this.effective.set(row ? m.columns.filter((c) => row.access[c]).map((c) => ({ col: c, cell: row.access[c] })) : []);
-      },
-      error: () => this.effective.set(null),
+    this.effective.set(null);
+    this.effectiveRead.load(() => this.adminStore.loadAccess(), (m) => {
+      const row = m.people.find((p) => p.id === id);
+      this.effective.set(row ? m.columns.filter((c) => row.access[c]).map((c) => ({ col: c, cell: row.access[c] })) : []);
     });
   }
 
@@ -1088,22 +1102,15 @@ export class UserDetailComponent implements OnInit {
     }).join(', ');
   }
 
-  /** A failure only hides the block, like the payment grant's. */
-  private loadWikiEditor(id: string): void {
-    this.users.wikiEditor(id).subscribe({
-      next: (w) => this.wikiEditor.set(w),
-      error: () => this.wikiEditor.set(null),
-    });
-  }
-
   protected toggleWikiEditor(event: Event): void {
-    const id = this.route.snapshot.paramMap.get('id');
-    if (!id) return;
+    const id = this.userId;
+    if (!id || this.phone()) return;
     const input = event.target as HTMLInputElement;
     this.wikiEditorBusy.set(true);
     this.users.setWikiEditor(id, input.checked).subscribe({
       next: (w) => {
         this.wikiEditor.set(w);
+        this.loadEffective(id);
         this.wikiEditorBusy.set(false);
       },
       error: () => {
@@ -1115,15 +1122,15 @@ export class UserDetailComponent implements OnInit {
   }
 
   protected togglePaymentGrant(event: Event): void {
-    const id = this.route.snapshot.paramMap.get('id');
-    if (!id) return;
+    const id = this.userId;
+    if (!id || this.phone()) return;
     const input = event.target as HTMLInputElement;
     this.applyPaymentAccess(input, this.users.setPaymentRequestGrant(id, input.checked));
   }
 
   protected togglePaymentViewAll(event: Event): void {
-    const id = this.route.snapshot.paramMap.get('id');
-    if (!id) return;
+    const id = this.userId;
+    if (!id || this.phone()) return;
     const input = event.target as HTMLInputElement;
     this.applyPaymentAccess(input, this.users.setPaymentRequestViewAll(id, input.checked));
   }
@@ -1133,6 +1140,7 @@ export class UserDetailComponent implements OnInit {
     change.subscribe({
       next: (access) => {
         this.paymentAccess.set(access);
+        if (this.userId) this.loadEffective(this.userId);
         this.paymentAccessBusy.set(false);
       },
       error: () => {
@@ -1190,10 +1198,10 @@ export class UserDetailComponent implements OnInit {
     return true;
   }
 
-  protected back(): void { this.router.navigate(['/admin/users']); }
+  protected back(): void { this.router.navigate(['/admin/users'], { queryParams: this.listQuery }); }
 
   protected save(): void {
-    if (this.busy() || !this.canSave()) return;
+    if (this.phone() || this.busy() || !this.canSave()) return;
     this.busy.set(true);
     if (this.isNew()) {
       this.users.create({
@@ -1205,11 +1213,12 @@ export class UserDetailComponent implements OnInit {
       }).subscribe({
         next: (u) => {
           this.busy.set(false);
+          this.baseline = JSON.stringify(this.form);
           if (u.generatedPassword) {
             this.revealDialog.set({ email: u.email, password: u.generatedPassword, kind: 'created' });
           } else {
             this.toast.success(this.translate.instant('users.created'));
-            this.router.navigate(['/admin/users']);
+            this.back();
           }
           // Deliberately not adopting u.id here: that would flip isNew(),
           // re-render /users/new as an edit form behind the reveal modal and
@@ -1254,6 +1263,8 @@ export class UserDetailComponent implements OnInit {
     this.users.patch(this.userId, patch).subscribe({
       next: (u) => {
         this.busy.set(false);
+        this.baseline = JSON.stringify(this.form);
+        this.loadEffective(u.id);
         // If the user just edited themselves, refresh the session so the
         // new claims take effect on the next API call without a re-login.
         if (this.session.user()?.id === u.id) this.session.updateUser(u);
@@ -1310,14 +1321,15 @@ export class UserDetailComponent implements OnInit {
   protected askDelete(): void { this.deleteConfirmOpen.set(true); }
 
   protected confirmDelete(): void {
-    if (!this.userId || this.busy()) return;
+    if (!this.userId || this.writing() || this.phone()) return;
     this.busy.set(true);
     this.users.delete(this.userId).subscribe({
       next: () => {
         this.busy.set(false);
         this.deleteConfirmOpen.set(false);
+        this.baseline = JSON.stringify(this.form);
         this.toast.success(this.translate.instant('users.detail.deleted'));
-        this.router.navigate(['/admin/users']);
+        this.back();
       },
       error: (err) => {
         this.busy.set(false);
@@ -1375,7 +1387,7 @@ export class UserDetailComponent implements OnInit {
   protected dismissReveal(): void {
     const d = this.revealDialog();
     this.revealDialog.set(null);
-    if (d?.kind === 'created') this.router.navigate(['/admin/users']);
+    if (d?.kind === 'created') this.back();
   }
 
   protected copy(v: string): void {

@@ -1,9 +1,9 @@
+import { AdminRead, AdminReadComponent } from '../admin/admin-read';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { catchError, forkJoin, of } from 'rxjs';
 
 import { bindQueryParams } from '../../core/list-query';
 import { TranslationService } from '../../core/i18n/translation.service';
@@ -40,7 +40,7 @@ const SORTS: readonly UserSort[] = ['name', 'department', 'role', 'seen'];
 @Component({
   selector: 'op-users',
   imports: [
-    DatePipe, FormsModule, RouterLink, TranslateModule,
+    AdminReadComponent, DatePipe, FormsModule, RouterLink, TranslateModule,
     ButtonComponent, PageComponent, IconComponent, SearchBoxComponent, SelectComponent, StatusDotComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -51,12 +51,16 @@ const SORTS: readonly UserSort[] = ['name', 'department', 'role', 'seen'];
         {{ 'users.actions.add' | translate }}
       </ds-button>
 
+      <op-admin-read [read]="listRead" source="users.title" />
+      <op-admin-read [read]="accessRead" source="users.col.grants" />
       <div class="us__toolbar">
         <ds-search-box class="us__search" [value]="query()" (valueChange)="query.set($event)"
                        [placeholder]="'users.search.placeholder' | translate" />
         <ds-select class="us__filter" [options]="filterOptions()" [ngModel]="filter()"
                    (valueChange)="filter.set($any($event))" [ariaLabel]="'users.filter.label' | translate" />
-        <span class="us__total ds-tabular">{{ 'adminAccess.total' | translate: { n: rows().length } }}</span>
+        @if (listRead.state() === 'ready') {
+          <span class="us__total ds-tabular">{{ 'adminAccess.total' | translate: { n: rows().length } }}</span>
+        }
       </div>
 
       <div class="ds-table-wrap us__table">
@@ -93,7 +97,7 @@ const SORTS: readonly UserSort[] = ['name', 'department', 'role', 'seen'];
             @for (u of rows(); track u.id) {
               <tr class="us__row" (click)="openDetail(u.id)">
                 <td class="ds-table__sticky">
-                  <a class="us__name" [routerLink]="['/admin/users', u.id]" (click)="$event.stopPropagation()">{{ u.name || u.email }}</a>
+                  <a class="us__name" [routerLink]="['/admin/users', u.id]" [queryParams]="listQuery()" (click)="$event.stopPropagation()">{{ u.name || u.email }}</a>
                   <span class="ds-table__sub">{{ u.email }}</span>
                 </td>
                 <td class="us__post">
@@ -127,20 +131,22 @@ const SORTS: readonly UserSort[] = ['name', 'department', 'role', 'seen'];
                   }
                 </td>
                 <td>
-                  <span class="us__grants">
-                    @for (g of grants(u); track g) {
-                      <ds-icon [name]="grantIcon(g)" [size]="16" [title]="'adminAccess.names.' + g | translate" />
-                    }
-                  </span>
+                  @if (accessRead.state() === 'ready') {
+                    <span class="us__grants">
+                      @for (g of grants(u); track g) {
+                        <ds-icon [name]="grantIcon(g)" [size]="16" [title]="'adminAccess.names.' + g | translate" />
+                      }
+                    </span>
+                  } @else { {{ 'adminOverview.state.unknown' | translate }} }
                 </td>
                 <td class="us__seen" [class.us__warn]="isStale(u)" [title]="u.lastSeenAt ? (u.lastSeenAt | date: 'dd.MM.yyyy HH:mm') : ''">
                   {{ seenLabel(u) }}
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="8" class="us__dim">
-                {{ (loadState() === 'loading' ? 'common.loading' : loadState() === 'error' ? 'common.error' : 'users.search.noMatch') | translate }}
-              </td></tr>
+              @if (listRead.state() === 'ready') {
+                <tr><td colspan="8" class="us__dim">{{ 'users.search.noMatch' | translate }}</td></tr>
+              }
             }
           </tbody>
         </table>
@@ -188,7 +194,12 @@ export class UsersComponent implements OnInit {
   protected readonly filter = signal<UserFilter>('all');
   protected readonly sortKey = signal<UserSort>('name');
   protected readonly sortDir = signal<1 | -1>(1);
-  protected readonly loadState = signal<'loading' | 'error' | 'ready'>('loading');
+  protected readonly listRead = new AdminRead();
+  protected readonly accessRead = new AdminRead();
+  protected readonly listQuery = computed(() => ({
+    q: this.query() || null, show: this.filter() === 'all' ? null : this.filter(),
+    sort: this.sortKey() === 'name' ? null : this.sortKey(), dir: this.sortDir() === -1 ? 'desc' : null,
+  }));
   private readonly access = signal<Map<string, Record<string, AccessCell>>>(new Map());
   private readonly now = signal(new Date());
 
@@ -201,7 +212,7 @@ export class UsersComponent implements OnInit {
     return USER_FILTERS.map((f) => ({
       value: f,
       label: this.translate.instant('users.filter.' + f, { days: STALE_DAYS }),
-      hint: String(counts[f]),
+      hint: this.listRead.state() === 'ready' ? String(counts[f]) : undefined,
     }));
   });
 
@@ -209,25 +220,15 @@ export class UsersComponent implements OnInit {
     bindQueryParams([
       { key: 'q', get: () => this.query(), set: (v) => this.query.set(v) },
       { key: 'show', get: () => this.filter(), set: (v) => this.filter.set((USER_FILTERS as readonly string[]).includes(v) ? v as UserFilter : 'all') },
+      { key: 'dir', get: () => this.sortDir() === -1 ? 'desc' : '', set: (v) => this.sortDir.set(v === 'desc' ? -1 : 1) },
       { key: 'sort', get: () => this.sortKey(), set: (v) => this.sortKey.set((SORTS as readonly string[]).includes(v) ? v as UserSort : 'name') },
     ]);
   }
 
-  ngOnInit(): void { this.load(); }
-
-  protected load(): void {
-    this.loadState.set('loading');
-    forkJoin({
-      users: this.users.load(),
-      // The grants column only: the table stands without it.
-      access: this.admin.loadAccess().pipe(catchError(() => of(null))),
-    }).subscribe({
-      next: ({ access }) => {
-        this.access.set(new Map((access?.people ?? []).map((p) => [p.id, p.access])));
-        this.now.set(new Date());
-        this.loadState.set('ready');
-      },
-      error: () => this.loadState.set('error'),
+  ngOnInit(): void {
+    this.listRead.load(() => this.users.load(), () => this.now.set(new Date()));
+    this.accessRead.load(() => this.admin.loadAccess(), (access) => {
+      this.access.set(new Map(access.people.map((p) => [p.id, p.access])));
     });
   }
 
@@ -287,7 +288,7 @@ export class UsersComponent implements OnInit {
     return this.sortDir() === 1 ? 'ascending' : 'descending';
   }
 
-  openNew(): void { this.router.navigate(['/admin/users/new']); }
+  openNew(): void { this.router.navigate(['/admin/users/new'], { queryParams: this.listQuery() }); }
 
-  openDetail(id: string): void { this.router.navigate(['/admin/users', id]); }
+  openDetail(id: string): void { this.router.navigate(['/admin/users', id], { queryParams: this.listQuery() }); }
 }

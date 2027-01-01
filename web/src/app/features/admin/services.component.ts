@@ -1,12 +1,12 @@
+import { AdminRead, AdminReadComponent } from './admin-read';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { catchError, forkJoin, of } from 'rxjs';
+import { TranslateModule } from '@ngx-translate/core';
 
 import { ServiceAccessStore, ServiceEvent, ServiceRow, ServiceSetup } from '../../state/service-access.store';
 import {
-  ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent, ToastService,
+  ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent,
 } from '../../../ui';
 import { ServiceLogComponent } from './service-log.component';
 
@@ -18,7 +18,7 @@ import { ServiceLogComponent } from './service-log.component';
 @Component({
   selector: 'op-admin-services',
   imports: [
-    DatePipe, RouterLink, TranslateModule,
+    AdminReadComponent, DatePipe, RouterLink, TranslateModule,
     ButtonComponent, PageComponent, IconComponent, SectionComponent, StatusDotComponent, ServiceLogComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -39,9 +39,10 @@ import { ServiceLogComponent } from './service-log.component';
       }
 
       <ds-section [heading]="'adminServices.listTitle' | translate">
-        @if (services().length === 0) {
-          <p class="sv__muted">{{ (loading() ? 'common.loading' : 'adminServices.empty') | translate }}</p>
-        } @else {
+        <op-admin-read [read]="listRead" source="adminServices.title" />
+        @if (listRead.state() === 'ready' && !services().length) {
+          <p class="sv__muted">{{ 'adminServices.empty' | translate }}</p>
+        } @else if (services().length) {
           <div class="ds-table-wrap">
             <table class="ds-table">
               <thead>
@@ -82,7 +83,10 @@ import { ServiceLogComponent } from './service-log.component';
       </ds-section>
 
       <ds-section [heading]="'adminServices.logTitle' | translate">
-        <op-service-log [events]="events()" [names]="names()" />
+        <op-admin-read [read]="logRead" source="adminServices.logTitle" />
+        @if (logRead.state() === 'ready') {
+          <op-service-log [events]="events()" [names]="names()" />
+        }
       </ds-section>
     </ds-page>
   `,
@@ -98,31 +102,18 @@ import { ServiceLogComponent } from './service-log.component';
 })
 export class ServicesComponent implements OnInit {
   private readonly store = inject(ServiceAccessStore);
-  private readonly toast = inject(ToastService);
-  private readonly translate = inject(TranslateService);
-
-  protected readonly loading = signal(false);
+  protected readonly listRead = new AdminRead();
+  protected readonly logRead = new AdminRead();
   protected readonly services = signal<ServiceRow[]>([]);
   protected readonly setup = signal<ServiceSetup | null>(null);
   protected readonly events = signal<ServiceEvent[]>([]);
   protected readonly names = computed(() => new Map(this.services().map((s) => [s.id, s.name])));
 
   ngOnInit(): void {
-    this.loading.set(true);
-    forkJoin({
-      list: this.store.list(),
-      events: this.store.log({ limit: 50 }).pipe(catchError(() => of([] as ServiceEvent[]))),
-    }).subscribe({
-      next: ({ list, events }) => {
-        this.services.set(list.services);
-        this.setup.set(list.setup);
-        this.events.set(events);
-        this.loading.set(false);
-      },
-      error: () => {
-        this.loading.set(false);
-        this.toast.danger(this.translate.instant('adminServices.loadFailed'));
-      },
+    this.listRead.load(() => this.store.list(), (list) => {
+      this.services.set(list.services);
+      this.setup.set(list.setup);
     });
+    this.logRead.load(() => this.store.log({ limit: 50 }), (events) => this.events.set(events));
   }
 }

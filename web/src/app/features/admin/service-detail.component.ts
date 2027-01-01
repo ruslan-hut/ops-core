@@ -1,3 +1,5 @@
+import { AdminDraft } from './admin-draft';
+import { AdminRead, AdminReadComponent } from './admin-read';
 import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild,
@@ -5,7 +7,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { catchError, of } from 'rxjs';
+import { TranslationService } from '../../core/i18n/translation.service';
 
 import { UsersStore } from '../../state/users.store';
 import {
@@ -27,9 +29,10 @@ const NO_ONE: DsPersonRef[] = [];
  * roles, who holds which role, and the service's journal.
  */
 @Component({
+  host: { '(window:beforeunload)': 'guard.beforeUnload($event)' },
   selector: 'op-admin-service-detail',
   imports: [
-    DatePipe, FormsModule, RouterLink, TranslateModule,
+    AdminReadComponent, DatePipe, FormsModule, RouterLink, TranslateModule,
     ButtonComponent, PageComponent, IconComponent, InputComponent, PersonPickerComponent, SectionComponent,
     SelectComponent, StatusDotComponent, ServiceLogComponent,
   ],
@@ -58,6 +61,7 @@ const NO_ONE: DsPersonRef[] = [];
         <p class="sd__warn"><ds-status-dot state="warn" /> {{ 'adminServices.notReady' | translate }}</p>
       }
 
+      <op-admin-read [read]="serviceRead" source="adminServices.settings" />
       <div class="ds-record">
       <div class="ds-record__main">
       @if (!isNew() && service(); as svc) {
@@ -75,7 +79,7 @@ const NO_ONE: DsPersonRef[] = [];
 
       @if (isNew() || service()) {
         <ds-section class="ds-hide-phone" [heading]="'adminServices.settings' | translate">
-          <div class="sd__form">
+          <div class="sd__form" [attr.inert]="busy() ? '' : null">
             @if (isNew()) {
               <ds-input [label]="'adminServices.fields.clientId' | translate" [help]="'adminServices.help.clientId' | translate"
                         [(ngModel)]="formId" name="id" autocomplete="off" />
@@ -121,7 +125,8 @@ const NO_ONE: DsPersonRef[] = [];
 
       @if (!isNew() && service(); as svc) {
         <ds-section [heading]="'adminServices.people' | translate">
-          <div class="sd__grant ds-hide-phone">
+          <op-admin-read class="ds-hide-phone" [read]="peopleRead" source="users.title" />
+          <div class="sd__grant ds-hide-phone" [attr.inert]="busy() || peopleRead.state() !== 'ready' ? '' : null">
             <ds-person-picker [people]="candidates()" [value]="pickedPerson()" [multiple]="false" [replaceable]="true"
                               [placeholder]="'adminServices.pickPerson' | translate"
                               (valueChange)="pickedPerson.set($event)" />
@@ -146,7 +151,7 @@ const NO_ONE: DsPersonRef[] = [];
                   </tr>
                 </thead>
                 <tbody>
-                  @for (g of grants(); track g.userId) {
+                  @for (g of grants(); track g) {
                     <tr>
                       <td>
                         <a class="sd__link" [routerLink]="['/admin/users', g.userId]">{{ g.name || g.userId }}</a>
@@ -157,7 +162,7 @@ const NO_ONE: DsPersonRef[] = [];
                       </td>
                       <td>
                         <span class="ds-hide-phone">
-                          <ds-select [options]="roleOptions()" [ngModel]="g.role" (ngModelChange)="changeRole(g, $event)"
+                          <ds-select [options]="roleOptions()" [disabled]="busy()" [ngModel]="g.role" (ngModelChange)="changeRole(g, $event)"
                                      [ariaLabel]="'adminServices.cols.role' | translate" />
                         </span>
                         <span class="sd__phone-only">{{ role(g.role) }}</span>
@@ -181,7 +186,10 @@ const NO_ONE: DsPersonRef[] = [];
         </ds-section>
 
         <ds-section [heading]="'adminServices.logTitle' | translate">
-          <op-service-log [events]="events()" [hideService]="true" />
+          <op-admin-read [read]="logRead" source="adminServices.logTitle" />
+          @if (logRead.state() === 'ready') {
+            <op-service-log [events]="events()" [hideService]="true" />
+          }
         </ds-section>
       }
       </div>
@@ -242,6 +250,10 @@ export class ServiceDetailComponent implements OnInit {
   private readonly secretBox = viewChild<ElementRef<HTMLElement>>('secretBox');
   private readonly translate = inject(TranslateService);
 
+  protected readonly serviceRead = new AdminRead();
+  protected readonly peopleRead = new AdminRead();
+  protected readonly logRead = new AdminRead();
+  private readonly i18n = inject(TranslationService);
   protected readonly id = signal('');
   protected readonly isNew = computed(() => this.id() === '');
   protected readonly busy = signal(false);
@@ -260,8 +272,17 @@ export class ServiceDetailComponent implements OnInit {
   protected readonly pickedPerson = signal<DsPersonRef[]>(NO_ONE);
   protected pickedRole = '';
 
-  protected readonly roleOptions = computed<DsSelectOption[]>(() =>
-    (this.service()?.roles ?? []).map((r) => ({ value: r.code, label: this.roleLabel(r), hint: r.code })));
+  private snapshot(): string {
+    return JSON.stringify([this.formId, this.formName, this.formRedirects, this.formActive, this.formRoles()]);
+  }
+
+  private baseline = this.snapshot();
+  protected readonly guard = new AdminDraft(() => this.snapshot() !== this.baseline, this.busy);
+
+  protected readonly roleOptions = computed<DsSelectOption[]>(() => {
+    const lang = this.i18n.lang();
+    return (this.service()?.roles ?? []).map((r) => ({ value: r.code, label: (lang === 'uk' ? r.nameUk : r.nameEn) || r.code, hint: r.code }));
+  });
 
   /** Active accounts with an address who don't hold the service yet. */
   protected readonly candidates = computed<DsPerson[]>(() => {
@@ -270,6 +291,8 @@ export class ServiceDetailComponent implements OnInit {
       .filter((u) => u.email && !held.has(u.id) && (!u.accountState || u.accountState === 'active'))
       .map((u) => ({ email: u.email, name: u.name }));
   });
+
+  canLeave(): boolean | Promise<boolean> { return this.guard.canLeave(); }
 
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('id') ?? '';
@@ -281,21 +304,17 @@ export class ServiceDetailComponent implements OnInit {
   }
 
   private load(): void {
-    this.store.get(this.id()).subscribe({
-      next: (r) => {
-        this.apply(r.service);
-        this.setup.set(r.setup);
-        this.grants.set(r.grants);
-      },
-      error: () => this.toast.danger(this.translate.instant('adminServices.loadFailed')),
+    this.serviceRead.load(() => this.store.get(this.id()), (r) => {
+      this.apply(r.service);
+      this.setup.set(r.setup);
+      this.grants.set(r.grants);
     });
     this.loadEvents();
-    this.usersStore.load().pipe(catchError(() => of([]))).subscribe();
+    this.peopleRead.load(() => this.usersStore.load(), () => {});
   }
 
   private loadEvents(): void {
-    this.store.log({ client: this.id(), limit: 100 }).pipe(catchError(() => of([] as ServiceEvent[])))
-      .subscribe((e) => this.events.set(e));
+    this.logRead.load(() => this.store.log({ client: this.id(), limit: 100 }), (events) => this.events.set(events));
   }
 
   private apply(s: ServiceClient): void {
@@ -304,14 +323,12 @@ export class ServiceDetailComponent implements OnInit {
     this.formRedirects = s.redirectUris.join('\n');
     this.formActive = s.active;
     this.formRoles.set(s.roles.map((r) => ({ ...r })));
+    this.baseline = this.snapshot();
+    if (!s.roles.some((r) => r.code === this.pickedRole)) this.pickedRole = '';
   }
 
   protected role(code: string): string {
-    return roleName(this.service()?.roles ?? [], code, this.translate.currentLang);
-  }
-
-  private roleLabel(r: ServiceRole): string {
-    return (this.translate.currentLang === 'uk' ? r.nameUk : r.nameEn) || r.code;
+    return roleName(this.service()?.roles ?? [], code, this.i18n.lang());
   }
 
   protected setRole(i: number, field: keyof ServiceRole, value: string): void {
@@ -327,6 +344,7 @@ export class ServiceDetailComponent implements OnInit {
   }
 
   protected save(): void {
+    if (this.busy()) return;
     const draft = {
       name: this.formName,
       redirectUris: parseRedirects(this.formRedirects),
@@ -338,6 +356,7 @@ export class ServiceDetailComponent implements OnInit {
       this.store.create({ ...draft, id: this.formId.trim() }).subscribe({
         next: (r) => {
           this.busy.set(false);
+          this.baseline = this.snapshot();
           this.router.navigate(['/admin/services', r.service.id]);
         },
         error: (e) => this.failed(e),
@@ -404,7 +423,7 @@ export class ServiceDetailComponent implements OnInit {
       },
       error: (e) => {
         // The row's select already shows the refused role: redraw it from the list.
-        this.grants.update((all) => all.map((x) => ({ ...x })));
+        this.grants.update((all) => all.map((x) => x.userId === userId ? { ...x } : x));
         this.failed(e);
       },
     });
