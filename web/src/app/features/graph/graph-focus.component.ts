@@ -108,8 +108,8 @@ import { FocusRow, NARROW, focusLayout } from './focus-layout';
     .gf__back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22rem; }
     .gf__back:hover { color: var(--accent); }
     .gf__actions { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
-    .gf__scroll { position: relative; flex: 1; min-height: 0; overflow: auto; }
-    .gf__svg { display: block; }
+    .gf__scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+    .gf__svg { display: block; width: 100%; }
     .gf__spacer { height: 12rem; }
     .gf__note { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); }
     .gf__trunc { position: sticky; left: .5rem; bottom: .5rem; display: inline-block; margin: 0 0 .5rem .5rem; padding: .25rem .5rem;
@@ -195,9 +195,11 @@ export class GraphFocusComponent {
   constructor() {
     afterNextRender(() => {
       const el = this.scroll().nativeElement;
-      const measure = (): void => this.size.set({ w: Math.max(280, el.clientWidth), h: Math.max(240, el.clientHeight) });
-      measure();
-      const ro = new ResizeObserver(measure);
+      const measure = (width: number, height: number): void => {
+        this.size.set({ w: Math.max(280, Math.floor(width)), h: Math.max(240, Math.floor(height)) });
+      };
+      measure(el.clientWidth, el.clientHeight);
+      const ro = new ResizeObserver(([{ contentRect }]) => measure(contentRect.width, contentRect.height));
       ro.observe(el);
       this.destroyRef.onDestroy(() => ro.disconnect());
     });

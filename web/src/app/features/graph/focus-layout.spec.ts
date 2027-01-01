@@ -41,6 +41,15 @@ function overlap(a: { labelX: number; y: number; label: string; anchor: string }
 }
 
 describe('focus layout', () => {
+  it('reserves room for the larger central label between the two columns', () => {
+    const graph = fixture();
+    const name = 'Long task title '.repeat(6).trim();
+    graph.nodes[0].name = name;
+    const { center, rows } = focusLayout(graph, opts(1526));
+    expect(center!.name).toBe(name);
+    expect(center!.label.length * 8.5).toBeLessThan(2 * Math.abs(rows[0].x - center!.x));
+  });
+
   it('groups neighbours by kind and collapses a long group into +N', () => {
     const l = focusLayout(fixture(), opts());
     const kinds = l.headers.map((h) => h.kind);

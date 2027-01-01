@@ -20,6 +20,7 @@ const PAD = 20;
 const INDENT = 18;
 /** Average glyph width of the 12px label font, for truncating to a width. */
 const CHAR_PX = 6.4;
+const CENTER_CHAR_PX = 8.5;
 /** Hop-2 rows kept under one neighbour before "+N". */
 const CHILD_MAX = 4;
 
@@ -133,8 +134,8 @@ function edgeRank(e: GraphNbEdge): number {
 }
 
 /** Shortens text to fit px at the label font; the full name is the tooltip. */
-export function fitLabel(s: string, px: number): string {
-  const max = Math.max(6, Math.floor(px / CHAR_PX));
+export function fitLabel(s: string, px: number, charPx = CHAR_PX): string {
+  const max = Math.max(6, Math.floor(px / charPx));
   const r = Array.from(s.trim());
   return r.length <= max ? s.trim() : r.slice(0, max - 1).join('') + '…';
 }
@@ -242,7 +243,7 @@ export function focusLayout(nb: GraphNeighborhood | null, o: FocusOpts): FocusLa
     out.narrow = true;
     const cx = PAD + 8;
     const cy = PAD + 10;
-    out.center = { key: c.key, name: c.name, kind: c.kind, x: cx, y: cy, label: fitLabel(c.name, o.width - cx - 40), labelY: cy };
+    out.center = { key: c.key, name: c.name, kind: c.kind, x: cx, y: cy, label: fitLabel(c.name, o.width - cx - 40, CENTER_CHAR_PX), labelY: cy };
     const bottom = column(groups, 'n', cx + INDENT, o.width - cx - INDENT - 16 - PAD, { x: cx, y: cy }, cy + 22);
     out.height = Math.max(o.height, bottom + PAD);
     return out;
@@ -263,7 +264,7 @@ export function focusLayout(nb: GraphNeighborhood | null, o: FocusOpts): FocusLa
   const tall = Math.max(hl, hr, 60);
   const height = Math.max(o.height, tall + PAD * 2);
   const cy = height / 2;
-  out.center = { key: c.key, name: c.name, kind: c.kind, x: cx, y: cy, label: fitLabel(c.name, off * 2 - 30), labelY: cy + 30 };
+  out.center = { key: c.key, name: c.name, kind: c.kind, x: cx, y: cy, label: fitLabel(c.name, off * 2 - 30, CENTER_CHAR_PX), labelY: cy + 30 };
   column(left, 'l', cx - off, labelPx, { x: cx, y: cy }, cy - (hl - GROUP_GAP) / 2);
   column(right, 'r', cx + off, labelPx, { x: cx, y: cy }, cy - (hr - GROUP_GAP) / 2);
   out.height = height;
