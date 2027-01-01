@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
@@ -29,10 +30,9 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
  */
 @Component({
   selector: 'op-me-leave',
-  standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    DatePipe, FormsModule, TranslateModule,
+    LiveDatePipe, FormsModule, TranslateModule,
     CardComponent, ButtonComponent, ChipComponent, IconComponent, ModalComponent, SectionComponent,
     FieldHelpDirective, HelpTipComponent,
   ],
@@ -85,13 +85,19 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
         </div>
 
         <div class="leave__actions">
-          <ds-button variant="primary" size="sm" (click)="openVacationRequest()">
+          <ds-button variant="primary" size="sm" [disabled]="vacationState() === 'loading'" (click)="openVacationRequest()">
             <ds-icon ds-button-leading name="add" [size]="16" />
             {{ 'me.vacation.submit' | translate }}
           </ds-button>
         </div>
 
-        @if (myVacationRequests().length > 0) {
+        @if (vacationState() === 'failed') {
+          <p role="alert">{{ 'me.vacationLoadFailed' | translate }}</p>
+          <ds-button size="sm" variant="secondary" [ariaLabel]="('common.retry' | translate) + ' — ' + ('me.sections.vacation' | translate)"
+                     (click)="loadVacations()">{{ 'common.retry' | translate }}</ds-button>
+        } @else if (vacationState() === 'loading') {
+          <p role="status">{{ 'common.loading' | translate }}</p>
+        } @else if (myVacationRequests().length > 0) {
           <div class="leave__history">
             <div class="ds-caption leave__sub-title">{{ 'me.vacation.myHistory' | translate }}</div>
             <ul class="leave__list leave__list--compact">
@@ -135,7 +141,7 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
           </div>
         }
 
-        @if (vacToDecide().length > 0) {
+        @if (vacationState() === 'ready' && vacToDecide().length > 0) {
           <div class="leave__history">
             <div class="ds-caption leave__sub-title">{{ 'me.vacation.queue' | translate }}</div>
             <p class="leave__hint leave__hint--sub ds-hint">{{ 'me.vacation.queueHint' | translate }}</p>
@@ -208,14 +214,20 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
 
         <div class="leave__actions">
           <ds-button variant="primary" size="sm" (click)="openSickReport()"
-            [disabled]="d.sick.remainingQuarter === 0"
-            [disabledReason]="('disabledReason.sickQuarterUsed' | translate)">
+            [disabled]="sickState() === 'loading' || d.sick.remainingQuarter === 0"
+            [disabledReason]="(sickState() === 'loading' ? 'common.loading' : 'disabledReason.sickQuarterUsed') | translate">
             <ds-icon ds-button-leading name="medical_services" [size]="16" />
             {{ 'me.sick.report' | translate }}
           </ds-button>
         </div>
 
-        @if (mySickRecords().length > 0) {
+        @if (sickState() === 'failed') {
+          <p role="alert">{{ 'me.sickLoadFailed' | translate }}</p>
+          <ds-button size="sm" variant="secondary" [ariaLabel]="('common.retry' | translate) + ' — ' + ('me.sections.sick' | translate)"
+                     (click)="loadSicks()">{{ 'common.retry' | translate }}</ds-button>
+        } @else if (sickState() === 'loading') {
+          <p role="status">{{ 'common.loading' | translate }}</p>
+        } @else if (mySickRecords().length > 0) {
           <div class="leave__history">
             <div class="ds-caption leave__sub-title">{{ 'me.sick.history' | translate }}</div>
             <ul class="leave__list leave__list--compact">
@@ -370,7 +382,7 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
     }
     .leave__cell--primary { background: var(--accent-soft); color: var(--accent); }
     .leave__label {
-      color: inherit; opacity: 0.7;
+      color: var(--text-primary);
       letter-spacing: 0.06em; text-transform: uppercase;
       font-size: 0.6875rem;
     }
@@ -378,8 +390,8 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
       font-family: var(--font-display);
       font-weight: 700; font-size: 1.5rem; line-height: 1;
     }
-    .leave__cell--primary .leave__value { color: var(--accent); }
-    .leave__of { font-weight: 500; opacity: 0.6; margin-left: 0.25rem; font-size: 0.875rem; }
+    .leave__cell--primary .leave__value { color: var(--accent-soft-fg); }
+    .leave__of { font-weight: 500; color: var(--text-primary); margin-left: 0.25rem; font-size: 0.875rem; }
     .leave__meta {
       display: flex; flex-direction: column; gap: 0.375rem;
       padding: 0 0 0.5rem;
@@ -470,7 +482,32 @@ import { FieldHelpDirective, HelpTipComponent } from '../../../ui';
     .leave__modal-actions { display: flex; gap: 0.5rem; }
   `],
 })
-export class LeaveBalanceComponent {
+export class LeaveBalanceComponent implements OnInit {
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly vacationState = signal<'loading' | 'failed' | 'ready'>('loading');
+  protected readonly sickState = signal<'loading' | 'failed' | 'ready'>('loading');
+
+  ngOnInit(): void {
+    this.loadVacations();
+    this.loadSicks();
+  }
+
+  protected loadVacations(): void {
+    this.vacationState.set('loading');
+    this.vacationsStore.load().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => this.vacationState.set('ready'),
+      error: () => this.vacationState.set('failed'),
+    });
+  }
+
+  protected loadSicks(): void {
+    this.sickState.set('loading');
+    this.vacationsStore.loadSicks().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => this.sickState.set('ready'),
+      error: () => this.sickState.set('failed'),
+    });
+  }
+
   private readonly store = inject(MeStore);
   private readonly vacationsStore = inject(VacationsStore);
   private readonly translate = inject(TranslateService);
@@ -548,7 +585,7 @@ export class LeaveBalanceComponent {
         this.vacBusy.set(false);
         this.vacModalOpen.set(false);
         this.toast.success(this.translate.instant('me.vacation.toast.submitted'));
-        this.store.load().subscribe();
+        this.store.load();
       },
       error: (err) => {
         this.vacBusy.set(false);
@@ -572,7 +609,7 @@ export class LeaveBalanceComponent {
     this.vacationsStore.cancel(id).subscribe({
       next: () => {
         this.toast.success(this.translate.instant('me.vacation.toast.cancelled'));
-        this.store.load().subscribe();
+        this.store.load();
       },
       error: () => this.toast.danger(this.translate.instant('common.error')),
     });
@@ -662,7 +699,7 @@ export class LeaveBalanceComponent {
         this.sickBusy.set(false);
         this.sickModalOpen.set(false);
         this.toast.success(this.translate.instant('me.sick.toast.reported'));
-        this.store.load().subscribe();
+        this.store.load();
       },
       error: (err) => {
         this.sickBusy.set(false);
@@ -684,7 +721,7 @@ export class LeaveBalanceComponent {
     this.vacationsStore.deleteSick(id).subscribe({
       next: () => {
         this.toast.success(this.translate.instant('me.sick.toast.deleted'));
-        this.store.load().subscribe();
+        this.store.load();
       },
       error: () => this.toast.danger(this.translate.instant('common.error')),
     });

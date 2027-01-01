@@ -1,8 +1,10 @@
-import { Component, OnInit, afterRenderEffect, inject, signal } from '@angular/core';
-import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, OnInit, computed, afterRenderEffect, inject, signal } from '@angular/core';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
+import { SegComponent } from '../../../ui/primitives/seg.component';
+import { DecimalPipe, PercentPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslateModule } from '@ngx-translate/core';
 
 import { MeStore } from '../../state/me.store';
 import { VacationsStore } from '../../state/vacations.store';
@@ -11,7 +13,7 @@ import { AuthService } from '../../core/auth.service';
 import { taskPanelUrlState } from '../../core/task-panel-url';
 import { ThemeService, ThemeMode } from '../../core/theme.service';
 import { TranslationService } from '../../core/i18n/translation.service';
-import { Language, LANGUAGE_SHORT, SUPPORTED_LANGUAGES } from '../../core/i18n/language';
+import { LANGUAGE_SHORT, SUPPORTED_LANGUAGES } from '../../core/i18n/language';
 import { TaskPanelComponent } from '../kanban/task-panel.component';
 import { LeaveBalanceComponent } from './leave-balance.component';
 import { TelegramConnectComponent } from './telegram-connect.component';
@@ -28,9 +30,10 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
 
 @Component({
   selector: 'op-me',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [MeStore, VacationsStore],
   imports: [
-    DatePipe, DecimalPipe, PercentPipe, FormsModule, RouterLink, TranslateModule,
+    LiveDatePipe, SegComponent, DecimalPipe, PercentPipe, FormsModule, RouterLink, TranslateModule,
     CardComponent, ButtonComponent, ChipComponent, IconComponent, SectionComponent,
     PageComponent, TaskPanelComponent, LeaveBalanceComponent, TelegramConnectComponent, TimeReportComponent
   ],
@@ -79,7 +82,7 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
         @if (d.profile.hireDate) {
           <div class="me__head-meta">
             <ds-icon name="event_available" [size]="16" />
-            <span>{{ 'me.tenure' | translate: { years: tenureYears(d.profile.tenureDays), months: tenureMonths(d.profile.tenureDays) } }}<span class="me__head-sep"> · </span>{{ 'me.hiredAt' | translate }} {{ d.profile.hireDate | date:'d MMM yyyy' }}</span>
+            <span>{{ 'me.tenure' | translate: tenure() }}<span class="me__head-sep"> · </span>{{ 'me.hiredAt' | translate }} {{ d.profile.hireDate | date:'d MMM yyyy' }}</span>
           </div>
         }
         @if (d.profile.birthDate) {
@@ -95,45 +98,18 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
         <div class="me__settings-row">
           <div>
             <div class="ds-caption">{{ 'theme.label' | translate }}</div>
-            <div class="me__seg" role="radiogroup">
-              @for (m of themeModes; track m) {
-                <button type="button" role="radio"
-                        [attr.aria-checked]="theme.mode() === m"
-                        class="me__seg-btn"
-                        [class.me__seg-btn--active]="theme.mode() === m"
-                        (click)="theme.setMode(m)">
-                  <ds-icon [name]="themeIcon(m)" [size]="14" />
-                  {{ ('theme.' + m) | translate }}
-                </button>
-              }
-            </div>
+            <ds-seg [inline]="true" [options]="themeOptions()" [value]="theme.mode()" [ariaLabel]="'theme.label' | translate"
+                    (change)="theme.setMode($event)" />
           </div>
           <div>
             <div class="ds-caption">{{ 'language.label' | translate }}</div>
-            <div class="me__seg" role="radiogroup">
-              @for (l of languages; track l) {
-                <button type="button" role="radio"
-                        [attr.aria-checked]="i18n.lang() === l"
-                        class="me__seg-btn"
-                        [class.me__seg-btn--active]="i18n.lang() === l"
-                        (click)="i18n.setLang(l)">{{ langShort[l] }}</button>
-              }
-            </div>
+            <ds-seg [inline]="true" [options]="langOptions" [value]="i18n.lang()" [ariaLabel]="'language.label' | translate"
+                    (change)="i18n.setLang($event)" />
           </div>
           <div>
             <div class="ds-caption">{{ 'fieldHints.label' | translate }}</div>
-            <div class="me__seg" role="radiogroup">
-              @for (on of hintModes; track on) {
-                <button type="button" role="radio"
-                        [attr.aria-checked]="fieldHelp.enabled() === on"
-                        class="me__seg-btn"
-                        [class.me__seg-btn--active]="fieldHelp.enabled() === on"
-                        (click)="fieldHelp.setEnabled(on)">
-                  <ds-icon [name]="on ? 'info' : 'block'" [size]="14" />
-                  {{ (on ? 'fieldHints.on' : 'fieldHints.off') | translate }}
-                </button>
-              }
-            </div>
+            <ds-seg [inline]="true" [options]="hintOptions()" [value]="fieldHelp.enabled()" [ariaLabel]="'fieldHints.label' | translate"
+                    (change)="fieldHelp.setEnabled($event)" />
           </div>
         </div>
         <div class="me__settings-row">
@@ -527,15 +503,16 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
     </div>
 
   } @else if (store.loading()) {
-    <div class="me__loading">
+    <div class="me__loading" role="status">
       <ds-icon name="hourglass_empty" [size]="32" />
+      {{ 'common.loading' | translate }}
     </div>
   } @else if (store.error()) {
     <ds-card padding="none">
-      <div class="me__error">
+      <div class="me__error" role="alert">
         <ds-icon name="error_outline" [size]="32" />
         <p>{{ 'me.loadError' | translate }}</p>
-        <ds-button variant="secondary" size="sm" (click)="store.load().subscribe()">
+        <ds-button variant="secondary" size="sm" (click)="store.load()">
           <ds-icon ds-button-leading name="refresh" [size]="16" />
           {{ 'common.retry' | translate }}
         </ds-button>
@@ -576,30 +553,7 @@ import { FieldHelpService } from '../../../ui/primitives/field-help.service';
     /* Settings card */
     .me__settings-row { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
     .me__settings-row + .me__settings-row { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-subtle); }
-    .me__seg {
-      display: inline-flex;
-      gap: 0.25rem;
-      padding: 0.1875rem;
-      background: var(--surface-sunken);
-      border-radius: var(--radius-md);
-      margin-top: 0.25rem;
-    }
-    .me__seg-btn {
-      display: inline-flex; align-items: center; gap: 0.25rem;
-      padding: 0.25rem 0.5rem;
-      background: transparent;
-      border: none;
-      border-radius: var(--radius-sm);
-      font: inherit; font-size: 0.75rem;
-      color: var(--text-secondary);
-      cursor: pointer;
-    }
-    .me__seg-btn:hover { color: var(--text-primary); }
-    .me__seg-btn--active {
-      background: var(--surface-raised);
-      color: var(--text-primary);
-      box-shadow: var(--shadow-1);
-    }
+    .me__settings-row ds-seg { display: block; margin-top: 0.25rem; --seg-height: 32px; }
 
     /* Tiles */
     .me__tile {
@@ -771,10 +725,6 @@ export class MeComponent implements OnInit {
   protected readonly theme = inject(ThemeService);
   protected readonly i18n = inject(TranslationService);
   protected readonly fieldHelp = inject(FieldHelpService);
-  // VacationsStore is loaded here (not in op-me-leave) so that the manager
-  // queue + history are populated on /me load; op-me-leave reads the same
-  // signals via the providedIn:'root' instance.
-  private readonly vacationsStore = inject(VacationsStore);
   protected readonly tg = inject(TelegramStore);
   private readonly route = inject(ActivatedRoute);
   private scrolledToFragment = false;
@@ -786,9 +736,18 @@ export class MeComponent implements OnInit {
   protected readonly openTaskId = this.panel.openTaskId;
 
   protected readonly themeModes: readonly ThemeMode[] = ['system', 'light', 'dark'];
-  protected readonly languages: readonly Language[] = SUPPORTED_LANGUAGES;
-  protected readonly langShort = LANGUAGE_SHORT;
-  protected readonly hintModes: readonly boolean[] = [true, false];
+  protected readonly themeOptions = computed(() => {
+    this.i18n.lang();
+    return this.themeModes.map(value => ({ value, label: this.i18n.t('theme.' + value), icon: this.themeIcon(value) }));
+  });
+  protected readonly langOptions = SUPPORTED_LANGUAGES.map(value => ({ value, label: LANGUAGE_SHORT[value] }));
+  protected readonly hintOptions = computed(() => {
+    this.i18n.lang();
+    return [
+      { value: true, label: this.i18n.t('fieldHints.on'), icon: 'info' },
+      { value: false, label: this.i18n.t('fieldHints.off'), icon: 'block' },
+    ];
+  });
 
   constructor() {
     // /me#telegram (the Today banner, the bot's reply) lands on the connect
@@ -804,13 +763,8 @@ export class MeComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.store.load().subscribe();
+    this.store.load();
     this.tg.refresh();
-    // Vacation + sick lists live in VacationsStore so they update without a
-    // full /me refetch. Errors are silent — a failed call leaves the
-    // section empty, the rest of the page still renders.
-    this.vacationsStore.load().subscribe({ error: () => {/* silent */} });
-    this.vacationsStore.loadSicks().subscribe({ error: () => {/* silent */} });
   }
 
   protected openTask(id: string): void { this.panel.open(id); }
@@ -821,13 +775,12 @@ export class MeComponent implements OnInit {
 
   protected logout(): void { this.auth.logout(); }
 
-  /** Whole years of tenure derived from days. */
-  protected tenureYears(days: number): number {
-    return Math.floor(days / 365);
-  }
-
-  /** Months remainder after subtracting whole years. */
-  protected tenureMonths(days: number): number {
-    return Math.floor((days % 365) / 30);
-  }
+  protected readonly tenure = computed(() => {
+    const hire = this.store.data()?.profile.hireDate;
+    const start = new Date(hire?.length === 10 ? hire + 'T00:00:00' : hire ?? 0);
+    const today = new Date();
+    const months = Math.max(0, (today.getFullYear() - start.getFullYear()) * 12 +
+      today.getMonth() - start.getMonth() - Number(today.getDate() < start.getDate()));
+    return { years: Math.floor(months / 12), months: months % 12 };
+  });
 }

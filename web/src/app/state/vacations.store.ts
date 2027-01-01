@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { ApiService } from '../core/api.service';
+import { ownFailure } from '../core/api-error.interceptor';
 import { SessionStore } from './session.store';
 import {
   SickCreatePayload,
@@ -65,7 +66,7 @@ export class VacationsStore {
   load(status?: VacationStatus): Observable<VacationRequest[]> {
     this._loading.set(true);
     const q = status ? `?status=${encodeURIComponent(status)}` : '';
-    return this.api.get<VacationRequest[]>(`/vacation-requests${q}`).pipe(
+    return this.api.get<VacationRequest[]>(`/vacation-requests${q}`, undefined, ownFailure()).pipe(
       tap({
         next: (l) => { this._list.set(Array.isArray(l) ? l : []); this._loading.set(false); },
         error: () => this._loading.set(false),
@@ -111,7 +112,7 @@ export class VacationsStore {
   // ── Sick records (Phase H2.3) ─────────────────────────────────────────
 
   loadSicks(): Observable<SickRecord[]> {
-    return this.api.get<SickRecord[]>('/sick-records').pipe(
+    return this.api.get<SickRecord[]>('/sick-records', undefined, ownFailure()).pipe(
       tap((l) => this._sicks.set(Array.isArray(l) ? l : [])),
     );
   }

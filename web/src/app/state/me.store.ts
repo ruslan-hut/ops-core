@@ -1,9 +1,10 @@
-import { Injectable, inject, signal } from '@angular/core';
-import { Observable, tap } from 'rxjs';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { ownFailure } from '../core/api-error.interceptor';
 import { ApiService } from '../core/api.service';
 import { MeDashboard } from '../shared/models';
 
-@Injectable({ providedIn: 'root' })
+@Injectable()
 export class MeStore {
   private readonly api = inject(ApiService);
   private readonly _data = signal<MeDashboard | null>(null);
@@ -14,14 +15,19 @@ export class MeStore {
   readonly loading = this._loading.asReadonly();
   readonly error = this._error.asReadonly();
 
-  load(): Observable<MeDashboard> {
+  private request?: Subscription;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.request?.unsubscribe());
+  }
+
+  load(): void {
+    this.request?.unsubscribe();
     this._loading.set(true);
     this._error.set(false);
-    return this.api.get<MeDashboard>('/me/dashboard').pipe(
-      tap({
-        next: (d) => { this._data.set(d); this._loading.set(false); },
-        error: () => { this._loading.set(false); this._error.set(true); }
-      })
-    );
+    this.request = this.api.get<MeDashboard>('/me/dashboard', undefined, ownFailure()).subscribe({
+      next: (d) => { this._data.set(d); this._loading.set(false); },
+      error: () => { this._data.set(null); this._loading.set(false); this._error.set(true); },
+    });
   }
 }

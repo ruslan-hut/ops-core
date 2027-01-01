@@ -3560,6 +3560,8 @@
   "me": {
     "manager": "Manager",
     "tenure": "{years}y {months}mo at the company",
+    "vacationLoadFailed": "Couldn’t load vacation requests.",
+    "sickLoadFailed": "Couldn’t load sick leave history.",
     "hiredAt": "Hired:",
     "settings": "Settings",
     "changePassword": "Change password",
@@ -3860,6 +3862,8 @@
       "pending": "Awaiting decision"
     },
     "vacationConflicts": "Vacation conflicts",
+    "conflictsFailed": "Couldn’t check whether deadlines overlap approved time off.",
+    "closedFailed": "Couldn’t load closed tasks.",
     "vacationConflictsHint": "Approved time off overlapping this person's open deadlines — reschedule or reassign before they leave.",
     "openTasks": "Active tasks",
     "openTasksEmpty": "No open tasks — all clear.",

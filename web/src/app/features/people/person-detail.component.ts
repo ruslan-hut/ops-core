@@ -1,7 +1,9 @@
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, OnChanges, OnDestroy, SimpleChanges, computed, inject, input, signal } from '@angular/core';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
+import { TranslationService } from '../../core/i18n/translation.service';
+import { SegComponent } from '../../../ui/primitives/seg.component';
+import { DecimalPipe, PercentPipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { AnalyticsStore, CockpitTaskBrief, PersonAcceptance, PersonProfile } from '../../state/analytics.store';
@@ -15,7 +17,7 @@ import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { PageComponent } from '../../../ui/primitives/page.component';
 import { ToggleChipComponent } from '../../../ui/primitives/toggle-chip.component';
-import { forkJoin } from 'rxjs';
+import { EMPTY, Subscription, expand, forkJoin, map, of, reduce, switchMap, throwError } from 'rxjs';
 import { overdueForDoer } from '../../shared/task-overdue';
 import { PagedTasks } from '../../shared/paged-tasks';
 
@@ -31,16 +33,17 @@ import { PagedTasks } from '../../shared/paged-tasks';
  */
 @Component({
   selector: 'op-person-detail',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [VacationsStore],
   imports: [
-    DatePipe, DecimalPipe, PercentPipe, RouterLink, TranslateModule,
+    LiveDatePipe, SegComponent, DecimalPipe, PercentPipe, RouterLink, TranslateModule,
     CardComponent, SectionComponent, ChipComponent, IconComponent, ButtonComponent, PageComponent, ToggleChipComponent,
   ],
   template: `
-<ds-page [heading]="profile()?.name || profile()?.email || ''" [back]="{ label: back.labelKey | translate, link: back.link }">
+<ds-page [heading]="profile()?.name || profile()?.email || ''" [back]="{ label: back().labelKey | translate, link: back().link }">
 
-  @if (loading()) {
-    <p class="ppl__muted">{{ 'common.loading' | translate }}</p>
+  @if (loading() && !profile()) {
+    <p class="ppl__muted" role="status">{{ 'common.loading' | translate }}</p>
   } @else if (notFound()) {
     <ds-card padding="md">
       <p class="ppl__empty">
@@ -95,20 +98,14 @@ import { PagedTasks } from '../../shared/paged-tasks';
       <ds-section [heading]="'people.performance' | translate">
         <ds-card padding="md">
           <div class="ppl__perf-head">
-            <div class="ppl__windows" role="radiogroup">
-              @for (w of windows; track w) {
-                <button type="button" role="radio"
-                        [attr.aria-checked]="window() === w"
-                        class="ppl__window"
-                        [class.ppl__window--active]="window() === w"
-                        (click)="setWindow(w)">
-                  {{ 'people.windows.' + w | translate }}
-                </button>
-              }
-            </div>
+            <ds-seg [inline]="true" [ariaLabel]="'people.performance' | translate" [options]="windows()"
+                    [value]="window()" (change)="setWindow($event)" />
+            @if (loading()) {
+              <span role="status">{{ 'common.loading' | translate }}</span>
+            }
             <span class="ds-caption">{{ 'analytics.performance.window' | translate: { days: p.windowDays } }}</span>
           </div>
-          <div class="ppl__perf-grid">
+          <div class="ppl__perf-grid" [attr.aria-busy]="loading()">
             <div class="ppl__perf-cell">
               <div class="ds-caption">{{ 'analytics.performance.col.completed' | translate }}</div>
               <div class="ds-metric ds-tabular">{{ p.performance.completed }}</div>
@@ -209,11 +206,14 @@ import { PagedTasks } from '../../shared/paged-tasks';
         </ds-section>
       }
 
-      <!-- Vacation × deadline conflicts — approved time off that
-           collides with this person's open deadlines. Renders only
-           when there's an actual collision; the data is whatever the
-           viewer's role-filtered /vacation-requests returns. -->
-      @if (conflicts().length > 0) {
+      @if (conflictState() === 'failed') {
+        <ds-card class="ppl__span2" padding="md">
+          <p role="alert">{{ 'people.conflictsFailed' | translate }}</p>
+          <ds-button size="sm" variant="secondary" (click)="loadConflicts()">{{ 'common.retry' | translate }}</ds-button>
+        </ds-card>
+      } @else if (conflictState() === 'loading') {
+        <p class="ppl__span2 ds-hint" role="status">{{ 'people.vacationConflicts' | translate }} · {{ 'common.loading' | translate }}</p>
+      } @else if (conflicts().length > 0) {
         <ds-section [heading]="'people.vacationConflicts' | translate" class="ppl__span2">
           <ds-card padding="md">
             <p class="ds-hint ppl__conflict-hint">{{ 'people.vacationConflictsHint' | translate }}</p>
@@ -261,7 +261,7 @@ import { PagedTasks } from '../../shared/paged-tasks';
             } @else {
               <p class="ds-hint">{{ 'common.loading' | translate }}</p>
             }
-          } @else if (visibleTasks().length === 0 && !closed.loading()) {
+          } @else if (visibleTasks().length === 0 && !(showClosed() && (closed.loading() || closed.failed()))) {
             <p class="ppl__empty">
               <ds-icon name="check_circle" [size]="28" />
               <span>{{ 'people.openTasksEmpty' | translate }}</span>
@@ -311,6 +311,9 @@ import { PagedTasks } from '../../shared/paged-tasks';
                   @if (closed.loading()) {
                     <span class="ds-hint">{{ 'common.loading' | translate }}</span>
                   } @else {
+                    @if (closed.failed()) {
+                      <span role="alert">{{ 'people.closedFailed' | translate }}</span>
+                    }
                     <ds-button variant="ghost" size="sm" (click)="closed.failed() ? closed.retry() : closed.more()">
                       {{ (closed.failed() ? 'common.retry' : 'common.showMore') | translate }}
                     </ds-button>
@@ -438,20 +441,8 @@ import { PagedTasks } from '../../shared/paged-tasks';
       display: flex; flex-wrap: wrap; align-items: center;
       justify-content: space-between; gap: 0.5rem; margin-bottom: 0.625rem;
     }
-    .ppl__windows {
-      display: inline-flex; padding: 0.1875rem;
-      background: var(--surface-sunken); border-radius: var(--radius-md);
-    }
-    .ppl__window {
-      padding: 0.3125rem 0.625rem; background: transparent;
-      border: none; cursor: pointer; font: inherit;
-      font-size: 0.8125rem; color: var(--text-secondary);
-      border-radius: var(--radius-sm);
-    }
-    .ppl__window--active {
-      background: var(--surface-raised); color: var(--text-primary);
-      box-shadow: var(--shadow-1);
-    }
+    .ppl__perf-head ds-seg { --seg-height: 32px; }
+    .ppl__count .ds-caption { color: var(--text-primary); }
     .ppl__perf-grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(8.25rem, 1fr)); gap: 0.625rem;
     }
@@ -531,18 +522,18 @@ import { PagedTasks } from '../../shared/paged-tasks';
     }
   `]
 })
-export class PersonDetailComponent implements OnInit {
-  private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
-
-  /** Where "back" goes: the screen that linked here (`?from=team` from the
-   *  Team page), Analytics otherwise — the original entry point. */
-  protected readonly back = this.route.snapshot.queryParamMap.get('from') === 'team'
+export class PersonDetailComponent implements OnChanges, OnDestroy {
+  readonly email = input.required<string>();
+  readonly from = input<string>();
+  protected readonly back = computed(() => this.from() === 'team'
     ? { link: '/team', labelKey: 'team.title' }
-    : { link: '/analytics', labelKey: 'analytics.title' };
+    : { link: '/analytics', labelKey: 'analytics.title' });
+  private readonly i18n = inject(TranslationService);
   private readonly store = inject(AnalyticsStore);
   private readonly vacations = inject(VacationsStore);
-  private readonly destroyRef = inject(DestroyRef);
+  private profileRequest?: Subscription;
+  private conflictRequest?: Subscription;
+  protected readonly conflictState = signal<'loading' | 'ready' | 'failed'>('loading');
 
   /** Approved, not-yet-finished vacations of this person crossed with
    *  their open-task deadlines, each asked of the server for its own dates.
@@ -573,24 +564,33 @@ export class PersonDetailComponent implements OnInit {
    *  "not found", which would tell the reader the person doesn't exist. */
   protected readonly loadError = signal(false);
 
-  protected readonly windows = [7, 30, 90] as const;
-  protected readonly window = signal<number>(30);
+  protected readonly windows = computed(() => {
+    this.i18n.lang();
+    return [7, 30, 90].map(value => ({ value, label: this.i18n.t('people.windows.' + value) }));
+  });
+  protected readonly window = signal(30);
 
-  protected readonly email = computed(() => this.route.snapshot.paramMap.get('email') ?? '');
-
-  ngOnInit(): void {
-    this.destroyRef.onDestroy(() => { this.active.dispose(); this.closed.dispose(); });
+  ngOnChanges(changes: SimpleChanges): void {
+    if (!changes['email']) return;
+    this.active.clear();
+    this.closed.clear();
+    this.showClosed.set(false);
+    this.window.set(30);
+    this.profile.set(null);
+    this.conflictRequest?.unsubscribe();
+    this.conflicts.set([]);
     this.load();
-    // Role-filtered server-side; errors just mean no conflict section.
-    this.vacations.load('approved').pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: () => this.loadConflicts(), error: () => {} });
   }
 
-  /** Reads the profile and the task rows on screen again. */
+  ngOnDestroy(): void {
+    this.profileRequest?.unsubscribe();
+    this.conflictRequest?.unsubscribe();
+    this.active.dispose();
+    this.closed.dispose();
+  }
+
   protected reload(): void {
     this.load();
-    if (this.active.loaded()) this.active.refresh();
-    if (this.showClosed()) this.closed.refresh();
   }
 
   protected setShowClosed(on: boolean): void {
@@ -598,7 +598,9 @@ export class PersonDetailComponent implements OnInit {
     if (on && !this.closed.loaded() && !this.closed.loading()) this.closed.load();
   }
 
-  private loadConflicts(): void {
+  protected loadConflicts(): void {
+    this.conflictRequest?.unsubscribe();
+    this.conflictState.set('loading');
     const email = this.email();
     const now = Date.now();
     /** The local midnight after a YYYY-MM-DD day — a calendar step, so a
@@ -608,19 +610,39 @@ export class PersonDetailComponent implements OnInit {
       d.setDate(d.getDate() + 1);
       return d;
     };
-    const vacs = this.vacations.list().filter((v) => v.status === 'approved'
-      && v.userEmail.toLowerCase() === email.toLowerCase()
-      && dayAfter(v.endDate).getTime() > now);
-    if (vacs.length === 0) return;
-    forkJoin(vacs.map((v) => {
-      const from = new Date(v.startDate + 'T00:00:00');
-      const before = dayAfter(v.endDate);
-      return this.store.personTasks(email, 'active', 0, 100, { from: from.toISOString(), before: before.toISOString() });
-    })).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (pages) => this.conflicts.set(vacs
-        .map((vac, i) => ({ vac, tasks: pages[i].items.filter((t) => !!t.deadline) }))
-        .filter((c) => c.tasks.length > 0)),
-      error: () => this.conflicts.set([]),
+    this.conflictRequest = this.vacations.load('approved').pipe(
+      switchMap(list => {
+        const vacations = list.filter(v => v.status === 'approved'
+          && v.userEmail.toLowerCase() === email.toLowerCase()
+          && dayAfter(v.endDate).getTime() > now);
+        if (!vacations.length) return of([]);
+        return forkJoin(vacations.map(vac => {
+          const due = {
+            from: new Date(vac.startDate + 'T00:00:00').toISOString(),
+            before: dayAfter(vac.endDate).toISOString(),
+          };
+          const page = (offset: number) => this.store.personTasks(email, 'active', offset, 100, due);
+          let offset = 0;
+          return page(0).pipe(
+            expand(p => {
+              offset += p.items.length;
+              if (offset >= p.total) return EMPTY;
+              return p.items.length ? page(offset) : throwError(() => new Error('incomplete task page'));
+            }),
+            reduce((tasks, p) => {
+              for (const task of p.items) if (task.deadline) tasks.set(task.id, task);
+              return tasks;
+            }, new Map<string, CockpitTaskBrief>()),
+            map(tasks => ({ vac, tasks: [...tasks.values()] })),
+          );
+        }));
+      }),
+    ).subscribe({
+      next: rows => {
+        this.conflicts.set(rows.filter(row => row.tasks.length > 0));
+        this.conflictState.set('ready');
+      },
+      error: () => this.conflictState.set('failed'),
     });
   }
 
@@ -655,6 +677,7 @@ export class PersonDetailComponent implements OnInit {
   }
 
   private load(): void {
+    this.profileRequest?.unsubscribe();
     this.loading.set(true);
     this.notFound.set(false);
     this.loadError.set(false);
@@ -664,13 +687,21 @@ export class PersonDetailComponent implements OnInit {
       this.loading.set(false);
       return;
     }
-    if (!this.active.loaded() && !this.active.loading()) this.active.load();
-    this.store.loadPersonProfile(email, this.window()).subscribe({
+    this.profileRequest = this.store.loadPersonProfile(email, this.window()).subscribe({
       next: (p) => {
+        if (!this.profile()) {
+          this.active.load();
+          this.loadConflicts();
+        }
         this.profile.set(p);
         this.loading.set(false);
       },
       error: (err) => {
+        this.active.clear();
+        this.closed.clear();
+        this.showClosed.set(false);
+        this.conflictRequest?.unsubscribe();
+        this.conflicts.set([]);
         this.profile.set(null);
         this.loading.set(false);
         // 404 is the "doesn't exist OR you can't see them" path —

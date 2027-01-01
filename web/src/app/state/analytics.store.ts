@@ -346,7 +346,7 @@ export class AnalyticsStore {
    *  too heavy to keep around. The caller wraps it in their own signal. */
   loadPersonProfile(email: string, windowDays?: number): Observable<PersonProfile> {
     const q = windowDays ? `?window=${windowDays}` : '';
-    return this.api.get<PersonProfile>(`/analytics/person/${encodeURIComponent(email)}${q}`);
+    return this.api.get<PersonProfile>(`/analytics/person/${encodeURIComponent(email)}${q}`, undefined, ownFailure());
   }
 
   /** One page of the work the person does that the caller may open, active
@@ -355,7 +355,7 @@ export class AnalyticsStore {
               due?: { from: string; before: string }): Observable<TaskPage<CockpitTaskBrief>> {
     return this.api.get<TaskPage<CockpitTaskBrief>>(`/analytics/person/${encodeURIComponent(email)}/tasks`, {
       state, offset: String(offset), limit: String(limit), dueFrom: due?.from, dueBefore: due?.before,
-    });
+    }, ownFailure());
   }
 
   /** Cockpit: monthly trends over the last `months` months (default 6,
