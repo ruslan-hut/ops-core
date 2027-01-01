@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, ElementRef, Injector, afterNextRender, computed, effect, inject, signal } from '@angular/core';
+import { CreationReads } from '../tasks/task-creation';
+import { ProjectReadsComponent } from './project-reads';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ownFailure } from '../../core/api-error.interceptor';
@@ -58,8 +60,10 @@ interface MaterialDraft {
  */
 @Component({
   selector: 'op-material-edit',
+  host: { '(window:beforeunload)': 'beforeUnload($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ProjectReadsComponent,
     FormsModule, TranslateModule, WikiSectionsComponent, DocAccessComponent, EditorAudienceComponent,
     ButtonComponent, CardComponent, InputComponent, PageComponent, SelectComponent, SegComponent,
     AutoGrowDirective, FieldHelpDirective, HelpTipComponent,
@@ -69,6 +73,7 @@ interface MaterialDraft {
       <ds-seg ds-page-views [options]="modeOptions()" [value]="mode()" (change)="setMode($event)"
               [inline]="true" [ariaLabel]="'wiki.editor.modeLabel' | translate" />
 
+      <op-project-reads [reads]="reads" />
       @if (draft(); as d) {
         <div class="ds-form">
         <div class="ds-form__main">
@@ -187,6 +192,7 @@ interface MaterialDraft {
       } @else if (failed()) {
         <ds-card padding="md">
           <p class="me__muted" role="alert">{{ 'wiki.errors.load_failed' | translate }}</p>
+          <ds-button variant="secondary" size="sm" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
           <ds-button variant="ghost" size="sm" (click)="cancel()">{{ 'common.back' | translate }}</ds-button>
         </ds-card>
       } @else {
@@ -225,6 +231,7 @@ interface MaterialDraft {
   `]
 })
 export class MaterialEditComponent {
+  protected readonly reads = new CreationReads();
   private readonly docs = inject(DocumentsStore);
   private readonly projects = inject(ProjectsStore);
   private readonly rubrics = inject(WikiRubricsStore);
@@ -260,9 +267,9 @@ export class MaterialEditComponent {
   private readonly loaded = signal('');
 
   constructor() {
-    this.projects.load().subscribe({ error: () => undefined });
+    if (!this.id() && !this.wiki()) this.reads.load('projects', () => this.projects.load());
     this.loadRubrics(false);
-    this.org.ensureLoaded().subscribe({ error: () => undefined });
+    this.reads.load('units', () => this.org.ensureLoaded());
     if (this.id()) this.load();
     else this.start({
       title: '', category: '', summary: '', markdown: '',
@@ -303,11 +310,12 @@ export class MaterialEditComponent {
     this.draft.set(d);
   }
 
-  private load(): void {
-    this.docs.loadDoc(this.id()).subscribe({
+  protected load(): void {
+    this.failed.set(false);
+    this.docs.loadDoc(this.id()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (doc) => {
         this.wiki.set(!doc.projectIds?.length);
-        this.docs.markdown(this.id()).subscribe({
+        this.docs.markdown(this.id()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
           next: (markdown) => this.start({
             title: doc.title, category: doc.category ?? '', summary: doc.summary ?? '', markdown,
             section: doc.section, rubricId: doc.rubricId ?? '', access: doc.access ?? '', ownerUnitId: doc.ownerUnitId ?? '',
@@ -380,7 +388,7 @@ export class MaterialEditComponent {
       if (d?.rubricId && !this.rubrics.byId(d.rubricId)) return 'wiki.rubrics.required';
     }
     if (!d?.title.trim()) return 'disabledReason.titleRequired';
-    if (!this.id() && !this.wiki() && !this.projectId()) return 'materials.projectRequired';
+    if (!this.id() && !this.wiki() && !this.projectOptions().some((p) => p.value === this.projectId())) return 'materials.projectRequired';
     if (!this.id() && this.wiki() && !d.rubricId) {
       return this.rubricChoices().length ? 'wiki.rubrics.required' : 'wiki.rubrics.noOwnSections';
     }
@@ -391,7 +399,8 @@ export class MaterialEditComponent {
 
   private readonly dirty = computed(() => {
     const d = this.draft();
-    return !!d && JSON.stringify(d) !== this.loaded();
+    return !!d && (JSON.stringify(d) !== this.loaded() ||
+      (!this.id() && !this.wiki() && this.projectId() !== (this.route.snapshot.queryParamMap.get('project') ?? '')));
   });
 
   protected patch(p: Partial<MaterialDraft>): void {
@@ -496,7 +505,6 @@ export class MaterialEditComponent {
     return true;
   }
 
-  @HostListener('window:beforeunload', ['$event'])
   beforeUnload(event: BeforeUnloadEvent): void {
     if (this.busy() || this.dirty()) event.preventDefault();
   }

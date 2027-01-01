@@ -1,12 +1,11 @@
 import { inject } from '@angular/core';
 import { CanDeactivateFn, Router, Routes, UrlMatchResult, UrlSegment } from '@angular/router';
-import type { TaskNewComponent } from './features/tasks/task-new.component';
 import { taskPaneRoute } from './features/work/task-pane';
 import { lastWorkView } from './features/work/work.view';
 import { lastLibraryView } from './features/library/library.view';
 import { authGuard, changePasswordGuard, chiefOrAdminGuard, graphEditorGuard, matrixEditorGuard, paymentRequestsGuard, sectionGuard, systemAdminGuard, teamGuard } from './core/auth.guard';
 
-const leaveCreation: CanDeactivateFn<TaskNewComponent> = (form, _route, _current, next) =>
+const leaveForm: CanDeactivateFn<{ canLeave(): boolean | Promise<boolean> }> = (form, _route, _current, next) =>
   next.url.split('?')[0] === '/login' || form.canLeave();
 
 export const routes: Routes = [
@@ -217,13 +216,14 @@ export const routes: Routes = [
       },
       {
         path: 'tasks/new',
-        canDeactivate: [leaveCreation],
+        canDeactivate: [leaveForm],
         data: { hideFab: true },
         loadComponent: () =>
           import('./features/tasks/task-new.component').then((m) => m.TaskNewComponent)
       },
       {
         path: 'projects',
+        canDeactivate: [leaveForm],
         loadComponent: () =>
           import('./features/projects/projects.component').then((m) => m.ProjectsComponent)
       },
@@ -235,20 +235,23 @@ export const routes: Routes = [
       },
       {
         path: 'projects/materials/new',
-        canDeactivate: [(page: import('./features/projects/material-edit.component').MaterialEditComponent) => page.canLeave()],
-        data: { hideFab: true },
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+        canDeactivate: [leaveForm],
+        data: { recordKey: 'project', hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },
       {
         path: 'projects/materials/:id/edit',
-        canDeactivate: [(page: import('./features/projects/material-edit.component').MaterialEditComponent) => page.canLeave()],
-        data: { hideFab: true },
+        canDeactivate: [leaveForm],
+        data: { recordKey: 'id', hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },
       {
         path: 'projects/:id',
+        canDeactivate: [leaveForm],
+        data: { recordKey: 'id' },
         loadComponent: () =>
           import('./features/projects/project-detail.component').then((m) => m.ProjectDetailComponent)
       },
@@ -377,15 +380,16 @@ export const routes: Routes = [
       // only the caller's own sections.
       {
         path: 'wiki/new',
-        canDeactivate: [(page: import('./features/projects/material-edit.component').MaterialEditComponent) => page.canLeave()],
-        data: { wiki: true, hideFab: true },
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+        canDeactivate: [leaveForm],
+        data: { recordKey: 'rubric', wiki: true, hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },
       {
         path: 'wiki/doc/:id/write',
-        canDeactivate: [(page: import('./features/projects/material-edit.component').MaterialEditComponent) => page.canLeave()],
-        data: { wiki: true, hideFab: true },
+        canDeactivate: [leaveForm],
+        data: { recordKey: 'id', wiki: true, hideFab: true },
         loadComponent: () =>
           import('./features/projects/material-edit.component').then((m) => m.MaterialEditComponent)
       },

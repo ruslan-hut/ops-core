@@ -1,7 +1,10 @@
+import { ConfirmService } from '../../../ui/primitives/confirm.service';
+import { CreationReads } from '../tasks/task-creation';
+import { ProjectReadsComponent } from './project-reads';
 import { bindQueryParams } from '../../core/list-query';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { rememberedSignal } from '../../core/remembered';
-import { DatePipe } from '@angular/common';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -77,13 +80,15 @@ function readProjectsScope(): 'mine' | 'all' {
  */
 @Component({
   selector: 'op-projects',
+  host: { '(window:beforeunload)': 'beforeUnload($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ProjectReadsComponent,
     PageComponent, ToolbarComponent,
     AccessBlockComponent,
     WhoSeesComponent,
     ProjectAccessChipComponent, ProgressComponent,
-    DatePipe, FormsModule, RouterLink, TranslateModule,
+    LiveDatePipe, FormsModule, RouterLink, TranslateModule,
     ButtonComponent, CardComponent, IconComponent, PrioDotComponent, ModalComponent, SegComponent,
     FieldHelpDirective, HelpTipComponent, PersonPickerComponent, SelectComponent, SearchBoxComponent,
     ColorPickerComponent,
@@ -105,7 +110,7 @@ function readProjectsScope(): 'mine' | 'all' {
            Remembered per device, like the Work scope lens. -->
       <ds-toolbar [filters]="filters()" (filterChange)="applyFilter($event)" (reset)="resetFilters()">
         <span ngProjectAs="[ds-toolbar-scope]" class="pj__scope">
-          <ds-seg [inline]="true" iconOnly="mobile"
+          <ds-seg [inline]="true" iconOnly="tablet"
                   [options]="scopeOptions()"
                   [value]="scope()"
                   [ariaLabel]="'projects.scope.label' | translate"
@@ -116,9 +121,11 @@ function readProjectsScope(): 'mine' | 'all' {
                        [placeholder]="'projects.search.placeholder' | translate" />
       </ds-toolbar>
 
+      <op-project-reads [reads]="reads" />
       @if (loading()) {
         <p class="ds-body-sm pj__loading">{{ 'common.loading' | translate }}</p>
-      } @else if (loadFailed()) {
+      }
+      @if (loadFailed()) {
         <!-- "No projects yet" would be wrong: we never got the list. -->
         <ds-card padding="lg">
           <div class="pj__empty" role="alert">
@@ -130,19 +137,13 @@ function readProjectsScope(): 'mine' | 'all' {
             </ds-button>
           </div>
         </ds-card>
-      } @else if (filtered().length === 0) {
-        <ds-card padding="lg">
-          <div class="pj__empty">
-            <ds-icon [name]="store.projects().length ? 'search_off' : 'workspaces'" [size]="32" />
-            <span>{{ (store.projects().length ? 'projects.search.noMatch' : 'projects.empty') | translate }}</span>
-          </div>
-        </ds-card>
-      } @else {
+      }
+      @if (filtered().length) {
         <div class="pj__list">
           @for (p of filtered(); track p.id) {
             <ds-card padding="md" class="pj__card" [class]="markClass(p.color)"
                      [muted]="!isActive(p)" [class.pj__card--inactive]="!isActive(p)">
-              <a [routerLink]="['/projects', p.id]" class="pj__card-link">
+              <a [routerLink]="['/projects', p.id]" [queryParams]="listQuery()" class="pj__card-link">
                 <div class="pj__card-head">
                   <div class="pj__card-name">
                     @if (p.color) { <span class="pj__dot" aria-hidden="true"></span> }
@@ -205,14 +206,23 @@ function readProjectsScope(): 'mine' | 'all' {
             </ds-card>
           }
         </div>
+      } @else if (!loading() && !loadFailed()) {
+        <ds-card padding="lg">
+          <div class="pj__empty">
+            <ds-icon [name]="store.projects().length ? 'search_off' : 'workspaces'" [size]="32" />
+            <span>{{ (store.projects().length ? 'projects.search.noMatch' : 'projects.empty') | translate }}</span>
+          </div>
+        </ds-card>
       }
+
       <p class="pj__hint ds-hint ds-hide-phone">{{ 'projects.hint' | translate }}</p>
 
-      <ds-modal [open]="createOpen()" size="md" (closed)="createOpen.set(false)"
+      <ds-modal #formModal [open]="createOpen()" size="md" [confirmClose]="dirty() && !busy()" (closed)="!busy() && createOpen.set(false)"
                 [ariaLabel]="'projects.create.title' | translate">
         <div class="pj__modal">
           <h2 class="ds-h2 pj__modal-title">{{ 'projects.create.title' | translate }}</h2>
-          <form (submit)="submitCreate(); $event.preventDefault()" class="pj__form">
+          <op-project-reads [reads]="reads" />
+          <form [attr.inert]="busy() ? '' : null" (submit)="submitCreate(); $event.preventDefault()" class="pj__form">
             <div class="pj__form-row" [dsFieldHelp]="'fieldHelp.projects.kind' | translate">
               <span class="ds-caption">{{ 'projects.create.kind' | translate }}<ds-help-tip /></span>
               <ds-seg [options]="kindOptions()" [value]="draft.kind"
@@ -410,7 +420,7 @@ function readProjectsScope(): 'mine' | 'all' {
             </ds-access-block>
             <div class="pj__modal-actions">
               <ds-button variant="ghost" type="button"
-                         [disabled]="busy()" (click)="createOpen.set(false)">
+                         [disabled]="busy()" (click)="formModal.requestClose()">
                 {{ 'common.cancel' | translate }}
               </ds-button>
               <ds-button variant="primary" type="submit"
@@ -425,6 +435,7 @@ function readProjectsScope(): 'mine' | 'all' {
   `,
   styles: [`
     .pj__hint { text-wrap: balance; color: var(--text-muted); margin: 0; max-width: 70ch; }
+    @media (max-width: 1023.98px) { .pj__scope ds-help-tip { display: none; } }
     .pj__scope { --seg-accent: var(--text-primary); display: inline-flex; align-items: center; gap: 0.25rem; }
 
     .pj__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
@@ -546,6 +557,7 @@ function readProjectsScope(): 'mine' | 'all' {
   `]
 })
 export class ProjectsComponent implements OnInit {
+  protected readonly reads = new CreationReads();
   readonly store = inject(ProjectsStore);
   protected readonly people = inject(PeopleStore);
   private readonly session = inject(SessionStore);
@@ -559,6 +571,7 @@ export class ProjectsComponent implements OnInit {
   private readonly toasts = inject(ToastService);
   private readonly translate = inject(TranslateService);
   private readonly i18n = inject(TranslationService);
+  private readonly dialogs = inject(ConfirmService);
   private readonly router = inject(Router);
 
   /** Process-map cascade for the process selectors. macroOptions is
@@ -597,6 +610,11 @@ export class ProjectsComponent implements OnInit {
   });
   protected readonly deptFilter = signal<Set<string>>(new Set());
   protected readonly scope = signal<'mine' | 'all'>(readProjectsScope());
+
+  protected readonly listQuery = computed(() => ({
+    q: this.query() || null, scope: this.scope(), kind: this.kindFilter(),
+    unit: [...this.deptFilter()].join(',') || null, inactive: this.showInactive() ? '1' : null,
+  }));
 
   constructor() {
     bindQueryParams([
@@ -840,23 +858,39 @@ export class ProjectsComponent implements OnInit {
       },
       error: () => {
         this.loading.set(false);
-        // Cached rows are still worth showing; only an empty list turns
-        // into the failure card. Either way the toast says what happened.
-        this.loadFailed.set(this.store.projects().length === 0);
+        this.loadFailed.set(true);
         this.toasts.danger(this.translate.instant('projects.errors.loadFailed'));
       },
     });
   }
 
+  private baseline = '';
+
+  protected dirty(): boolean {
+    return this.createOpen() && JSON.stringify(this.draft) !== this.baseline;
+  }
+
+  canLeave(): boolean | Promise<boolean> {
+    if (this.busy()) return false;
+    return !this.dirty() || this.dialogs.ask({
+      message: this.translate.instant('ds.modal.discardBody'),
+      confirmLabel: this.translate.instant('ds.modal.discard'),
+      cancelLabel: this.translate.instant('ds.modal.keepEditing'),
+      danger: true,
+    });
+  }
+
+  protected beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.busy() || this.dirty()) event.preventDefault();
+  }
+
   ngOnInit(): void {
     this.reload();
     // The directory behind the responsible / participant pickers.
-    this.people.ensureLoaded().subscribe({ error: () => {/* pickers stay empty */} });
+    this.reads.load('people', () => this.people.ensureLoaded());
     // Unit names for the department chips and the department select.
-    this.org.ensureLoaded().subscribe({ error: () => {/* labels fall back */} });
-    // Process-map drives the optional process cascade; fails silently
-    // (the selectors just stay hidden when the map isn't available).
-    this.responsibility.load().subscribe({ error: () => {/* fields hide */} });
+    this.reads.load('units', () => this.org.ensureLoaded());
+    this.reads.load('processes', () => this.responsibility.load());
   }
 
   /** Kind chip count — within the department narrowing and the inactive toggle. */
@@ -888,6 +922,7 @@ export class ProjectsComponent implements OnInit {
       startDate: '', endDate: '', ownerUnitId: '', access: '',
       responsible: [], participants: [],
     };
+    this.baseline = JSON.stringify(this.draft);
     this.createOpen.set(true);
   }
 

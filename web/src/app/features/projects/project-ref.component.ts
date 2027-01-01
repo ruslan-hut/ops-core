@@ -1,4 +1,6 @@
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { ButtonComponent } from '../../../ui/primitives/button.component';
+import { Subscription } from 'rxjs';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
@@ -17,11 +19,17 @@ import { SkeletonComponent } from '../../../ui/primitives/skeleton.component';
  */
 @Component({
   selector: 'op-project-ref',
-  imports: [RouterLink, TranslateModule, CardComponent, IconComponent, PageComponent, SkeletonComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ButtonComponent, RouterLink, TranslateModule, CardComponent, IconComponent, PageComponent, SkeletonComponent],
   template: `
 <ds-page [heading]="'projectRef.title' | translate: { slug: slug() }">
   @if (state() === 'loading') {
     <ds-skeleton height="3rem" />
+  } @else if (state() === 'failed') {
+    <div role="alert">
+      {{ 'projects.errors.loadFailed' | translate }}
+      <ds-button size="sm" variant="secondary" (click)="resolve()">{{ 'common.retry' | translate }}</ds-button>
+    </div>
   } @else {
     <ds-card padding="lg">
       <div class="pr__empty">
@@ -48,18 +56,25 @@ export class ProjectRefComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly slug = signal('');
-  protected readonly state = signal<'loading' | 'none'>('loading');
+  protected readonly state = signal<'loading' | 'failed' | 'none'>('loading');
+
+  private request?: Subscription;
 
   ngOnInit(): void {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((p) => {
-      const slug = p.get('slug') ?? '';
-      this.slug.set(slug);
-      this.state.set('loading');
-      if (this.open(slug)) return;
-      this.store.load().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: () => { if (!this.open(slug)) this.state.set('none'); },
-        error: () => this.state.set('none'),
-      });
+      this.slug.set(p.get('slug') ?? '');
+      this.resolve();
+    });
+  }
+
+  protected resolve(): void {
+    this.request?.unsubscribe();
+    const slug = this.slug();
+    this.state.set('loading');
+    if (this.open(slug)) return;
+    this.request = this.store.load().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => { if (!this.open(slug)) this.state.set('none'); },
+      error: () => this.state.set('failed'),
     });
   }
 

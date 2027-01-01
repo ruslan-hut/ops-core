@@ -1,5 +1,6 @@
+import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
@@ -28,17 +29,20 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
   selector: 'op-project-materials',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    DatePipe, FormsModule, RouterLink, TranslateModule,
+    ButtonComponent,
+    LiveDatePipe, FormsModule, RouterLink, TranslateModule,
     BadgeComponent, CardComponent, IconComponent, InputComponent, TooltipDirective,
   ],
   template: `
     <ds-card padding="none">
       <header class="pm__head">
         <span class="ds-caption">{{ 'materials.title' | translate }}</span>
-        <span class="ds-caption ds-tabular">{{ rows().length }}</span>
+        @if (!docs.loading() && !docs.error()) {
+          <span class="ds-caption ds-tabular">{{ rows().length }}</span>
+        }
         @if (canEdit()) {
           <span class="pm__actions">
-            <button type="button" class="pm__action" [attr.aria-expanded]="linking()" (click)="toggleLinking()">
+            <button type="button" class="pm__action" [disabled]="docs.loading() || !!docs.error()" [attr.aria-expanded]="linking() && !docs.loading() && !docs.error()" (click)="toggleLinking()">
               <ds-icon name="add_link" [size]="14" />
               <span class="ds-label-wide">{{ 'materials.link' | translate }}</span>
             </button>
@@ -56,7 +60,13 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
         }
       </header>
 
-      @if (linking()) {
+      @if (docs.error()) {
+        <div role="alert">
+          {{ 'materials.loadFailed' | translate }}
+          <ds-button size="sm" variant="secondary" (click)="retryDocuments()">{{ 'common.retry' | translate }}</ds-button>
+        </div>
+      }
+      @if (linking() && !docs.loading() && !docs.error()) {
         <div class="pm__link">
           <ds-input size="sm"
             [ariaLabel]="'materials.linkSearch' | translate"
@@ -85,9 +95,11 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
         </div>
       }
 
-      @if (!rows().length) {
+      @if (docs.loading() && !rows().length) {
+        <p class="pm__empty">{{ 'common.loading' | translate }}</p>
+      } @else if (!rows().length && !docs.error()) {
         <p class="pm__empty">{{ 'materials.projectEmpty' | translate }}</p>
-      } @else {
+      } @else if (rows().length) {
         <ul class="pm__list">
           @for (d of rows(); track d.id) {
             <li class="pm__row">
@@ -195,7 +207,7 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
   `]
 })
 export class ProjectMaterialsComponent {
-  private readonly docs = inject(DocumentsStore);
+  protected readonly docs = inject(DocumentsStore);
   private readonly perms = inject(PermissionService);
   private readonly i18n = inject(TranslationService);
   private readonly toast = inject(ToastService);
@@ -209,6 +221,10 @@ export class ProjectMaterialsComponent {
   protected readonly linking = signal(false);
   protected readonly linkQuery = signal('');
   protected readonly busyId = signal<string | null>(null);
+
+  protected retryDocuments(): void {
+    this.docs.load(true).subscribe({ error: () => undefined });
+  }
 
   constructor() {
     this.docs.load().subscribe({ error: () => undefined });

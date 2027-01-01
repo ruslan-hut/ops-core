@@ -1,5 +1,9 @@
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
+import { CreationReads } from '../tasks/task-creation';
+import { ProjectReadsComponent } from './project-reads';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -57,19 +61,21 @@ import { copyText } from '../../shared/clipboard';
  */
 @Component({
   selector: 'op-project-detail',
-  standalone: true,
+  host: { '(window:beforeunload)': 'beforeUnload($event)' },
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ProjectReadsComponent,
     AccessBlockComponent,
     WhoSeesComponent,
     ProjectAccessChipComponent,
-    DatePipe, FormsModule, RouterLink, TranslateModule,
+    LiveDatePipe, FormsModule, RouterLink, TranslateModule,
     TaskPanelComponent,
     ButtonComponent, CardComponent, ChipComponent, IconComponent, ModalComponent, SegComponent, ToggleChipComponent,
     FileDropComponent, FieldHelpDirective, HelpTipComponent, PersonPickerComponent, SelectComponent,
     ColorPickerComponent, ProjectMaterialsComponent, PageComponent, MoreMenuComponent,
   ],
   template: `
-    <ds-page [heading]="detail()?.name ?? ''" [back]="{ label: 'projects.title' | translate, link: '/projects' }">
+    <ds-page [heading]="detail()?.name ?? ''" [back]="{ label: (fromMaterials ? 'materials.title' : 'projects.title') | translate, link: backLink, query: listQuery }">
       @if (detail(); as d) {
         <span ngProjectAs="[ds-page-meta]" class="pd__meta" [class]="markClass(d.color)">
           @if (d.color) { <span class="pd__dot" aria-hidden="true"></span> }
@@ -90,6 +96,12 @@ import { copyText } from '../../shared/clipboard';
         </div>
       }
 
+      <op-project-reads [reads]="reads" />
+      @if (loadFailed()) {
+        <p role="alert">{{ 'projects.errors.detailFailed' | translate }}
+          <ds-button size="sm" variant="secondary" (click)="load()">{{ 'common.retry' | translate }}</ds-button>
+        </p>
+      }
       @if (notFound()) {
         <ds-card padding="lg">
           <p class="pd__empty">
@@ -166,7 +178,7 @@ import { copyText } from '../../shared/clipboard';
               <ul class="pd__tasks">
                 @for (i of d.initiatives; track i.id) {
                   <li>
-                    <a class="pd__task pd__initiative" [routerLink]="['/projects', i.id]">
+                    <a class="pd__task pd__initiative" [routerLink]="['/projects', i.id]" [queryParams]="cardQuery">
                       <ds-chip variant="status" [token]="chipToken(i.status)" size="sm">
                         {{ ('projects.status.' + i.status) | translate }}
                       </ds-chip>
@@ -219,7 +231,7 @@ import { copyText } from '../../shared/clipboard';
             } @else {
               <p class="pd__tasks-empty ds-hint">{{ 'common.loading' | translate }}</p>
             }
-          } @else if (visibleTasks().length === 0 && !closed.loading()) {
+          } @else if (visibleTasks().length === 0 && !closed.loading() && !(showClosed() && closed.failed())) {
             <p class="pd__tasks-empty ds-hint">
               {{ 'projects.detail.activeTasksEmpty' | translate }}
             </p>
@@ -257,6 +269,7 @@ import { copyText } from '../../shared/clipboard';
                   @if (closed.loading()) {
                     <span class="ds-hint">{{ 'common.loading' | translate }}</span>
                   } @else {
+                    @if (closed.failed()) { <span role="alert">{{ 'common.error' | translate }}</span> }
                     <ds-button variant="ghost" size="sm" (click)="closed.failed() ? closed.retry() : closed.more()">
                       {{ (closed.failed() ? 'common.retry' : 'common.showMore') | translate }}
                     </ds-button>
@@ -275,14 +288,22 @@ import { copyText } from '../../shared/clipboard';
               <span class="ds-tabular">{{ projectFiles().length }}</span>
             }
           </div>
-          <ds-file-drop
-            scope="project"
-            [scopeRef]="d.id"
-            [files]="projectFiles()"
-            [currentUserEmail]="session.user()?.email || ''"
-            [disabled]="!canAttachFiles(d)"
-            (uploaded)="onFileUploaded($event)"
-            (deleted)="onFileDeleted($event)" />
+          @if (filesState() === 'failed') {
+            <p role="alert">{{ 'projects.errors.filesFailed' | translate }}
+              <ds-button size="sm" variant="secondary" (click)="loadFiles(d.id)">{{ 'common.retry' | translate }}</ds-button>
+            </p>
+          } @else if (filesState() === 'loading') {
+            <p class="ds-hint">{{ 'common.loading' | translate }}</p>
+          } @else {
+            <ds-file-drop
+              scope="project"
+              [scopeRef]="d.id"
+              [files]="projectFiles()"
+              [currentUserEmail]="session.user()?.email || ''"
+              [disabled]="!canAttachFiles(d)"
+              (uploaded)="onFileUploaded($event)"
+              (deleted)="onFileDeleted($event)" />
+          }
         </ds-card>
         </div>
 
@@ -293,7 +314,7 @@ import { copyText } from '../../shared/clipboard';
               <dd><span class="pd__kind"><ds-icon [name]="kindIcon[d.kind]" [size]="16" />{{ ('projects.kind.' + d.kind) | translate }}</span></dd>
               @if (d.kind === 'initiative' && d.parentId) {
                 <dt>{{ 'projects.create.parent' | translate }}</dt>
-                <dd><a class="pd__link" [routerLink]="['/projects', d.parentId]">{{ store.byId(d.parentId)?.name || ('projects.kind.product' | translate) }}</a></dd>
+                <dd><a class="pd__link" [routerLink]="['/projects', d.parentId]" [queryParams]="cardQuery">{{ store.byId(d.parentId)?.name || ('projects.kind.product' | translate) }}</a></dd>
               }
               @if (d.kind === 'initiative' && (d.startDate || d.endDate)) {
                 <dt>{{ 'projects.detail.dates' | translate }}</dt>
@@ -373,17 +394,18 @@ import { copyText } from '../../shared/clipboard';
           </ds-card>
         </aside>
         </div>
-      } @else {
+      } @else if (!loadFailed()) {
         <p class="ds-hint">{{ 'common.loading' | translate }}</p>
       }
 
       <!-- Edit modal -->
       @if (detail(); as d) {
-        <ds-modal [open]="editOpen()" size="md" (closed)="editOpen.set(false)"
+        <ds-modal #formModal [open]="editOpen()" size="md" [confirmClose]="dirty() && !busy()" (closed)="!busy() && editOpen.set(false)"
                   [ariaLabel]="'projects.edit.title' | translate">
           <div class="pd__modal">
             <h2 class="ds-h2 pd__modal-title">{{ 'projects.edit.title' | translate }}</h2>
-            <form (submit)="submitEdit(d); $event.preventDefault()" class="pd__form">
+            <op-project-reads [reads]="reads" />
+            <form [attr.inert]="busy() ? '' : null" (submit)="submitEdit(d); $event.preventDefault()" class="pd__form">
               <label class="pd__form-row" [dsFieldHelp]="'fieldHelp.projects.name' | translate">
                 <span class="ds-caption">{{ 'projects.create.name' | translate }} *<ds-help-tip /></span>
                 <input type="text" class="pd__form-input" required maxlength="200"
@@ -565,7 +587,7 @@ import { copyText } from '../../shared/clipboard';
               </ds-access-block>
               <div class="pd__modal-actions">
                 <ds-button variant="ghost" type="button"
-                           [disabled]="busy()" (click)="editOpen.set(false)">
+                           [disabled]="busy()" (click)="formModal.requestClose()">
                   {{ 'common.cancel' | translate }}
                 </ds-button>
                 <ds-button variant="primary" type="submit"
@@ -765,6 +787,7 @@ import { copyText } from '../../shared/clipboard';
   `]
 })
 export class ProjectDetailComponent implements OnInit {
+  protected readonly reads = new CreationReads();
   protected readonly markClass = markClass;
 
   protected readonly store = inject(ProjectsStore);
@@ -793,6 +816,16 @@ export class ProjectDetailComponent implements OnInit {
   protected readonly detail = signal<ProjectDetail | null>(null);
   protected readonly notFound = signal(false);
   protected readonly showClosed = signal(false);
+  protected readonly fromMaterials = this.route.snapshot.queryParamMap.get('from') === 'materials';
+  protected readonly backLink = this.fromMaterials ? '/projects/materials' : '/projects';
+  protected readonly listQuery = Object.fromEntries(
+    (this.fromMaterials ? ['q', 'project', 'category'] : ['q', 'scope', 'kind', 'unit', 'inactive'])
+      .map((key) => [key, this.route.snapshot.queryParamMap.get(key)]).filter(([, value]) => value !== null),
+  );
+  protected readonly cardQuery = this.fromMaterials ? { ...this.listQuery, from: 'materials' } : this.listQuery;
+  protected readonly loadFailed = signal(false);
+  protected readonly filesState = signal<'loading' | 'failed' | 'ready'>('loading');
+  private request?: Subscription;
   private projectId = '';
   /** The tasks come a page at a time: active ones on opening, closed and
    *  archived ones only once the toggle asks for them. */
@@ -894,19 +927,40 @@ export class ProjectDetailComponent implements OnInit {
     participants: [],
   };
 
+  private baseline = '';
+
+  protected dirty(): boolean {
+    return this.editOpen() && JSON.stringify(this.edit) !== this.baseline;
+  }
+
+  canLeave(): boolean | Promise<boolean> {
+    if (this.busy()) return false;
+    return !this.dirty() || this.dialogs.ask({
+      message: this.translate.instant('ds.modal.discardBody'),
+      confirmLabel: this.translate.instant('ds.modal.discard'),
+      cancelLabel: this.translate.instant('ds.modal.keepEditing'),
+      danger: true,
+    });
+  }
+
+  protected beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.busy() || this.dirty()) event.preventDefault();
+  }
+
   ngOnInit(): void {
-    this.responsibility.load().subscribe({ error: () => {/* process selectors hide */} });
-    this.org.ensureLoaded().subscribe({ error: () => {/* unit label falls back */} });
+    this.reads.load('processes', () => this.responsibility.load());
+    this.reads.load('units', () => this.org.ensureLoaded());
     // The list feeds the parent-product name and the parent picker; a deep
     // link to /projects/:id arrives with it empty.
     if (this.store.projects().length === 0) {
-      this.store.load().subscribe({ error: () => {/* parent shows as a generic label */} });
+      this.reads.load('projects', () => this.store.load());
     }
     const id = this.route.snapshot.paramMap.get('id');
     if (!id) { this.notFound.set(true); return; }
     this.projectId = id;
-    this.destroyRef.onDestroy(() => { this.active.dispose(); this.closed.dispose(); });
-    this.load(id);
+    this.destroyRef.onDestroy(() => { this.editOpen.set(false); this.active.dispose(); this.closed.dispose(); });
+    this.load();
+    this.loadFiles(id);
     this.active.load();
   }
 
@@ -919,18 +973,24 @@ export class ProjectDetailComponent implements OnInit {
       : this.toasts.danger(this.translate.instant('taskPanel.copyLinkError')));
   }
 
-  private load(id: string): void {
-    this.store.get(id).subscribe({
+  protected load(): void {
+    this.request?.unsubscribe();
+    this.loadFailed.set(false);
+    this.request = this.store.get(this.projectId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => this.detail.set(d),
-      error: () => this.notFound.set(true),
+      error: (e) => {
+        if (e.status === 404 || e.status === 403) {
+          this.detail.set(null);
+          this.notFound.set(true);
+        } else this.loadFailed.set(true);
+      },
     });
-    this.loadFiles(id);
   }
 
   /** Reads the counts and the rows on screen again, after something on the
    *  page may have changed them. A closed half not on view is forgotten. */
-  private reload(id: string): void {
-    this.load(id);
+  private reload(): void {
+    this.load();
     this.active.refresh();
     if (this.showClosed()) this.closed.refresh();
     else this.closed.clear();
@@ -941,10 +1001,14 @@ export class ProjectDetailComponent implements OnInit {
     if (on && !this.closed.loaded() && !this.closed.loading()) this.closed.load();
   }
 
-  private loadFiles(id: string): void {
-    this.api.get<DsFileMeta[]>(`/files?scope=project&scopeRef=${encodeURIComponent(id)}`).subscribe({
-      next: (rows) => this._projectFiles.set(Array.isArray(rows) ? rows : []),
-      error: () => this._projectFiles.set([]),
+  protected loadFiles(id: string): void {
+    this.filesState.set('loading');
+    this.api.get<DsFileMeta[]>(`/files?scope=project&scopeRef=${encodeURIComponent(id)}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (rows) => {
+        this._projectFiles.set(Array.isArray(rows) ? rows : []);
+        this.filesState.set('ready');
+      },
+      error: () => this.filesState.set('failed'),
     });
   }
 
@@ -1079,7 +1143,8 @@ export class ProjectDetailComponent implements OnInit {
       responsible: [...(p.responsible ?? [])],
       participants: [...(p.participants ?? [])],
     };
-    this.people.ensureLoaded().subscribe({ error: () => {/* pickers stay empty */} });
+    this.reads.load('people', () => this.people.ensureLoaded());
+    this.baseline = JSON.stringify(this.edit);
     this.editOpen.set(true);
   }
 
@@ -1105,7 +1170,7 @@ export class ProjectDetailComponent implements OnInit {
         confirmLabel: this.translate.instant('projects.edit.toProductConfirm'),
         danger: true,
       });
-      if (!ok || this.busy()) return;
+      if (!ok || !this.editOpen() || this.busy()) return;
     }
     this.busy.set(true);
     // Always send the metrics array on patch — empty array clears
@@ -1148,13 +1213,14 @@ export class ProjectDetailComponent implements OnInit {
     if (!product && this.canSetKpi()) {
       patch.kpiBonus = this.edit.kpiBonus == null ? 0 : Number(this.edit.kpiBonus);
     }
-    this.store.patch(d.id, patch).subscribe({
+    this.store.patch(d.id, patch).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (p) => {
         this.busy.set(false);
         this.editOpen.set(false);
+        this.detail.set({ ...p, summary: d.summary, initiatives: d.initiatives });
         // Refetch detail so the tasks list + summary stay in sync (the
         // patch endpoint only returns the project metadata).
-        this.reload(p.id);
+        this.reload();
         this.toasts.success(this.translate.instant('projects.saved'));
       },
       error: (e) => {
@@ -1170,11 +1236,11 @@ export class ProjectDetailComponent implements OnInit {
     const d = this.detail();
     if (!d || this.busy()) return;
     this.busy.set(true);
-    this.store.delete(d.id).subscribe({
+    this.store.delete(d.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.busy.set(false);
         this.toasts.success(this.translate.instant('projects.deleted'));
-        this.router.navigate(['/projects']);
+        this.router.navigate([this.backLink], { queryParams: this.listQuery });
       },
       error: (e) => {
         this.busy.set(false);
@@ -1189,6 +1255,6 @@ export class ProjectDetailComponent implements OnInit {
     // Refetch so the tasks list reflects whatever the panel changed
     // (status moves, deletes, etc).
     const d = this.detail();
-    if (d) this.reload(d.id);
+    if (d) this.reload();
   }
 }

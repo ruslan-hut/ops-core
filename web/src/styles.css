@@ -83,3 +83,12 @@ html:has(.shell), body:has(.shell) {
  * 100dvh block leaves a line box under it — which is where those few pixels
  * of document scroll came from in the first place. */
 op-root, op-shell { display: block; }
+
+/* The sidebar can leave tablet-width project lists with a phone-sized toolbar. */
+:is(op-projects, op-materials) ds-toolbar { container-type: inline-size; }
+@container (max-width: 51rem) {
+  :is(op-projects, op-materials) .ds-tb__chips { display: none; }
+}
+@container (max-width: 36rem) {
+  :is(op-projects, op-materials) :is(.ds-ft__label, .ds-ft__reset-label, .ds-ft__chevron) { display: none; }
+}

@@ -13,7 +13,7 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
 import { MaterialEditComponent } from './material-edit.component';
 
 describe('Wiki Markdown editor', () => {
-  function setup() {
+  function setup(project = '') {
     const rubric = signal<{ access: string } | null>(null);
     const loading = new Subject<void>();
     const retry = new Subject<void>();
@@ -27,14 +27,14 @@ describe('Wiki Markdown editor', () => {
       imports: [MaterialEditComponent],
       providers: [
         { provide: ActivatedRoute, useValue: { snapshot: {
-          paramMap: convertToParamMap({}), queryParamMap: convertToParamMap({ rubric: 'r' }), data: { wiki: true },
+          paramMap: convertToParamMap({}), queryParamMap: convertToParamMap({ rubric: 'r', project }), data: { wiki: !project },
         } } },
         { provide: Router, useValue: { navigate } },
         { provide: DocumentsStore, useValue: { create, patch, previewMarkdown } },
-        { provide: ProjectsStore, useValue: { load: () => of([]) } },
+        { provide: ProjectsStore, useValue: { load: () => of([]), projects: () => [{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }] } },
         { provide: OrgStore, useValue: { ensureLoaded: () => of([]) } },
         { provide: WikiRubricsStore, useValue: { byId: rubric, load: (force: boolean) => force ? retry : loading } },
-        { provide: PermissionService, useValue: {} },
+        { provide: PermissionService, useValue: { canEditProject: (p: { id: string }) => p.id === 'p1' } },
         { provide: TranslationService, useValue: { t: (key: string) => key } },
         { provide: ToastService, useValue: jasmine.createSpyObj('toast', ['warning', 'danger', 'success']) },
         { provide: ConfirmService, useValue: { ask } },
@@ -51,6 +51,26 @@ describe('Wiki Markdown editor', () => {
     }
     return { page, ready, loading, retry, create, created, patch, navigate, ask, previewMarkdown };
   }
+
+  it('only submits a project the user can edit', () => {
+    const { page, create } = setup('missing');
+    page['save']();
+    page['projectId'].set('p2');
+    page['save']();
+    expect(create).not.toHaveBeenCalled();
+    page['projectId'].set('p1');
+    page['save']();
+    expect(create.calls.mostRecent().args[0].projectIds).toEqual(['p1']);
+  });
+
+  it('keeps a changed project selection behind the discard guard', async () => {
+    const { page, ask } = setup('p1');
+    page['patch']({ title: '' });
+    expect(await page.canLeave()).toBeTrue();
+    page['projectId'].set('');
+    expect(await page.canLeave()).toBeFalse();
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
 
   it('blocks creation until retry succeeds and leaves inherited access to the server', async () => {
     const { page, loading, retry, ready, create, ask } = setup();

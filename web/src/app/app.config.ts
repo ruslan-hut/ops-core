@@ -1,5 +1,5 @@
 import { ApplicationConfig, LOCALE_ID, inject, isDevMode, provideZoneChangeDetection } from '@angular/core';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { ActivatedRouteSnapshot, BaseRouteReuseStrategy, RouteReuseStrategy, provideRouter, withComponentInputBinding } from '@angular/router';
 import { HttpClient, provideHttpClient, withInterceptors, withFetch } from '@angular/common/http';
 import { provideAnimations } from '@angular/platform-browser/animations';
 import { provideServiceWorker } from '@angular/service-worker';
@@ -19,9 +19,21 @@ export function translationLoaderFactory(http: HttpClient): TranslateLoader {
   return new TranslateHttpLoader(http, '/assets/i18n/', '.json');
 }
 
+export class RecordReuseStrategy extends BaseRouteReuseStrategy {
+  override shouldReuseRoute(next: ActivatedRouteSnapshot, current: ActivatedRouteSnapshot): boolean {
+    if (!super.shouldReuseRoute(next, current)) return false;
+    const key = next.routeConfig?.data?.['recordKey'];
+    if (!key) return true;
+    return key === 'id'
+      ? next.paramMap.get(key) === current.paramMap.get(key)
+      : next.queryParamMap.get(key) === current.queryParamMap.get(key);
+  }
+}
+
 export const appConfig: ApplicationConfig = {
   providers: [
     provideZoneChangeDetection({ eventCoalescing: true }),
+    { provide: RouteReuseStrategy, useClass: RecordReuseStrategy },
     provideRouter(routes, withComponentInputBinding()),
     // Order matters: apiErrorInterceptor wraps authInterceptor, so the
     // failure it reports is the one left after the refresh-and-retry,

@@ -1,5 +1,7 @@
+import { CreationReads } from '../tasks/task-creation';
+import { ProjectReadsComponent } from './project-reads';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { Router, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
@@ -33,7 +35,8 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
   selector: 'op-materials',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    DatePipe, RouterLink, TranslateModule,
+    ProjectReadsComponent,
+    LiveDatePipe, RouterLink, TranslateModule,
     ButtonComponent, CardComponent, IconComponent, BadgeComponent, PageComponent, SearchBoxComponent,
     SegComponent, ToolbarComponent,
   ],
@@ -44,7 +47,7 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
               [ariaLabel]="'projects.views.label' | translate"
               (change)="switchView($any($event))" />
       @if (canCreate()) {
-        <ds-button ngProjectAs="[ds-page-actions]" variant="primary" size="toolbar" routerLink="/projects/materials/new"
+        <ds-button ngProjectAs="[ds-page-actions]" variant="primary" size="toolbar" routerLink="/projects/materials/new" [queryParams]="newQuery()"
                    [ariaLabel]="'materials.create' | translate">
           <ds-icon ds-button-leading name="add" [size]="18" />
           <span class="ds-label-wide">{{ 'materials.create' | translate }}</span>
@@ -56,16 +59,23 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
                        [placeholder]="'materials.searchPlaceholder' | translate" />
       </ds-toolbar>
 
+      <op-project-reads [reads]="reads" />
+      @if (docs.error()) {
+        <div role="alert">
+          {{ 'materials.loadFailed' | translate }}
+          <ds-button size="sm" variant="secondary" (click)="retryDocuments()">{{ 'common.retry' | translate }}</ds-button>
+        </div>
+      }
       @if (docs.loading() && !docs.list().length) {
         <p class="mt__muted">{{ 'common.loading' | translate }}</p>
-      } @else if (!rows().length) {
+      } @else if (!rows().length && !docs.error()) {
         <ds-card padding="lg">
           <div class="mt__empty">
             <ds-icon [name]="filtered() ? 'search_off' : 'description'" [size]="32" />
             <span>{{ (filtered() ? 'materials.noMatch' : 'materials.empty') | translate }}</span>
           </div>
         </ds-card>
-      } @else {
+      } @else if (rows().length) {
         <div class="ds-table-wrap ds-table-wrap--fit mt__desktop">
           <table class="ds-table mt__table">
             <thead>
@@ -91,7 +101,7 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
                   <td>
                     <div class="mt__projects">
                       @for (p of d.projectIds ?? []; track p) {
-                        <a class="mt__project" [class]="projectMark(p)" [routerLink]="['/projects', p]" [title]="projectName(p)"><span>{{ projectName(p) }}</span></a>
+                        <a class="mt__project" [class]="projectMark(p)" [routerLink]="['/projects', p]" [queryParams]="cardQuery()" [title]="projectName(p)"><span>{{ projectName(p) }}</span></a>
                       }
                     </div>
                   </td>
@@ -116,7 +126,7 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
               </a>
               <div class="mt__projects">
                 @for (p of d.projectIds ?? []; track p) {
-                  <a class="mt__project" [class]="projectMark(p)" [routerLink]="['/projects', p]" [title]="projectName(p)"><span>{{ projectName(p) }}</span></a>
+                  <a class="mt__project" [class]="projectMark(p)" [routerLink]="['/projects', p]" [queryParams]="cardQuery()" [title]="projectName(p)"><span>{{ projectName(p) }}</span></a>
                 }
               </div>
               <div class="mt__mobile-meta">
@@ -192,6 +202,7 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
   `]
 })
 export class MaterialsComponent {
+  protected readonly reads = new CreationReads();
   protected readonly docs = inject(DocumentsStore);
   private readonly projects = inject(ProjectsStore);
   private readonly perms = inject(PermissionService);
@@ -202,15 +213,27 @@ export class MaterialsComponent {
   protected readonly project = signal('');
   protected readonly category = signal<DocCategory>('');
 
-  constructor() {
+  protected retryDocuments(): void {
     this.docs.load(true).subscribe({ error: () => undefined });
-    this.projects.load().subscribe({ error: () => undefined });
+  }
+
+  constructor() {
+    this.retryDocuments();
+    this.reads.load('projects', () => this.projects.load());
     bindQueryParams([
       { key: 'q', get: () => this.query(), set: (v) => this.query.set(v) },
       { key: 'project', get: () => this.project(), set: (v) => this.project.set(v) },
       { key: 'category', get: () => this.category(), set: (v) => this.category.set(v as DocCategory) },
     ]);
   }
+
+  protected readonly cardQuery = computed(() => ({
+    from: 'materials', project: this.project() || null, category: this.category() || null, q: this.query() || null,
+  }));
+  protected readonly newQuery = computed(() => {
+    const p = this.projects.byId(this.project());
+    return p && this.perms.canEditProject(p) ? { project: p.id } : {};
+  });
 
   protected readonly rows = computed(() => filterMaterials(this.docs.list(), {
     project: this.project(), category: this.category(), q: this.query(),

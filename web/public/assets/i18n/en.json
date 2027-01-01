@@ -2530,6 +2530,8 @@
     },
     "errors": {
       "loadFailed": "Couldn't load projects",
+      "detailFailed": "Could not load the project.",
+      "filesFailed": "Could not load attachments.",
       "createFailed": "Couldn't create the project",
       "saveFailed": "Couldn't save the project",
       "deleteFailed": "Couldn't delete the project",
@@ -7346,6 +7348,7 @@
   },
   "materials": {
     "title": "Materials",
+    "loadFailed": "Could not load materials.",
     "create": "New material",
     "new": "New",
     "link": "Link",
