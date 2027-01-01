@@ -4,6 +4,10 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Added — project map screen
+
+- Projects now has a read-only map with milestones by direction, related projects and recent decisions.
+
 ### Added — project map in MCP
 
 - Read and filter the project map, update direction and retirement plans,

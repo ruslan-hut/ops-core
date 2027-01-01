@@ -1,18 +1,19 @@
 import { DsSegOption } from '../../../ui/primitives/seg.component';
 
-/** The two views of the Projects section: the projects, and their materials. */
-export type ProjectsView = 'projects' | 'materials';
+export type ProjectsView = 'projects' | 'materials' | 'map';
 
 /** Where each view lives. */
 export const PROJECTS_VIEW_PATH: Record<ProjectsView, string> = {
   projects: '/projects',
   materials: '/projects/materials',
+  map: '/projects/map',
 };
 
-/** The header switch between the two, labelled through `tr`. */
+/** The header switch, labelled through `tr`. */
 export function projectsViewOptions(tr: (key: string) => string): DsSegOption<ProjectsView>[] {
   return [
     { value: 'projects', label: tr('projects.views.projects'), icon: 'workspaces' },
     { value: 'materials', label: tr('projects.views.materials'), icon: 'description' },
+    { value: 'map', label: tr('projects.map.title'), icon: 'timeline' },
   ];
 }

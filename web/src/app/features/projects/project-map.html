@@ -1,0 +1,125 @@
+<ds-page [heading]="'projects.title' | translate" [fill]="true">
+  <ds-seg ngProjectAs="[ds-page-views]" [manual]="true" [inline]="true" iconOnly="mobile"
+          [options]="views()" [value]="'map'" [ariaLabel]="'projects.views.label' | translate"
+          (change)="switchView($any($event))" />
+  <ds-toolbar [filters]="filters()" (filterChange)="apply($event)" (reset)="reset()">
+    <div ds-toolbar-scope class="period">
+      <ds-button size="toolbar" variant="ghost" [ariaLabel]="'projects.map.prev' | translate" (click)="offset.set(offset() - 1)">
+        <ds-icon name="chevron_left" />
+      </ds-button>
+      <ds-button size="toolbar" variant="secondary" (click)="offset.set(0)">{{ 'projects.map.today' | translate }}</ds-button>
+      <ds-button size="toolbar" variant="ghost" [ariaLabel]="'projects.map.next' | translate" (click)="offset.set(offset() + 1)">
+        <ds-icon name="chevron_right" />
+      </ds-button>
+    </div>
+  </ds-toolbar>
+  @if (state() === 'loading') {
+    <p role="status">{{ 'projects.map.loading' | translate }}</p>
+  } @else if (state() === 'error') {
+    <div role="alert">{{ 'projects.map.error' | translate }}
+      <ds-button variant="secondary" (click)="load()">{{ 'projects.map.retry' | translate }}</ds-button>
+    </div>
+  } @else if (!map()?.projects?.length) {
+    <p role="status">{{ 'projects.map.empty' | translate }}</p>
+  } @else if (!groups().length) {
+    <p role="status">{{ 'projects.map.noMatch' | translate }}
+      <ds-button variant="link" (click)="reset()">{{ 'projects.map.reset' | translate }}</ds-button>
+    </p>
+  }
+  @if (groups().length || decisions().length) {
+    <div class="canvas ds-tabular">
+      @if (groups().length && !hasMilestones()) {
+        <p role="status">{{ 'projects.map.add' | translate }}</p>
+      }
+      @if (groups().length) {
+        <div class="axis line">
+          <strong>{{ 'projects.map.direction' | translate }}</strong>
+          <div class="weeks">
+            @for (week of weeks(); track week) {
+              <span>{{ week | date:'d MMM y' }}</span>
+            }
+            @for (day of days(); track day) {
+              <time [class.today]="day === today()" [attr.aria-current]="day === today() ? 'date' : null"
+                    [attr.datetime]="day">{{ day | date:'d' }}</time>
+            }
+          </div>
+        </div>
+      }
+      @for (group of groups(); track group.name) {
+        <section>
+          <h2>{{ group.name || ('projects.map.none' | translate) }} <small>{{ group.rows.length }}</small></h2>
+          @for (p of group.rows; track p.id) {
+            @let active = selected() === p.id;
+            <div class="line" [class.active]="active" [class.linked]="linked().has(p.id)"
+                 [class.quiet]="p.mode === 'paused' || p.mode === 'retiring'">
+              <button type="button" class="project" [attr.aria-expanded]="active"
+                      (click)="selected.set(active ? '' : p.id)">
+                @if (linked().has(p.id)) { <ds-icon name="link" [size]="16" /> }
+                <span>{{ p.name }}</span>
+                <small [class.focus]="p.mode === 'focus'">{{ ('projects.map.modes.' + modeOf(p)) | translate }}</small>
+                <ds-icon [name]="active ? 'expand_less' : 'expand_more'" [size]="16" />
+              </button>
+              <div class="track">
+                @let current = days().indexOf(today());
+                @if (current >= 0) { <div class="marker" [style.left.%]="(current + 0.5) * 100 / 28"></div> }
+                @for (m of p.milestones; track m.id) {
+                  @let column = days().indexOf(m.date.slice(0, 10));
+                  @if (column >= 0) {
+                    @let label = p.name + ', ' + m.title + ', ' + (m.date.slice(0, 10) | date) + ', ' + (('projects.map.' + status(m)) | translate);
+                    <a class="point" [class.late]="status(m) === 'late'" [class.done]="m.doneAt"
+                       [style.grid-column]="column + 1" [routerLink]="['/projects', p.id]"
+                       [dsTooltip]="label" [attr.aria-label]="label">
+                      <ds-icon [name]="m.doneAt ? 'check_circle' : status(m) === 'late' ? 'error' : 'circle'" [size]="18" />
+                    </a>
+                  }
+                }
+              </div>
+            </div>
+            @if (active) {
+              <div class="details">
+                <a [routerLink]="['/projects', p.id]">{{ 'projects.map.open' | translate }}</a>
+                @for (m of p.milestones; track m.id) {
+                  <p>{{ m.date.slice(0, 10) | date }} · {{ m.title }} · {{ ('projects.map.' + status(m)) | translate }}</p>
+                } @empty { <p>{{ 'projects.map.add' | translate }}</p> }
+                <h3>{{ 'projects.map.links' | translate }}</h3>
+                @for (r of relations(); track r.id) {
+                  <p><a [routerLink]="['/projects', r.from]">{{ names().get(r.from) || r.from }}</a>
+                    {{ ('projects.map.types.' + r.type) | translate }}
+                    <a [routerLink]="['/projects', r.to]">{{ names().get(r.to) || r.to }}</a>
+                  </p>
+                  <p>{{ r.note }}</p>
+                } @empty { <p>{{ 'projects.map.noLinks' | translate }}</p> }
+              </div>
+            }
+          }
+          <div class="agenda">
+            @for (item of group.agenda; track item.p.id + '/' + item.m.id) {
+              <a [routerLink]="['/projects', item.p.id]">
+                <time [class.late]="status(item.m) === 'late'">{{ item.m.date.slice(0, 10) | date:'d MMM y' }}
+                  @if (status(item.m) === 'late') { {{ 'projects.map.late' | translate }} }
+                </time>
+                <span>{{ item.m.title }}<small>{{ item.p.name }}</small></span>
+              </a>
+            } @empty { <p>{{ 'projects.map.noUpcoming' | translate }}</p> }
+          </div>
+        </section>
+      }
+      <section class="decisions">
+        <h2>{{ 'projects.map.decisions' | translate }}</h2>
+        @for (d of decisions(); track d.id) {
+          <article>
+            <time>{{ d.date.slice(0, 10) | date }}</time>
+            <div><strong>{{ d.title }}</strong>
+              @if (!d.reviewedAt) { <small>{{ 'projects.map.unreviewed' | translate }}</small> }
+              @if (d.status === 'superseded') { <small>{{ 'projects.map.superseded' | translate }}</small> }
+              @if (d.text) { <p>{{ d.text }}</p> }
+              @for (id of d.projectIds; track id) {
+                <a [routerLink]="['/projects', id]">{{ names().get(id) || id }}</a>
+              }
+            </div>
+          </article>
+        } @empty { <p>{{ 'projects.map.noDecisions' | translate }}</p> }
+      </section>
+    </div>
+  }
+</ds-page>
