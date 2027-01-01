@@ -1,9 +1,10 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { TasksStore } from '../../state/tasks.store';
 import { taskPanelUrlState } from '../../core/task-panel-url';
+import { WorkProjects } from '../work/work-projects';
 import { ProjectsStore } from '../../state/projects.store';
 import { SessionStore } from '../../state/session.store';
 import { UsersStore } from '../../state/users.store';
@@ -70,8 +71,9 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
  */
 @Component({
   selector: 'op-gantt',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    WorkProjects,
     TranslateModule,
     CardComponent, ChipComponent, IconComponent, ButtonComponent, SegComponent, ToolbarComponent,
   ],
@@ -107,20 +109,21 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
         </div>
       </ds-toolbar>
 
+      <op-work-projects />
       @if (shown(); as s) {
         <p class="ds-hint gt__shown">{{ 'work.shown' | translate: s }}</p>
       }
 
-      @if (tasks.loading() && tasks.tasks().length === 0) {
-        <p class="ds-body-sm gt__loading">{{ 'common.loading' | translate }}</p>
-      } @else if (tasks.loadFailed() && tasks.tasks().length === 0) {
+      @if ((tasks.loading() && (!tasks.tasks().length || tasks.loadFailed() || tasks.queryFailed())) || tasks.queryPending()) {
+        <p role="status" class="ds-body-sm gt__loading">{{ 'common.loading' | translate }}</p>
+      } @else if (tasks.queryFailed() || tasks.loadFailed()) {
         <!-- An empty timeline and an unanswered request look the same;
              say which one this is. -->
         <ds-card padding="lg">
           <div class="gt__empty" role="alert">
             <ds-icon name="cloud_off" [size]="32" />
             <span>{{ 'errors.unreachable' | translate }}</span>
-            <ds-button variant="secondary" size="sm" (click)="reload()">
+            <ds-button variant="secondary" size="sm" (click)="tasks.queryFailed() ? tasks.retryQuery() : reload()">
               <ds-icon ds-button-leading name="refresh" [size]="16" />
               {{ 'errors.retry' | translate }}
             </ds-button>
@@ -137,7 +140,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
             </div>
           </ds-card>
         } @else {
-          <div class="gt__scroll">
+          <div #scroll class="gt__scroll">
             <div class="gt__grid"
                  [style.width.px]="totalWidth() + 240"
                  [style.minHeight.px]="axisHeight + visibleRows().length * rowHeight + 16">
@@ -212,6 +215,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
                             [style.left.px]="row.left"
                             [style.width.px]="row.width"
                             (click)="openTask(row.task)"
+                            [attr.aria-label]="row.task.title + ', ' + barTooltip(row.task)"
                             [title]="barTooltip(row.task)">
                       <span class="gt__bar-label">{{ row.task.title }}</span>
                     </button>
@@ -588,7 +592,7 @@ export class GanttComponent implements OnInit {
   /** Month bands across the axis — one entry per unique year-month
    *  combination, sized by how many days of that month are visible. */
   protected readonly months = computed<{ label: string; offset: number; width: number }[]>(() => {
-    const lang = this.translate.currentLang || 'uk';
+    const lang = this.i18n.lang();
     const fmt = new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric' });
     const out: { label: string; offset: number; width: number }[] = [];
     let cur: { key: string; label: string; offset: number; width: number } | null = null;
@@ -627,7 +631,8 @@ export class GanttComponent implements OnInit {
     scope: this.scope, match: this.match, extra: this.serverExtra, search: false,
   });
 
-  protected readonly shown = computed(() => shownOfTotal(this.tasks));
+  protected readonly shown = computed(() =>
+    this.tasks.loadFailed() || this.tasks.queryFailed() || this.tasks.queryPending() ? null : shownOfTotal(this.tasks));
 
   /** Tasks visible at the bar level: filtered by scope + project +
    *  hideDone, then intersected with the date window. Each row
@@ -706,14 +711,12 @@ export class GanttComponent implements OnInit {
   });
 
   protected reload(): void {
+    if (this.tasks.loading()) return;
     this.tasks.load().subscribe({ error: () => {/* failed state renders */} });
   }
 
   ngOnInit(): void {
-    if (this.tasks.tasks().length === 0) this.reload();
-    if (this.projects.projects().length === 0) {
-      this.projects.load().subscribe({ error: () => {/* picker hides */} });
-    }
+    if (!this.tasks.tasks().length || this.tasks.loadFailed()) this.reload();
     if (this.users.myTeam().length === 0) {
       this.users.loadMyTeam().subscribe({ error: () => {/* no team lens */} });
     }
@@ -724,7 +727,7 @@ export class GanttComponent implements OnInit {
 
   protected readonly rangeLabel = computed<string>(() => {
     const { start, end } = this.window();
-    const lang = this.translate.currentLang || 'uk';
+    const lang = this.i18n.lang();
     const fmt = (d: Date): string => d.toLocaleDateString(lang, { day: 'numeric', month: 'short' });
     return fmt(start) + ' – ' + fmt(end);
   });
@@ -733,6 +736,24 @@ export class GanttComponent implements OnInit {
     const a = new Date(this.anchor());
     a.setDate(a.getDate() + days);
     this.anchor.set(a);
+  }
+
+  private readonly scroll = viewChild<ElementRef<HTMLElement>>('scroll');
+
+  constructor() {
+    effect((cleanup) => {
+      const el = this.scroll()?.nativeElement;
+      if (!el) return;
+      this.anchor();
+      const observer = new ResizeObserver(() => {
+        const trackWidth = el.clientWidth - 240;
+        if (trackWidth <= 0) return;
+        observer.disconnect();
+        el.scrollLeft = Math.max(0, DAYS_BEFORE * DAY_WIDTH - Math.floor(trackWidth / 3));
+      });
+      observer.observe(el);
+      cleanup(() => observer.disconnect());
+    });
   }
 
   protected goToday(): void {
@@ -769,7 +790,7 @@ export class GanttComponent implements OnInit {
   }
 
   protected barTooltip(t: TaskSummary): string {
-    const lang = this.translate.currentLang || 'uk';
+    const lang = this.i18n.lang();
     const fmt = (s?: string): string => {
       if (!s) return '';
       return new Date(s).toLocaleDateString(lang, { day: 'numeric', month: 'short' });

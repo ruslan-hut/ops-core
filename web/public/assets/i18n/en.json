@@ -3823,6 +3823,8 @@
     }
   },
   "calendar": {
+    "dayEvents": "{day}, events: {count}",
+    "unavailable": "Events for this day are unavailable.",
     "allTypes": "All events",
     "showAllTypes": "Show all event types (leave, sick, birthdays, runs)",
     "empty": "No events for this day",
@@ -3977,6 +3979,7 @@
     "more": "More actions"
   },
   "work": {
+    "retryProjects": "Retry loading projects",
     "title": "Work",
     "views": {
       "label": "View",

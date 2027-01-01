@@ -1,12 +1,12 @@
-import { Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 
 import { ApiService } from '../../core/api.service';
 import { taskPanelUrlState } from '../../core/task-panel-url';
-import { SessionStore } from '../../state/session.store';
 import { CalendarEvent, CalendarResponse, CalendarScope } from '../../shared/models';
 import { WorkScope, WorkTeamStore, bindWorkScope, effectiveWorkScope, workScopeOptions } from '../work/work-scope';
 
@@ -40,9 +40,9 @@ interface DayCell {
  */
 @Component({
   selector: 'op-calendar',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    DatePipe, TranslateModule,
+    LiveDatePipe, NgTemplateOutlet, TranslateModule,
     CardComponent, ChipComponent, IconComponent, SegComponent, ButtonComponent,
     HelpTipComponent, ToggleChipComponent, ToolbarComponent,
   ],
@@ -107,6 +107,10 @@ interface DayCell {
                   [class.cal__cell--weekend]="cell.isWeekend"
                   [class.cal__cell--selected]="cell.date === selectedDay()"
                   [class.cal__cell--has-events]="cell.events.length > 0"
+                  [attr.aria-current]="cell.isToday ? 'date' : null"
+                  [attr.aria-pressed]="cell.date === selectedDay()"
+                  [attr.aria-label]="loading() || loadFailed() ? (cell.date | date:'fullDate')
+                    : ('calendar.dayEvents' | translate: { day: (cell.date | date:'fullDate'), count: cell.events.length })"
                   (click)="selectedDay.set(cell.date)">
             <div class="cal__cell-day ds-tabular">{{ cell.day }}</div>
             @if (cell.events.length > 0) {
@@ -131,7 +135,11 @@ interface DayCell {
           <div class="cal__panel-day ds-h2">{{ selectedDay() | date:'d MMMM' }}</div>
           <div class="ds-caption">{{ selectedDay() | date:'EEEE' }}</div>
         </div>
-        @if (selectedEvents().length === 0) {
+        @if (loading()) {
+          <p class="cal__empty">{{ 'common.loading' | translate }}</p>
+        } @else if (loadFailed()) {
+          <p class="cal__empty">{{ 'calendar.unavailable' | translate }}</p>
+        } @else if (selectedEvents().length === 0) {
           <p class="cal__empty">
             <ds-icon name="event_available" [size]="32" />
             <span>{{ 'calendar.empty' | translate }}</span>
@@ -140,7 +148,7 @@ interface DayCell {
           <ul class="cal__event-list">
             @for (ev of selectedEvents(); track ev.refId || ev.title) {
               <li>
-                <button type="button" class="cal__event" (click)="openEvent(ev)">
+                <ng-template #eventContent>
                   <span class="cal__event-icon" [class]="iconClass(ev.type)">
                     <ds-icon [name]="iconName(ev.type)" [size]="16" />
                   </span>
@@ -155,7 +163,14 @@ interface DayCell {
                       {{ label }}
                     </ds-chip>
                   }
-                </button>
+                </ng-template>
+                @if (ev.refId && (ev.refType === 'task' || ev.refType === 'run')) {
+                  <button type="button" class="cal__event" (click)="openEvent(ev)">
+                    <ng-container *ngTemplateOutlet="eventContent" />
+                  </button>
+                } @else {
+                  <div class="cal__event"><ng-container *ngTemplateOutlet="eventContent" /></div>
+                }
               </li>
             }
           </ul>
@@ -314,10 +329,10 @@ interface DayCell {
       padding: 0.5rem 0.625rem;
       background: transparent; border: none;
       border-radius: var(--radius-sm); text-align: left;
-      cursor: pointer;
       transition: background var(--motion-fast) var(--motion-ease);
     }
-    .cal__event:hover { background: var(--surface-sunken); }
+    button.cal__event { cursor: pointer; }
+    button.cal__event:hover { background: var(--surface-sunken); }
     .cal__event-icon {
       width: 28px; height: 28px;
       display: inline-flex; align-items: center; justify-content: center;
@@ -340,7 +355,6 @@ interface DayCell {
 })
 export class CalendarComponent implements OnInit {
   private readonly api = inject(ApiService);
-  private readonly session = inject(SessionStore);
   private readonly router = inject(Router);
   private readonly panel = taskPanelUrlState();
   private readonly translate = inject(TranslateService);
@@ -361,7 +375,7 @@ export class CalendarComponent implements OnInit {
     'calendar.weekdays.sun',
   ];
 
-  // Cursor for the visible month (always day 1 of that month, UTC).
+  // Cursor for the visible month (always day 1 of that month, local time).
   protected readonly monthCursor = signal<Date>(this.firstOfMonth(new Date()));
   protected readonly rawEvents = signal<readonly CalendarEvent[]>([]);
   protected readonly selectedDay = signal<string>(this.todayISO());
@@ -422,21 +436,28 @@ export class CalendarComponent implements OnInit {
     if (left) untracked(() => this.load());
   });
 
-  protected readonly cells = computed<DayCell[]>(() => {
-    const cursor = this.monthCursor();
-    const evByDate = this.eventsByDate(this.events());
-    const today = this.todayISO();
-    return this.buildMonthGrid(cursor, today, evByDate);
+  private readonly grid = computed(() => {
+    const month = this.monthCursor();
+    const first = 1 - (month.getDay() + 6) % 7;
+    return Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), first + i));
   });
 
-  protected readonly selectedEvents = computed<CalendarEvent[]>(() => {
-    const day = this.selectedDay();
-    return this.events().filter((ev) => {
-      const start = ev.date;
-      const end = ev.endDate ?? ev.date;
-      return day >= start && day <= end;
+  protected readonly cells = computed<DayCell[]>(() => {
+    const grid = this.grid();
+    const byDate = this.eventsByDate(this.events(), this.toISO(grid[0]), this.toISO(grid[grid.length - 1]));
+    const today = this.todayISO();
+    return grid.map((day) => {
+      const date = this.toISO(day);
+      return {
+        date, day: day.getDate(), isCurrentMonth: day.getMonth() === this.monthCursor().getMonth(),
+        isToday: date === today, isWeekend: day.getDay() === 0 || day.getDay() === 6,
+        events: byDate.get(date) ?? [],
+      };
     });
   });
+
+  protected readonly selectedEvents = computed(() =>
+    this.cells().find((cell) => cell.date === this.selectedDay())?.events ?? []);
 
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => this.loadSub?.unsubscribe());
@@ -444,16 +465,19 @@ export class CalendarComponent implements OnInit {
 
   protected reload(): void { this.load(); }
 
-  protected prevMonth(): void {
+  protected prevMonth(): void { this.shiftMonth(-1); }
+  protected nextMonth(): void { this.shiftMonth(1); }
+
+  private shiftMonth(delta: number): void {
     const c = this.monthCursor();
-    this.monthCursor.set(new Date(c.getFullYear(), c.getMonth() - 1, 1));
+    const first = new Date(c.getFullYear(), c.getMonth() + delta, 1);
+    const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+    const day = Math.min(Number(this.selectedDay().slice(-2)), last);
+    this.monthCursor.set(first);
+    this.selectedDay.set(this.toISO(new Date(first.getFullYear(), first.getMonth(), day)));
     this.load();
   }
-  protected nextMonth(): void {
-    const c = this.monthCursor();
-    this.monthCursor.set(new Date(c.getFullYear(), c.getMonth() + 1, 1));
-    this.load();
-  }
+
   protected goToday(): void {
     const today = new Date();
     this.monthCursor.set(this.firstOfMonth(today));
@@ -535,7 +559,7 @@ export class CalendarComponent implements OnInit {
    *  in the active language (delegates to Intl.DateTimeFormat). Anchored
    *  at local-noon so DST never shifts the day on the edges. */
   private formatDateRange(startISO: string, endISO: string): string {
-    const lang = this.translate.currentLang || 'uk';
+    const lang = this.i18n.lang();
     const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
     const start = new Date(startISO + 'T12:00:00').toLocaleDateString(lang, opts);
     const end = new Date(endISO + 'T12:00:00').toLocaleDateString(lang, opts);
@@ -555,21 +579,18 @@ export class CalendarComponent implements OnInit {
   // ── helpers ─────────────────────────────────────────────────────────
 
   private load(): void {
-    const c = this.monthCursor();
-    // Fetch a bit beyond the current month so the visible grid (which
-    // includes leading/trailing days from neighbour months) has events.
-    const from = new Date(c.getFullYear(), c.getMonth(), 1 - 6);
-    const to = new Date(c.getFullYear(), c.getMonth() + 1, 6);
+    const grid = this.grid();
     const params = new URLSearchParams();
-    params.set('from', this.toISO(from));
-    params.set('to', this.toISO(to));
+    params.set('from', this.toISO(grid[0]));
+    params.set('to', this.toISO(grid[grid.length - 1]));
     const sc = this.scope();
     const apiScope: CalendarScope = sc === 'mine' ? 'me' : sc;
     params.set('scope', apiScope);
     this.loadSub?.unsubscribe();
+    this.rawEvents.set([]);
     this.loading.set(true);
     this.loadFailed.set(false);
-    this.loadSub = this.api.get<{ events: CalendarEvent[] }>(`/calendar/events?${params}`).subscribe({
+    this.loadSub = this.api.get<CalendarResponse>(`/calendar/events?${params}`).subscribe({
       next: (r) => {
         this.rawEvents.set(r.events ?? []);
         this.loading.set(false);
@@ -593,18 +614,13 @@ export class CalendarComponent implements OnInit {
   }
   private todayISO(): string { return this.toISO(new Date()); }
 
-  /** Bucket events into every day they cover so the grid renders a
-   *  marker on each cell in the range (start, middle, end). Single-day
-   *  events bucket to one cell — same as before. Hard-capped at 92 days
-   *  per event to match the backend window cap, so a stale range from
-   *  bad data can't blow up the loop. */
-  private eventsByDate(evs: readonly CalendarEvent[]): Map<string, CalendarEvent[]> {
+  private eventsByDate(evs: readonly CalendarEvent[], first: string, last: string): Map<string, CalendarEvent[]> {
     const out = new Map<string, CalendarEvent[]>();
     for (const ev of evs) {
       const start = ev.date;
       const end = ev.endDate && ev.endDate >= ev.date ? ev.endDate : ev.date;
-      let cur = start;
-      for (let i = 0; cur <= end && i < 92; i++) {
+      let cur = start < first ? first : start;
+      for (let i = 0; cur <= end && cur <= last && i < 42; i++) {
         const list = out.get(cur) ?? [];
         list.push(ev);
         out.set(cur, list);
@@ -623,29 +639,4 @@ export class CalendarComponent implements OnInit {
     return this.toISO(d);
   }
 
-  /** Build a 6-week × 7-day grid covering the visible month. Padded
-   *  with prev/next month days so the grid is always 42 cells —
-   *  matches the Material / Apple calendar convention. Week starts on
-   *  Monday (UA + EU norm). */
-  private buildMonthGrid(monthStart: Date, todayISO: string, byDate: Map<string, CalendarEvent[]>): DayCell[] {
-    const cur = monthStart;
-    // Day-of-week of month-start, with Monday = 0.
-    const startDow = (cur.getDay() + 6) % 7;
-    const gridStart = new Date(cur.getFullYear(), cur.getMonth(), 1 - startDow);
-    const cells: DayCell[] = [];
-    for (let i = 0; i < 42; i++) {
-      const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
-      const iso = this.toISO(d);
-      const dow = d.getDay();
-      cells.push({
-        date: iso,
-        day: d.getDate(),
-        isCurrentMonth: d.getMonth() === cur.getMonth(),
-        isToday: iso === todayISO,
-        isWeekend: dow === 0 || dow === 6,
-        events: byDate.get(iso) ?? [],
-      });
-    }
-    return cells;
-  }
 }

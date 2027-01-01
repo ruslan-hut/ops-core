@@ -15,6 +15,7 @@ import { SessionStore } from '../../state/session.store';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { OrgStore } from '../../state/org.store';
+import { WorkProjects } from '../work/work-projects';
 import { ProjectsStore } from '../../state/projects.store';
 import { Priority, TaskSummary, TaskStatus } from '../../shared/models';
 import { taskColor } from '../../shared/task-color';
@@ -112,8 +113,8 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
  */
 @Component({
   selector: 'op-tasks-table',
-  standalone: true,
-  imports: [PartOfComponent, 
+  imports: [
+    WorkProjects, PartOfComponent,
     DeadlinePickComponent, FormsModule, LiveDatePipe, NgTemplateOutlet, TranslateModule,
     TaskInlinePickComponent, TaskCommentBoxComponent,
     CardComponent, IconComponent, ButtonComponent, SegComponent,
@@ -121,11 +122,11 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ng-template #commentBtn let-t>
-      <button type="button" class="tt__cbtn" [class.tt__cbtn--on]="commentFor() === t.id"
-              (click)="$event.stopPropagation(); toggleComment(t.id)"
+    <ng-template #commentBtn let-t let-group="group">
+      <button type="button" class="tt__cbtn" [class.tt__cbtn--on]="commentOpen(t.id, group)"
+              (click)="$event.stopPropagation(); toggleComment(t.id, group)"
               (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()"
-              [attr.aria-expanded]="commentFor() === t.id"
+              [attr.aria-expanded]="commentOpen(t.id, group)"
               [attr.aria-label]="'taskInline.comment.open' | translate"
               [title]="'taskInline.comment.open' | translate">
         <ds-icon name="add_comment" [size]="18" />
@@ -178,26 +179,29 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
             }
           </div>
 
-          <div class="tt__total ds-caption">
-            {{ 'tasksTable.totalLabel' | translate }}:
-            <span class="ds-tabular">{{ totalCount() }}</span>
-          </div>
+          @if (!tasks.queryFailed() && !tasks.queryPending() && !tasks.loadFailed() && !tasks.loading()) {
+            <div class="tt__total ds-caption">
+              {{ 'tasksTable.totalLabel' | translate }}:
+              <span class="ds-tabular">{{ totalCount() }}</span>
+            </div>
+          }
         </div>
       </ds-toolbar>
 
+      <op-work-projects />
       @if (shown(); as s) {
         <p class="ds-hint tt__shown">{{ 'work.shown' | translate: s }}</p>
       }
 
-      @if (loading() && tasksEmpty()) {
-        <p class="ds-body-sm tt__loading">{{ 'common.loading' | translate }}</p>
-      } @else if (loadFailed() && tasksEmpty()) {
+      @if ((tasks.loading() && (!tasks.tasks().length || tasks.loadFailed() || tasks.queryFailed())) || tasks.queryPending()) {
+        <p role="status" class="ds-body-sm tt__loading">{{ 'common.loading' | translate }}</p>
+      } @else if (tasks.queryFailed() || tasks.loadFailed()) {
         <!-- "No tasks match" would be a lie when we never got an answer. -->
         <ds-card padding="lg">
           <div class="tt__empty" role="alert">
             <ds-icon name="cloud_off" [size]="32" />
             <span>{{ 'errors.unreachable' | translate }}</span>
-            <ds-button variant="secondary" size="sm" (click)="reload()">
+            <ds-button variant="secondary" size="sm" (click)="tasks.queryFailed() ? tasks.retryQuery() : reload()">
               <ds-icon ds-button-leading name="refresh" [size]="16" />
               {{ 'errors.retry' | translate }}
             </ds-button>
@@ -283,7 +287,7 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
                               <op-task-inline-pick [task]="t" field="priority" />
                             }
                             @case ('comments') {
-                              <ng-container *ngTemplateOutlet="commentBtn; context: { $implicit: t }" />
+                              <ng-container *ngTemplateOutlet="commentBtn; context: { $implicit: t, group: g.key }" />
                             }
                             @case ('responsible') {
                               @let resp = people(t);
@@ -334,7 +338,7 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
                         </td>
                       }
                     </tr>
-                    @if (commentFor() === t.id) {
+                    @if (desktop() && commentOpen(t.id, g.key)) {
                       <tr class="tt__crow">
                         <td [attr.colspan]="orderedVisible().length">
                           <op-task-comment-box [task]="t" (done)="commentFor.set(null)" />
@@ -413,9 +417,9 @@ const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low'];
                 <div class="tt__m-acts" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()">
                   <op-task-inline-pick [task]="t" field="status" />
                   <op-task-inline-pick [task]="t" field="priority" />
-                  <ng-container *ngTemplateOutlet="commentBtn; context: { $implicit: t }" />
+                  <ng-container *ngTemplateOutlet="commentBtn; context: { $implicit: t, group: g.key }" />
                 </div>
-                @if (commentFor() === t.id) {
+                @if (!desktop() && commentOpen(t.id, g.key)) {
                   <div (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">
                     <op-task-comment-box [task]="t" (done)="commentFor.set(null)" />
                   </div>
@@ -642,9 +646,16 @@ export class TasksTableComponent implements OnInit, WorkViewHost {
   protected readonly PRIORITY_CLASS = PRIORITY_CLASS;
 
   /** Which row's comment box is open — one at a time. */
-  protected readonly commentFor = signal<string | null>(null);
-  protected toggleComment(id: string): void {
-    this.commentFor.set(this.commentFor() === id ? null : id);
+  protected readonly desktop = this.frame.desktop;
+  protected readonly commentFor = signal<{ id: string; group: string } | null>(null);
+
+  protected commentOpen(id: string, group: string): boolean {
+    const row = this.commentFor();
+    return row?.id === id && row.group === group;
+  }
+
+  protected toggleComment(id: string, group: string): void {
+    this.commentFor.set(this.commentOpen(id, group) ? null : { id, group });
   }
   /** Filter state — the search and the axes shared with the board (work-filters.ts). */
   protected readonly wf = rememberWorkFilters(new WorkFilters());
@@ -667,12 +678,6 @@ export class TasksTableComponent implements OnInit, WorkViewHost {
   });
 
   protected readonly ALL_COLS = ALL_COLUMNS;
-
-  /** Load state from the store — so a slow or failed load isn't rendered
-   *  as "no tasks match". */
-  protected readonly loading = this.tasks.loading;
-  protected readonly loadFailed = this.tasks.loadFailed;
-  protected readonly tasksEmpty = computed(() => this.tasks.tasks().length === 0);
 
   /** Stable display order for the column toggles — independent of
    *  the toggle-time insertion order in the visible Set. */
@@ -713,7 +718,8 @@ export class TasksTableComponent implements OnInit, WorkViewHost {
     return answer ?? this.tasks.tasks().filter(this.match());
   });
 
-  protected readonly shown = computed(() => shownOfTotal(this.tasks));
+  protected readonly shown = computed(() =>
+    this.tasks.loadFailed() || this.tasks.queryFailed() || this.tasks.queryPending() ? null : shownOfTotal(this.tasks));
 
   /** How many tasks the filters match — on the server, not only on screen. */
   protected readonly totalCount = computed<number>(() =>
@@ -744,6 +750,7 @@ export class TasksTableComponent implements OnInit, WorkViewHost {
 
   /** Output: [{key, label, tasks[]}, ...]. Empty groups are dropped. */
   protected readonly groups = computed<{ key: string; label: string; tasks: TaskSummary[] }[]>(() => {
+    this.i18n.lang();
     const g = this.groupBy();
     const rows = this.sorted();
     if (g === 'none') {
@@ -833,6 +840,7 @@ export class TasksTableComponent implements OnInit, WorkViewHost {
   }
 
   protected reload(): void {
+    if (this.tasks.loading()) return;
     this.tasks.load().subscribe({ error: () => {/* failed state renders */} });
   }
 
@@ -847,10 +855,6 @@ export class TasksTableComponent implements OnInit, WorkViewHost {
     // Unit labels for the unit-filter chips — without them the chips would
     // have only the task's unit id to show, which is a 1C GUID.
     this.org.ensureLoaded().subscribe({ error: () => {/* chips fall back */} });
-    // Project names for the project column; without them the cell stays empty.
-    if (this.projects.projects().length === 0) {
-      this.projects.load().subscribe({ error: () => {/* column shows — */} });
-    }
     // Same deep-link shape as kanban: ?q= plus the shared axes
     // (work-filters.ts). ?open= is handled live by `panel` (taskPanelUrlState).
     const qp = this.route.snapshot.queryParamMap;

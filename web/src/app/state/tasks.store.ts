@@ -1,5 +1,5 @@
 import { DestroyRef, Injectable, Signal, computed, inject, signal } from '@angular/core';
-import { Observable, Subject, catchError, debounceTime, forkJoin, map, of, switchMap, take, tap } from 'rxjs';
+import { Observable, Subject, catchError, forkJoin, map, of, switchMap, take, tap, timer } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { ownFailure } from '../core/api-error.interceptor';
 import { TimerStore } from './timer.store';
@@ -112,6 +112,9 @@ export class TasksStore {
   private readonly _filtered = signal<TaskSummary[] | null>(null);
   private readonly _filteredTotal = signal(0);
   private readonly _querying = signal(false);
+  private readonly queryState = signal<'idle' | 'pending' | 'error'>('idle');
+  readonly queryPending = computed(() => this.queryState() === 'pending');
+  readonly queryFailed = computed(() => this.queryState() === 'error');
   private queryOwner: object | null = null;
   private queryKey = '';
   private queryParams: Record<string, string>[] = [];
@@ -150,16 +153,16 @@ export class TasksStore {
 
   constructor() {
     this.queries.pipe(
-      debounceTime(QUERY_DEBOUNCE_MS),
-      switchMap((sets) => !sets
-        ? of(null)
-        : forkJoin(sets.map((p) => this.api.getWithTotal<TaskSummary[]>('/tasks', { ...p, view: 'summary', limit: String(LIST_LIMIT) }))).pipe(
-          map((replies) => ({ sets, replies })),
-          // Asked again on the next change or load rather than never.
-          catchError(() => of(null)),
-        )),
+      switchMap((sets) => !sets ? of(null) : timer(QUERY_DEBOUNCE_MS).pipe(
+        switchMap(() => forkJoin(sets.map((p) => this.api.getWithTotal<TaskSummary[]>('/tasks', {
+          ...p, view: 'summary', limit: String(LIST_LIMIT),
+        })))),
+        map((replies) => ({ sets, replies })),
+        catchError(() => of({ sets, replies: null })),
+      )),
     ).subscribe((res) => {
-      if (res) this.answer(res.sets, res.replies);
+      if (res?.replies) this.answer(res.sets, res.replies);
+      this.queryState.set(res && !res.replies ? 'error' : 'idle');
       this.asked.next();
     });
   }
@@ -309,8 +312,14 @@ export class TasksStore {
     if (this.queryOwner === owner) this.query(owner, {});
   }
 
+  retryQuery(): void {
+    if (this.queryFailed()) this.ask();
+  }
+
   private ask(): void {
-    this.queries.next(this.queryKey && this._capped() ? this.queryParams : null);
+    const sets = this.queryKey && this._capped() ? this.queryParams : null;
+    this.queryState.set(sets ? 'pending' : 'idle');
+    this.queries.next(sets);
     if (!this._capped()) {
       this._filtered.set(null);
       this._filteredTotal.set(0);

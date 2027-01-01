@@ -199,6 +199,24 @@ describe('TasksStore.query', () => {
     expect(store.filtered()?.map((t) => t.id)).toEqual(['A', 'B', 'C']);
   }));
 
+  it('distinguishes a failed capped search from an empty answer and retries the same filter', fakeAsync(() => {
+    loadCapped();
+    store.query(owner, { search: 'unseen' });
+    expect(store.queryPending()).toBeTrue();
+    tick(300);
+    http.expectOne(withSearch('unseen')).flush(null, { status: 503, statusText: 'Unavailable' });
+    expect(store.queryFailed()).toBeTrue();
+    expect(store.queryPending()).toBeFalse();
+    store.retryQuery();
+    expect(store.queryPending()).toBeTrue();
+    expect(store.queryFailed()).toBeFalse();
+    tick(300);
+    http.expectOne(withSearch('unseen')).flush([]);
+    expect(store.filtered()).toEqual([]);
+    expect(store.queryPending()).toBeFalse();
+    expect(store.queryFailed()).toBeFalse();
+  }));
+
   it('asks again on the next change after a failure', fakeAsync(() => {
     loadCapped();
     store.query(owner, { search: 'GLS' });

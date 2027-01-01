@@ -447,8 +447,7 @@ func parseWindow(fromStr, toStr string, now time.Time) (time.Time, time.Time, er
 			return time.Time{}, time.Time{}, errors.New("to: expected YYYY-MM-DD")
 		}
 	} else {
-		// Last second of current month: month+1 → day 0 = last day of `now`'s month.
-		to = time.Date(now.Year(), now.Month()+1, 0, 23, 59, 59, 0, time.UTC)
+		to = time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, time.UTC)
 	}
 	if to.Before(from) {
 		return time.Time{}, time.Time{}, errors.New("to must be on or after from")
@@ -457,7 +456,7 @@ func parseWindow(fromStr, toStr string, now time.Time) (time.Time, time.Time, er
 	if to.Sub(from) > 92*24*time.Hour {
 		return time.Time{}, time.Time{}, errors.New("window too wide (max 92 days)")
 	}
-	return from, to, nil
+	return from, to.AddDate(0, 0, 1).Add(-time.Nanosecond), nil
 }
 
 // visibleEmails returns the lowercase email set the caller is allowed to see

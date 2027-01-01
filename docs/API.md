@@ -987,7 +987,7 @@ Realtime events: `project.created`, `project.updated`, `project.deleted`.
 
 ### `GET /calendar/events?from=&to=&scope=`
 
-Month-grid events: task deadlines (`deadline`, ranges when the task has a `startDate`), vacations, sick days, birthdays, run starts. `from` / `to` are `YYYY-MM-DD` (default: the current month). `scope`:
+Month-grid events include task deadlines (`deadline`, ranges when the task has a `startDate`), vacations, sick days, birthdays and run starts. `from` and `to` are inclusive UTC dates in `YYYY-MM-DD` format and default to the current month. The following values are available for `scope`.
 
 - `me` (default) — the caller's own tasks and events.
 - `doing` — as `me`, but only the deadlines of the tasks the caller does (responsible or owner, `tasks.Task.IsDoneBy`).
