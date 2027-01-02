@@ -18,10 +18,11 @@ import { IconComponent } from '../../../ui/primitives/icon.component';
 import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { DsMenuAction, MoreMenuComponent } from '../../../ui/primitives/more-menu.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
-import { PageComponent } from '../../../ui/primitives/page.component';
+import { DsPageBack, PageComponent } from '../../../ui/primitives/page.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
 import { ConfirmService } from '../../../ui/primitives/confirm.service';
-import { WikiSectionsComponent } from './wiki-sections.component';
+import { DocContent } from './doc-content.component';
+import { DocOrigin, docOriginState } from './doc-origin';
 import { DocAccessBadgeComponent } from './doc-access-badge.component';
 import { DocRead, DocReadsTableComponent } from './doc-reads-table.component';
 import { OrgStore } from '../../state/org.store';
@@ -38,7 +39,7 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
 /**
  * Reader for API-backed company documents (/wiki/doc/:id). Mirrors the
  * static handbook reader's layout; content renders through the shared
- * op-wiki-sections component. Admin/chief get edit + delete actions.
+ * op-doc-content component. Admin/chief get edit + delete actions.
  */
 @Component({
   selector: 'op-document-view',
@@ -46,11 +47,11 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
   imports: [
     DatePipe, RouterLink, TranslateModule,
     BadgeComponent, CardComponent, IconComponent, ButtonComponent, MoreMenuComponent, PageComponent, ModalComponent,
-    WikiSectionsComponent, DocAccessBadgeComponent, AccessBlockComponent, WhoSeesComponent,
+    DocContent, DocAccessBadgeComponent, AccessBlockComponent, WhoSeesComponent,
     DocReadsTableComponent, SegComponent, DocVersionsEditorComponent
   ],
   template: `
-    <ds-page [heading]="doc()?.title ?? ''" [back]="{ label: 'wiki.title' | translate, link: '/wiki', query: catalogQuery }">
+    <ds-page [heading]="doc()?.title ?? ''" [back]="back()">
       @if (versions().length) {
         <ds-seg ngProjectAs="[ds-page-views]" [inline]="true" [manual]="true"
                 [options]="versions()" [value]="id()"
@@ -123,31 +124,8 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
           <p class="wd__summary">{{ d.summary }}</p>
         }
 
-        @if (d.contentRestricted) {
-          <ds-card padding="md">
-            <div class="dv__linkonly" role="note">
-              <ds-icon name="lock" [size]="32" />
-              <p class="dv__restricted-title">{{ 'wiki.docs.contentRestricted.title' | translate }}
-                ({{ ('wiki.docs.contentRestricted.to.' + restrictedTo(d)) | translate }})</p>
-              <p>{{ 'wiki.docs.contentRestricted.note' | translate }}</p>
-            </div>
-          </ds-card>
-        } @else if (d.status === 'link_only' && d.source && d.source.url) {
-          <ds-card padding="md">
-            <div class="dv__linkonly">
-              <ds-icon name="link" [size]="32" />
-              <p>{{ 'wiki.docs.linkOnlyNote' | translate }}</p>
-              <a class="dv__linkonly-open" [href]="d.source.url" target="_blank" rel="noopener">
-                <ds-icon name="open_in_new" [size]="16" />
-                <span>{{ 'wiki.docs.openSource' | translate }}</span>
-              </a>
-            </div>
-          </ds-card>
-        } @else {
-          <op-wiki-sections [sections]="d.sections ?? []" [collapsible]="true"
-                            [initialGroups]="readingGroups.get(d.id) ?? 'all'"
-                            (groupsChanged)="readingGroups.set(d.id, $event)" />
-        }
+        <op-doc-content [doc]="d" [initialGroups]="readingGroups.get(d.id) ?? 'all'"
+                        (groupsChanged)="readingGroups.set(d.id, $event)" />
         </div>
         </div>
 
@@ -333,26 +311,6 @@ import { DocVersionsEditorComponent } from './doc-versions-editor.component';
     .dv__fold:hover { color: var(--accent); }
     .dv__fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
     .dv__actions { display: flex; gap: 0.375rem; }
-    .dv__linkonly {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 0.625rem;
-      padding: 1.5rem 1rem;
-      text-align: center;
-      color: var(--text-secondary);
-    }
-    .dv__linkonly p { margin: 0; font-size: 0.9375rem; }
-    .dv__restricted-title { color: var(--text-primary); font-weight: 600; }
-    .dv__linkonly-open {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.375rem;
-      color: var(--accent);
-      font-weight: 600;
-      text-decoration: none;
-    }
-    .dv__linkonly-open:hover { text-decoration: underline; }
   `]
 })
 export class DocumentViewComponent {
@@ -362,9 +320,10 @@ export class DocumentViewComponent {
   private readonly router = inject(Router);
   private readonly api = inject(ApiService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  protected readonly catalogQuery: Params | undefined =
-    this.router.getCurrentNavigation()?.extras.state?.['wikiQuery'] ??
-    (inject(Location).getState() as { wikiQuery?: Params } | null)?.wikiQuery;
+  /** Where the reader was opened from: the catalog or a project screen. */
+  private readonly cameFrom: { wikiQuery?: Params; docOrigin?: DocOrigin } = {
+    ...(inject(Location).getState() as object | null), ...this.router.getCurrentNavigation()?.extras.state,
+  };
   protected readonly readingGroups = new Map<string, ReadonlySet<number>>();
   private readonly positions = new Map<string, number>();
   private restoredId = '';
@@ -414,6 +373,19 @@ export class DocumentViewComponent {
       value: v.id, label: langLabel(v.lang), ariaLabel: this.translate.instant(`docLangs.${v.lang}`),
     })) : [];
   });
+  /** Back to where it was opened from. By a bare link, a project's material
+   *  leads to the materials and any other document to the wiki. */
+  protected readonly back = computed<DsPageBack>(() => {
+    this.langTick();
+    const { wikiQuery, docOrigin } = this.cameFrom;
+    if (docOrigin?.project) {
+      return { label: this.projectName(docOrigin.project), link: ['/projects', docOrigin.project], query: docOrigin.query };
+    }
+    if (docOrigin || (!wikiQuery && (this.doc() ?? this.meta())?.projectIds?.length)) {
+      return { label: this.translate.instant('materials.title'), link: '/projects/materials', query: docOrigin?.query };
+    }
+    return { label: this.translate.instant('wiki.title'), link: '/wiki', query: wikiQuery };
+  });
   protected readonly versionsOpen = signal(false);
   protected readonly langMark = langLabel;
   /** Linking sets a document's language without touching the document. */
@@ -422,7 +394,13 @@ export class DocumentViewComponent {
   }
 
   protected openVersion(id: string): void {
-    this.router.navigate(['/wiki/doc', id], { state: { wikiQuery: this.catalogQuery } });
+    this.router.navigate(['/wiki/doc', id], { state: this.versionState() });
+  }
+
+  /** Another version leads back to the same place. */
+  private versionState(): object {
+    const { wikiQuery, docOrigin } = this.cameFrom;
+    return docOrigin ? docOriginState(docOrigin) : { wikiQuery };
   }
 
   protected readonly confirming = signal(false);
@@ -459,11 +437,6 @@ export class DocumentViewComponent {
   /** Not open to the whole company: its reads are journaled. */
   protected closed(d: PortalDocument): boolean {
     return !!d.section || !!d.access;
-  }
-  /** Who the content is for, as an i18n suffix of wiki.docs.contentRestricted.to. */
-  protected restrictedTo(d: PortalDocument): string {
-    if (d.section) return 'section';
-    return d.access || 'section';
   }
   /** Opens the journal above the text and goes to it: the menu is in reach
    *  from anywhere down the document. */
@@ -693,9 +666,11 @@ export class DocumentViewComponent {
       next: () => {
         // `removing` stays set: the page is leaving, and it stops the load
         // effect from re-fetching the id applyDeleted just evicted.
+        const back = this.back();
         this.store.applyDeleted(d.id);
         this.toast.success(this.translate.instant('wiki.docs.deleted'));
-        this.router.navigate(['/wiki']);
+        // The list it was open on must not open it again.
+        void this.router.navigate([back.link].flat(), { queryParams: { ...back.query, doc: null } });
       },
       error: () => {
         this.removing.set(false);

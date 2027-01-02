@@ -7551,6 +7551,7 @@
     }
   },
   "materials": {
+    "open": "Open material",
     "title": "Materials",
     "loadFailed": "Could not load materials.",
     "create": "New material",

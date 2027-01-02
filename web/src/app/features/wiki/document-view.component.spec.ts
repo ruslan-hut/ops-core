@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
@@ -38,7 +39,7 @@ describe('Document version changes', () => {
         { provide: ApiService, useValue: { get } },
         { provide: DocumentsStore, useValue: store },
         { provide: OrgStore, useValue: { ensureLoaded: () => of([]) } },
-        { provide: ProjectsStore, useValue: { load: () => of([]) } },
+        { provide: ProjectsStore, useValue: { load: () => of([]), byId: () => ({ name: 'Shop' }) } },
         { provide: PermissionService, useValue: {} },
         { provide: TranslationService, useValue: {} },
         { provide: ConfirmService, useValue: {} },
@@ -53,6 +54,23 @@ describe('Document version changes', () => {
     params.next(convertToParamMap({ id: en.id }));
     fixture.detectChanges();
   }
+
+  it('leads back to where it was opened from', () => {
+    const back = () => TestBed.createComponent(DocumentViewComponent).componentInstance['back']();
+    const from = (state: object) => spyOn(TestBed.inject(Location), 'getState').and.returnValue(state);
+    store.doc.and.returnValue({ ...en, projectIds: ['P1'] });
+    const state = from({ navigationId: 1 });
+    expect(back().link).toBe('/projects/materials');
+    state.and.returnValue({ docOrigin: { query: { doc: en.id, q: 'plan' } } });
+    expect([back().link, back().query]).toEqual(['/projects/materials', { doc: en.id, q: 'plan' }]);
+    state.and.returnValue({ docOrigin: { project: 'P1', query: {} } });
+    expect([back().label, back().link]).toEqual(['Shop', ['/projects', 'P1']]);
+    state.and.returnValue({ wikiQuery: { q: 'plan' } });
+    expect([back().link, back().query]).toEqual(['/wiki', { q: 'plan' }]);
+    store.doc.and.returnValue(en);
+    state.and.returnValue(null);
+    expect(back().link).toBe('/wiki');
+  });
 
   it('prevents a late 404 from replacing the current retryable error', () => {
     const first = new Subject<PortalDocument>();

@@ -2,7 +2,9 @@ import { ButtonComponent } from '../../../ui/primitives/button.component';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { docOriginState } from '../wiki/doc-origin';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { TranslationService } from '../../core/i18n/translation.service';
@@ -103,7 +105,7 @@ import { ConfirmService } from '../../../ui/primitives/confirm.service';
         <ul class="pm__list">
           @for (d of rows(); track d.id) {
             <li class="pm__row">
-              <a class="pm__doc" [routerLink]="['/wiki/doc', d.id]">
+              <a class="pm__doc" [routerLink]="['/wiki/doc', d.id]" [state]="origin()">
                 <ds-icon [name]="icon(d)" [size]="18" />
                 <span class="pm__title">{{ d.title }}</span>
               </a>
@@ -217,6 +219,10 @@ export class ProjectMaterialsComponent {
   /** Whether the caller edits the project (projects.CanEdit) — it is who
    *  writes its materials. */
   readonly canEdit = input(false);
+
+  private readonly query = toSignal(inject(ActivatedRoute).queryParams, { initialValue: {} });
+  /** Back from the reader is this card. */
+  protected readonly origin = computed(() => docOriginState({ project: this.projectId(), query: this.query() }));
 
   protected readonly linking = signal(false);
   protected readonly linkQuery = signal('');

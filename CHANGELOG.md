@@ -15,6 +15,9 @@ All notable changes to OpsCore will be documented here.
 - The list, the materials, the map and the overview share one toolbar — scope,
   search, type, department, direction, mode, inactive projects — and what is
   picked on one stays on the others.
+- A material opens in a panel beside the list; its page is one click away. Back
+  from the page leads to the list or the project it was opened from, not to the
+  wiki.
 
 ### Added — project map screen
 

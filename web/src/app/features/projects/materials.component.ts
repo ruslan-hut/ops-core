@@ -2,8 +2,10 @@ import { CreationReads } from '../tasks/task-creation';
 import { ProjectReadsComponent } from './project-reads';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
-import { Router, RouterLink } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
+import { map } from 'rxjs';
 
 import { TranslationService } from '../../core/i18n/translation.service';
 import { PermissionService } from '../../core/permissions.service';
@@ -22,6 +24,7 @@ import { PageComponent } from '../../../ui/primitives/page.component';
 import { DsSelectOption } from '../../../ui/primitives/select.component';
 import { DsSegOption, SegComponent } from '../../../ui/primitives/seg.component';
 import { DsFilter, DsFilterChange } from '../../../ui/toolbar-filters';
+import { MaterialPanel } from './material-panel';
 import { ProjectFilters, projectFilterBindings } from './project-filters';
 import { ProjectToolbar } from './project-toolbar';
 import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './projects-view';
@@ -29,7 +32,7 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
 /**
  * /projects/materials — every project material the caller reads: briefs,
  * specs, plans, mock-ups. One list across projects, narrowed by project,
- * category and a search; a row opens the document. The second view of the
+ * category and a search; a row opens the document in a panel (`?doc=`). The second view of the
  * Projects section, switched from its header.
  */
 @Component({
@@ -39,10 +42,10 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
     ProjectReadsComponent,
     LiveDatePipe, RouterLink, TranslateModule,
     ButtonComponent, CardComponent, IconComponent, BadgeComponent, PageComponent, ProjectToolbar,
-    SegComponent,
+    SegComponent, MaterialPanel,
   ],
   template: `
-    <ds-page [heading]="'projects.title' | translate">
+    <ds-page #frame="dsPage" [heading]="'projects.title' | translate" [pane]="open() || null">
       <ds-seg ngProjectAs="[ds-page-views]" [manual]="true" [inline]="true" iconOnly="mobile"
               [options]="viewOptions()" [value]="'materials'"
               [ariaLabel]="'projects.views.label' | translate"
@@ -86,9 +89,10 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
             </thead>
             <tbody>
               @for (d of rows(); track d.id) {
-                <tr>
+                <tr [class.ds-table__row--current]="open() === d.id">
                   <td>
-                    <a class="mt__doc" [routerLink]="['/wiki/doc', d.id]">
+                    <a class="mt__doc" [routerLink]="[]" [queryParams]="{ doc: d.id }" queryParamsHandling="merge"
+                       [attr.aria-current]="open() === d.id ? 'true' : null">
                       <ds-icon [name]="icon(d)" [size]="18" />
                       <span>{{ d.title }}</span>
                     </a>
@@ -118,7 +122,8 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
         <div class="mt__mobile">
           @for (d of rows(); track d.id) {
             <ds-card padding="md" stack="sm">
-              <a class="mt__doc" [routerLink]="['/wiki/doc', d.id]">
+              <a class="mt__doc" [routerLink]="[]" [queryParams]="{ doc: d.id }" queryParamsHandling="merge"
+                       [attr.aria-current]="open() === d.id ? 'true' : null">
                 <ds-icon [name]="icon(d)" [size]="18" />
                 <span>{{ d.title }}</span>
               </a>
@@ -136,6 +141,9 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
             </ds-card>
           }
         </div>
+      }
+      @if (open(); as id) {
+        <op-material-panel ngProjectAs="[ds-page-pane]" [docId]="id" [docked]="frame.docked()" (closed)="close()" />
       }
     </ds-page>
   `,
@@ -207,6 +215,9 @@ export class MaterialsComponent {
   private readonly perms = inject(PermissionService);
   private readonly i18n = inject(TranslationService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  /** The material open in the panel. */
+  protected readonly open = toSignal(this.route.queryParamMap.pipe(map((q) => q.get('doc') ?? '')), { initialValue: '' });
 
   private readonly filters = inject(ProjectFilters);
   protected readonly project = this.filters.materialProject;
@@ -290,6 +301,10 @@ export class MaterialsComponent {
 
   protected switchView(v: ProjectsView): void {
     void this.router.navigate([PROJECTS_VIEW_PATH[v]]);
+  }
+
+  protected close(): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { doc: null }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   protected resetFilters(): void {
