@@ -835,7 +835,7 @@ export class ProjectDetailComponent implements OnInit {
   protected readonly fromMaterials = this.route.snapshot.queryParamMap.get('from') === 'materials';
   protected readonly backLink = this.fromMaterials ? '/projects/materials' : '/projects';
   protected readonly listQuery = Object.fromEntries(
-    (this.fromMaterials ? ['q', 'project', 'category'] : ['q', 'scope', 'kind', 'unit', 'inactive'])
+    (this.fromMaterials ? ['q', 'project', 'category'] : ['q', 'scope', 'kind', 'unit', 'direction', 'mode', 'inactive'])
       .map((key) => [key, this.route.snapshot.queryParamMap.get(key)]).filter(([, value]) => value !== null),
   );
   protected readonly cardQuery = this.fromMaterials ? { ...this.listQuery, from: 'materials' } : this.listQuery;

@@ -12,6 +12,7 @@ import { TasksStore } from '../../state/tasks.store';
 import { dayKey } from './map-rows';
 import { byPerson, heatLevel, heatOf, heatRanges, movePeriod, overviewGrid, planOf, tasksAt } from './overview-grid';
 import { ProjectOverviewComponent } from './project-overview';
+import { ProjectFilters } from './project-filters';
 import { ProjectPanel } from './project-panel';
 
 const A = 'a@example.com';
@@ -108,7 +109,8 @@ describe('Project overview', () => {
   const deadline = new Date(today + 'T23:59:59').toISOString();
 
   function setup(params: Record<string, string> = {}, opts: { mapFails?: boolean } = {}) {
-    localStorage.removeItem('work.filters');
+    for (const key of ['work.filters', 'projects.scope', 'projects.kind', 'projects.showInactive']) localStorage.removeItem(key);
+    params = { scope: 'all', ...params };
     const rows = signal<TaskSummary[]>([
       task('one', { deadline, linkedProjectId: 'p1', tags: ['web'] }),
       task('two', { deadline, linkedProjectId: 'p1', ownerEmail: B }),
@@ -142,7 +144,9 @@ describe('Project overview', () => {
     });
     TestBed.overrideComponent(ProjectOverviewComponent, { remove: { imports: [ProjectPanel] }, add: { imports: [PanelStub] } });
     const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
-    spyOnProperty(TestBed.inject(ActivatedRoute).snapshot, 'queryParamMap').and.returnValue(convertToParamMap(params));
+    const snapshot = TestBed.inject(ActivatedRoute).snapshot;
+    spyOnProperty(snapshot, 'queryParamMap').and.returnValue(convertToParamMap(params));
+    snapshot.queryParams = params;
     const address = new BehaviorSubject(convertToParamMap(params));
     spyOnProperty(TestBed.inject(ActivatedRoute), 'queryParamMap').and.returnValue(address);
     const fixture = TestBed.createComponent(ProjectOverviewComponent);
@@ -183,6 +187,34 @@ describe('Project overview', () => {
     fixture.detectChanges();
     expect(records()).toEqual(['all', 'p:p1']);
     expect(row('p:p1').querySelector('.total')?.textContent).toBe('1');
+  });
+
+  it('narrows the tasks with the projects, and searches projects, not tasks', () => {
+    const { fixture, records, row } = setup({ q: 'p1' });
+    const filters = TestBed.inject(ProjectFilters);
+    expect(records()).toEqual(['all', 'p:p1']);
+    expect(row('all').querySelector('.total')?.textContent).toBe('2');
+    expect(fixture.componentInstance['wf'].query()).toBe('');
+    expect(JSON.parse(localStorage.getItem('work.filters') ?? '{}')).toEqual({});
+    filters.query.set('');
+    filters.scope.set('mine');
+    fixture.detectChanges();
+    expect(records()).toEqual(['all']);
+    // Picked by name, a project is shown though it is not the caller's.
+    fixture.componentInstance['applyFilter']({ project: 'p2' });
+    fixture.detectChanges();
+    expect(records()).toEqual(['all', 'p:p2']);
+    fixture.componentInstance['clearFilters']();
+    fixture.detectChanges();
+    expect(records().length).toBe(6);
+  });
+
+  it('writes the project and the task filters to the address in one go', () => {
+    const { fixture, navigate } = setup({ tag: 'web' });
+    TestBed.inject(ProjectFilters).mode.set('focus');
+    fixture.detectChanges();
+    expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({
+      queryParams: jasmine.objectContaining({ scope: 'all', mode: 'focus', tag: 'web', q: null, project: null }) }));
   });
 
   it('opens a cell in the address, lists its tasks and keeps the list current', () => {

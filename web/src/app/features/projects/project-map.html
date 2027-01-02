@@ -2,8 +2,9 @@
   <ds-seg ngProjectAs="[ds-page-views]" [manual]="true" [inline]="true" iconOnly="mobile"
           [options]="views()" [value]="'map'" [ariaLabel]="'projects.views.label' | translate"
           (change)="switchView($any($event))" />
-  <ds-toolbar [filters]="filters()" (filterChange)="apply($event)" (reset)="reset()">
-    <div ds-toolbar-scope class="period">
+  <op-project-toolbar />
+  @if (groups().length) {
+    <div class="period">
       <ds-button size="toolbar" variant="ghost" [ariaLabel]="'projects.map.prev' | translate" (click)="move(-1)">
         <ds-icon name="chevron_left" />
       </ds-button>
@@ -14,7 +15,7 @@
       <ds-seg [manual]="true" [inline]="true" [options]="scaleOptions()" [value]="scale()"
               [ariaLabel]="'projects.map.scale' | translate" (change)="setScale($any($event))" />
     </div>
-  </ds-toolbar>
+  }
   @if (state() === 'loading') {
     <p role="status">{{ 'projects.map.loading' | translate }}</p>
   } @else if (state() === 'error') {
@@ -25,7 +26,7 @@
     <p role="status">{{ 'projects.map.empty' | translate }}</p>
   } @else if (!groups().length) {
     <p role="status">{{ 'projects.map.noMatch' | translate }}
-      <ds-button variant="link" (click)="reset()">{{ 'projects.map.reset' | translate }}</ds-button>
+      <ds-button variant="link" (click)="filters.clear()">{{ 'projects.map.reset' | translate }}</ds-button>
     </p>
   }
   @if (groups().length || decisions().length) {
@@ -62,12 +63,14 @@
           @for (p of rows; track p.id) {
             @let active = selected() === p.id;
             <div class="line" [class.active]="active" [class.linked]="linked().has(p.id)" [attr.data-record]="p.id"
-                 [class.quiet]="p.mode === 'paused' || p.mode === 'retiring'">
+                 [class.quiet]="p.status !== 'active' || p.mode === 'paused' || p.mode === 'retiring'">
               <button type="button" class="project" [attr.aria-current]="active ? 'true' : null"
                       (click)="select(active ? null : p.id)">
                 @if (linked().has(p.id)) { <ds-icon name="link" [size]="16" /> }
                 <span>{{ p.name }}</span>
-                @if (p.mode) {
+                @if (p.status !== 'active') {
+                  <small>{{ ('projects.status.' + p.status) | translate }}</small>
+                } @else if (p.mode) {
                   <small [class.focus]="p.mode === 'focus'">{{ ('projects.map.modes.' + p.mode) | translate }}</small>
                 }
               </button>

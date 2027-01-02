@@ -4,7 +4,6 @@ import { ProjectReadsComponent } from './project-reads';
 import { ProjectPlanFields, planFields, planPayload } from './project-plan-fields';
 import { bindQueryParams } from '../../core/list-query';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { rememberedSignal } from '../../core/remembered';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -22,6 +21,8 @@ import { AccessBlockComponent } from '../../../ui/primitives/access-block.compon
 import { ProjectAccessChipComponent } from './project-access-chip.component';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { KIND_ICON, LinkRow, cleanLinkRows, projectErrorKey } from './project-kind';
+import { ProjectFilters, deptKey, projectFilterBindings } from './project-filters';
+import { ProjectToolbar } from './project-toolbar';
 import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './projects-view';
 
 import { ButtonComponent } from '../../../ui/primitives/button.component';
@@ -32,38 +33,16 @@ import { ProgressComponent } from '../../../ui/primitives/progress.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { PrioDotComponent } from '../../../ui/primitives/prio-dot.component';
 import { PageComponent } from '../../../ui/primitives/page.component';
-import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
-import { DsFilter, DsFilterChange, manyValues } from '../../../ui/toolbar-filters';
 import { SegComponent, DsSegOption } from '../../../ui/primitives/seg.component';
 import { ModalComponent } from '../../../ui/primitives/modal.component';
 import { ToastService } from '../../../ui/primitives/toast.service';
-import { FieldHelpDirective, HelpTipComponent, PersonPickerComponent, SearchBoxComponent, SelectComponent } from '../../../ui';
-import { matchesQuery } from '../../../ui/search';
+import { FieldHelpDirective, HelpTipComponent, PersonPickerComponent, SelectComponent } from '../../../ui';
 import type { DsSelectOption } from '../../../ui/primitives/select.component';
 import { OrgStore } from '../../state/org.store';
 import { PermissionService } from '../../core/permissions.service';
 
-const PROJECTS_SCOPE_KEY = 'projects.scope';
-const PROJECTS_INACTIVE_KEY = 'projects.showInactive';
-
-function readShowInactive(): boolean {
-  try {
-    return localStorage.getItem(PROJECTS_INACTIVE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
 /** Card order: higher priority first; a project without one goes last. */
 const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
-
-function readProjectsScope(): 'mine' | 'all' {
-  try {
-    return localStorage.getItem(PROJECTS_SCOPE_KEY) === 'all' ? 'all' : 'mine';
-  } catch {
-    return 'mine';
-  }
-}
 
 /**
  * Projects — the "manual playbook-run" — a user-built container that
@@ -85,13 +64,13 @@ function readProjectsScope(): 'mine' | 'all' {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     ProjectReadsComponent, ProjectPlanFields,
-    PageComponent, ToolbarComponent,
+    PageComponent, ProjectToolbar,
     AccessBlockComponent,
     WhoSeesComponent,
     ProjectAccessChipComponent, ProgressComponent,
     LiveDatePipe, FormsModule, RouterLink, TranslateModule,
     ButtonComponent, CardComponent, IconComponent, PrioDotComponent, ModalComponent, SegComponent,
-    FieldHelpDirective, HelpTipComponent, PersonPickerComponent, SelectComponent, SearchBoxComponent,
+    FieldHelpDirective, HelpTipComponent, PersonPickerComponent, SelectComponent,
     ColorPickerComponent,
   ],
   template: `
@@ -107,20 +86,7 @@ function readProjectsScope(): 'mine' | 'all' {
         <span class="ds-label-wide">{{ 'projects.actions.create' | translate }}</span>
       </ds-button>
 
-      <!-- Whose projects: mine (author / responsible / participant) or all.
-           Remembered per device, like the Work scope lens. -->
-      <ds-toolbar [filters]="filters()" (filterChange)="applyFilter($event)" (reset)="resetFilters()">
-        <span ngProjectAs="[ds-toolbar-scope]" class="pj__scope">
-          <ds-seg [inline]="true" iconOnly="tablet"
-                  [options]="scopeOptions()"
-                  [value]="scope()"
-                  [ariaLabel]="'projects.scope.label' | translate"
-                  (change)="setScope($event)" />
-          <ds-help-tip class="ds-hide-phone" [text]="'fieldHelp.projects.scope' | translate" />
-        </span>
-        <ds-search-box size="toolbar" [(value)]="query"
-                       [placeholder]="'projects.search.placeholder' | translate" />
-      </ds-toolbar>
+      <op-project-toolbar />
 
       <op-project-reads [reads]="reads" />
       @if (loading()) {
@@ -442,8 +408,6 @@ function readProjectsScope(): 'mine' | 'all' {
   `,
   styles: [`
     .pj__hint { text-wrap: balance; color: var(--text-muted); margin: 0; max-width: 70ch; }
-    @media (max-width: 1023.98px) { .pj__scope ds-help-tip { display: none; } }
-    .pj__scope { --seg-accent: var(--text-primary); display: inline-flex; align-items: center; gap: 0.25rem; }
 
     .pj__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
     @media (min-width: 768px) { .pj__list { grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); } }
@@ -593,9 +557,6 @@ export class ProjectsComponent implements OnInit {
     return m?.processes ?? [];
   }
 
-  protected readonly showInactive = signal<boolean>(readShowInactive());
-  protected readonly kindFilters: ('all' | ProjectKind)[] = ['all', 'product', 'initiative'];
-  protected readonly kindFilter = rememberedSignal<'all' | ProjectKind>('projects.kind', 'all', ['all', 'product', 'initiative']);
   protected readonly kindIcon = KIND_ICON;
   protected readonly accessOptions = projectAccessOptions();
   /** Who the form as it stands would admit. */
@@ -614,63 +575,16 @@ export class ProjectsComponent implements OnInit {
       { value: 'product', label: this.translate.instant('projects.kind.product'), icon: KIND_ICON.product },
     ];
   });
-  protected readonly deptFilter = signal<Set<string>>(new Set());
-  protected readonly scope = signal<'mine' | 'all'>(readProjectsScope());
+  private readonly filters = inject(ProjectFilters);
 
-  protected readonly listQuery = computed(() => ({
-    q: this.query() || null, scope: this.scope(), kind: this.kindFilter(),
-    unit: [...this.deptFilter()].join(',') || null, inactive: this.showInactive() ? '1' : null,
-  }));
+  /** The list as it stands, for a card's way back to it. */
+  protected readonly listQuery = computed(() =>
+    Object.fromEntries(projectFilterBindings(this.filters).map((b) => [b.key, b.get() || null])));
 
   constructor() {
-    bindQueryParams([
-      { key: 'q', get: () => this.query(), set: (v) => this.query.set(v) },
-      { key: 'scope', get: () => this.scope(), set: (v) => this.scope.set(v === 'all' ? 'all' : 'mine') },
-      { key: 'kind', get: () => this.kindFilter(), set: (v) => {
-        if ((this.kindFilters as readonly string[]).includes(v)) this.kindFilter.set(v as ReturnType<typeof this.kindFilter>);
-      } },
-      { key: 'unit', get: () => [...this.deptFilter()].join(','), set: (v) => this.deptFilter.set(new Set(v.split(',').filter(Boolean))) },
-      { key: 'inactive', get: () => (this.showInactive() ? '1' : ''), set: (v) => this.showInactive.set(v === '1') },
-    ]);
+    bindQueryParams(projectFilterBindings(this.filters));
   }
 
-  /** What the toolbar draws; search and scope stand in the row itself. */
-  protected readonly filters = computed<DsFilter[]>(() => {
-    this.i18n.lang();
-    const t = (key: string) => this.translate.instant(key) as string;
-    const kind = this.kindFilter();
-    const inactive = this.inactiveCount();
-    const out: DsFilter[] = [{
-      key: 'kind', kind: 'one', group: 'what', label: t('projects.filters.kind'), value: kind === 'all' ? '' : kind,
-      options: this.kindFilters.filter((k) => k !== 'all').map((k) => ({
-        value: k, label: t('projects.kindFilter.' + k), hint: String(this.kindCountOf(k)),
-      })),
-    }];
-    // Hidden until a project carries a department.
-    if (this.deptOptions().length > 0 || this.deptFilter().size > 0) {
-      out.push({ key: 'unit', kind: 'many', group: 'who', label: t('kanban.deptFilter'), options: this.deptOptions(), value: [...this.deptFilter()] });
-    }
-    out.push({
-      key: 'inactive', kind: 'flag', group: 'state', value: this.showInactive(),
-      label: inactive ? `${t('projects.showInactive')} · ${inactive}` : t('projects.showInactive'),
-    });
-    return out;
-  });
-
-  protected applyFilter(change: DsFilterChange): void {
-    if ('kind' in change) this.kindFilter.set((change['kind'] || 'all') as 'all' | ProjectKind);
-    if ('unit' in change) this.deptFilter.set(new Set(manyValues(change['unit'])));
-    if ('inactive' in change) this.setShowInactive(change['inactive'] === '1');
-  }
-
-  protected resetFilters(): void {
-    this.kindFilter.set('all');
-    this.deptFilter.set(new Set());
-    this.setShowInactive(false);
-  }
-
-  private readonly deptOptions = computed<DsSelectOption[]>(() =>
-    this.allDepartments().map((d) => ({ value: d, label: this.deptLabel(d) })));
   protected readonly createOpen = signal(false);
   protected readonly busy = signal(false);
   /** First-load state; the store keeps only the list. */
@@ -712,47 +626,11 @@ export class ProjectsComponent implements OnInit {
       .map((u) => ({ value: u.id, label: u.name, hint: u.path }))
       .sort((a, b) => (a.hint ?? '').localeCompare(b.hint ?? '')));
 
-  /** A project's department as a filter key: its unit, or for a project
-   *  the migration could not place, the old free-text label. */
-  protected deptKey(p: Project): string {
-    if (p.ownerUnitId) return 'u:' + p.ownerUnitId;
-    const d = (p.department ?? '').trim();
-    return d ? 't:' + d : '';
-  }
+  protected readonly deptKey = deptKey;
 
   protected deptLabel(key: string): string {
     return key.startsWith('u:') ? this.org.nameOf(key.slice(2)) : key.slice(2);
   }
-
-  /** The departments present on the loaded projects, sorted by label —
-   *  the filter chip row. */
-  protected readonly allDepartments = computed<string[]>(() => {
-    this.org.units(); // re-sort once names arrive
-    const set = new Set<string>();
-    for (const p of this.store.projects()) {
-      const k = this.deptKey(p);
-      if (k) set.add(k);
-    }
-    return Array.from(set).sort((a, b) => this.deptLabel(a).localeCompare(this.deptLabel(b)));
-  });
-
-  /** Mine = the caller leads it or takes part in it — the same rule as tasks
-   *  (shared/task-mine.ts): creating a project doesn't make it yours. */
-  private isMine(p: Project, meLower: string): boolean {
-    if (!meLower) return false;
-    return [...(p.responsible ?? []), ...(p.participants ?? [])]
-      .some((x) => (x.email ?? '').toLowerCase() === meLower);
-  }
-
-  private readonly meLower = computed(() => (this.session.user()?.email ?? '').toLowerCase());
-
-  /** Projects inside the scope lens — what the status chips count and filter. */
-  private readonly inScope = computed<Project[]>(() => {
-    const all = this.store.projects();
-    if (this.scope() === 'all') return all;
-    const me = this.meLower();
-    return all.filter((p) => this.isMine(p, me));
-  });
 
   protected readonly viewOptions = computed<DsSegOption<ProjectsView>[]>(() => {
     this.i18n.lang();
@@ -763,31 +641,6 @@ export class ProjectsComponent implements OnInit {
     void this.router.navigate([PROJECTS_VIEW_PATH[v]]);
   }
 
-  protected readonly scopeOptions = computed<DsSegOption<'mine' | 'all'>[]>(() => {
-    this.i18n.lang();
-    const all = this.store.projects();
-    const me = this.meLower();
-    const mine = all.filter((p) => this.isMine(p, me)).length;
-    return [
-      { value: 'mine', icon: 'person', label: this.translate.instant('projects.scope.mine', { count: mine }) },
-      { value: 'all', icon: 'public', label: this.translate.instant('projects.scope.all', { count: all.length }) },
-    ];
-  });
-
-  protected setScope(s: 'mine' | 'all'): void {
-    this.scope.set(s);
-    try {
-      localStorage.setItem(PROJECTS_SCOPE_KEY, s);
-    } catch { /* private mode — the choice just won't survive a reload */ }
-  }
-
-  protected setShowInactive(next: boolean): void {
-    this.showInactive.set(next);
-    try {
-      localStorage.setItem(PROJECTS_INACTIVE_KEY, next ? '1' : '0');
-    } catch { /* private mode — the choice just won't survive a reload */ }
-  }
-
   protected readonly markClass = markClass;
 
   protected isActive(p: Project): boolean {
@@ -796,42 +649,10 @@ export class ProjectsComponent implements OnInit {
 
   /** Cards in view: active ones (plus inactive when asked for), higher
    *  priority first; the sort is stable, so ties keep the server order. */
-  /** Search box: every word must hit the name, slug, description, tags or
-   *  the product an initiative belongs to (the shared rule, ui/search.ts). */
-  protected readonly query = signal('');
-
   protected readonly filtered = computed<Project[]>(() => {
-    const all = this.showInactive();
-    const k = this.kindFilter();
-    const q = this.query();
     const rank = (p: Project): number => PRIORITY_RANK[p.priority ?? ''] ?? 4;
-    const names = new Map(this.store.projects().map((p: Project) => [p.id, p.name] as const));
-    return this.inDepts()
-      .filter((p) => (all || this.isActive(p)) && (k === 'all' || p.kind === k))
-      .filter((p) => !q.trim() || matchesQuery(q, p.name, p.slug, p.description,
-        (p.tags ?? []).join(' '), p.parentId ? names.get(p.parentId) : ''))
-      .sort((a, b) => rank(a) - rank(b));
+    return this.store.projects().filter((p) => this.filters.fits(p) && this.filters.found(p)).sort((a, b) => rank(a) - rank(b));
   });
-
-  /** Inactive projects within the department and kind narrowing — the
-   *  count on the "show inactive" chip. */
-  protected readonly inactiveCount = computed<number>(() => {
-    const k = this.kindFilter();
-    return this.inDepts().filter((p) => !this.isActive(p) && (k === 'all' || p.kind === k)).length;
-  });
-
-  /** Projects narrowed by scope and the department chips — the base the
-   *  status and kind counts are taken from. */
-  private readonly inDepts = computed<Project[]>(() => {
-    const d = this.deptFilter();
-    return this.inScope().filter((p) => {
-      if (d.size === 0) return true;
-      const k = this.deptKey(p);
-      return !!k && d.has(k);
-    });
-  });
-
-
 
   protected addMetric(): void {
     this.draft.metrics = [...this.draft.metrics, { name: '', value: null, unit: '' }];
@@ -898,13 +719,6 @@ export class ProjectsComponent implements OnInit {
     // Unit names for the department chips and the department select.
     this.reads.load('units', () => this.org.ensureLoaded());
     this.reads.load('processes', () => this.responsibility.load());
-  }
-
-  /** Kind chip count — within the department narrowing and the inactive toggle. */
-  protected kindCountOf(k: 'all' | ProjectKind): number {
-    const all = this.showInactive();
-    return this.inDepts().filter((p) =>
-      (all || this.isActive(p)) && (k === 'all' || p.kind === k)).length;
   }
 
   protected rangeLabel(p: Project): string {

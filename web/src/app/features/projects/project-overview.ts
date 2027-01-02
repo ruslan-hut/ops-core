@@ -1,11 +1,11 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { map } from 'rxjs';
-import { ButtonComponent, ConfirmService, IconComponent, PageComponent, SegComponent, ToolbarComponent, TooltipDirective } from '../../../ui';
-import { DsFilterChange } from '../../../ui/toolbar-filters';
+import { ButtonComponent, ConfirmService, IconComponent, PageComponent, SegComponent, TooltipDirective } from '../../../ui';
+import { DsFilter, DsFilterChange } from '../../../ui/toolbar-filters';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { bindQueryParams } from '../../core/list-query';
 import { taskPanelUrlState } from '../../core/task-panel-url';
@@ -17,7 +17,7 @@ import { Project, ProjectMilestone, TaskSummary } from '../../shared/models';
 import { TaskPanelComponent } from '../kanban/task-panel.component';
 import { TaskPaneHost } from '../work/task-pane';
 import { applyWorkFilterChange, workFilterList } from '../work/work-filter-list';
-import { WorkFilters, reachFilteredTasks, rememberWorkFilters, shownOfTotal } from '../work/work-filters';
+import { WORK_FILTER_KEYS, WorkFilters, reachFilteredTasks, rememberWorkFilters, shownOfTotal } from '../work/work-filters';
 import { WorkProjects } from '../work/work-projects';
 import { WorkScope } from '../work/work-scope';
 import { dayKey, groupProjects } from './map-rows';
@@ -26,8 +26,10 @@ import {
   periods, planOf, tasksAt,
 } from './overview-grid';
 import { OverviewTasks } from './overview-tasks';
+import { ProjectFilters, projectFilterBindings } from './project-filters';
 import { OPENS_IN_PANEL } from './project-link';
 import { ProjectPanel } from './project-panel';
+import { ProjectToolbar } from './project-toolbar';
 import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './projects-view';
 
 /** The open project's parameter here: `project` is the task filters' own. */
@@ -44,8 +46,8 @@ interface ProjectRow extends Row { project: Project; plan: ReturnType<typeof pla
 @Component({
   selector: 'op-project-overview',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TranslateModule, ButtonComponent, IconComponent, PageComponent, SegComponent, ToolbarComponent,
-    TooltipDirective, OverviewTasks, ProjectPanel, TaskPanelComponent, WorkProjects],
+  imports: [NgTemplateOutlet, TranslateModule, ButtonComponent, IconComponent, PageComponent, SegComponent,
+    TooltipDirective, OverviewTasks, ProjectPanel, ProjectToolbar, TaskPanelComponent, WorkProjects],
   providers: [{ provide: OPENS_IN_PANEL, useValue: OVERVIEW_PROJECT_PARAM }],
   templateUrl: './project-overview.html',
   styleUrl: './project-overview.css',
@@ -160,8 +162,14 @@ export class ProjectOverviewComponent implements TaskPaneHost {
 
   // --- tasks ---
 
-  protected readonly wf = rememberWorkFilters(new WorkFilters());
-  protected readonly filterList = workFilterList(this.wf);
+  protected readonly filters = inject(ProjectFilters);
+  protected readonly wf = rememberWorkFilters(new WorkFilters(), { url: false });
+  private readonly workFilters = workFilterList(this.wf);
+  /** The Work filters, named apart from the projects' own. */
+  protected readonly taskFilters = computed<DsFilter[]>(() => {
+    this.i18n.lang();
+    return this.workFilters().map(f => ({ ...f, label: this.i18n.t('projects.overview.taskFilters.' + f.key) }));
+  });
   private readonly match = computed(() => {
     const picked = this.wf.matcher(new Set(this.session.scope()));
     return (t: TaskSummary) => t.status !== 'closed' && t.status !== 'archived' && picked(t);
@@ -169,7 +177,19 @@ export class ProjectOverviewComponent implements TaskPaneHost {
   private readonly served = reachFilteredTasks(this.wf, {
     scope: signal<WorkScope>('all'), match: this.match, extra: signal({ open: '1' }), search: false,
   });
+  /** Projects on screen, before the task filters. One picked by name is shown
+   *  whatever the project filters say. */
+  private readonly projects = computed(() => {
+    const picked = new Set(this.wf.projects());
+    return picked.size ? this.filters.all().filter(p => picked.has(p.id) && this.filters.found(p)) : this.filters.visible();
+  });
   private readonly open = computed(() => {
+    const tasks = this.matching();
+    if (this.wf.projects().length ? !this.filters.query().trim() : !this.filters.narrowed()) return tasks;
+    const shown = new Set(this.projects().map(p => p.id));
+    return tasks.filter(t => shown.has(t.linkedProjectId ?? ''));
+  });
+  private readonly matching = computed(() => {
     const match = this.match();
     return this.served() ? (this.tasks.filtered() ?? []).filter(t => t.status !== 'closed' && t.status !== 'archived')
       : this.tasks.tasks().filter(match);
@@ -205,11 +225,10 @@ export class ProjectOverviewComponent implements TaskPaneHost {
 
   protected readonly groups = computed(() => {
     const tasks = this.byProject();
-    const picked = new Set(this.wf.projects());
-    const narrowed = this.wf.count() > picked.size;
-    return groupProjects(this.store.map()?.projects ?? [], '', '', false, '').map(({ name, rows }) => ({
+    const narrowed = this.wf.count() > this.wf.projects().length;
+    return groupProjects(this.projects(), p => this.filters.directionOf(p)).map(({ name, rows }) => ({
       name,
-      rows: rows.filter(p => (!picked.size || picked.has(p.id)) && (!narrowed || tasks.has(p.id))).map((project): ProjectRow => ({
+      rows: rows.filter(p => !narrowed || tasks.has(p.id)).map((project): ProjectRow => ({
         key: 'p:' + project.id, name: project.name, project,
         heat: heatOf(tasks.get(project.id) ?? [], this.grid()), plan: planOf(project, this.grid()),
       })),
@@ -220,7 +239,7 @@ export class ProjectOverviewComponent implements TaskPaneHost {
    *  not active. */
   protected readonly rest = computed<Row[]>(() => {
     this.i18n.lang();
-    const known = new Set(this.store.map()?.projects.map(p => p.id));
+    const known = new Set(this.projects().map(p => p.id));
     const other = [...this.byProject()].filter(([id]) => id && !known.has(id)).flatMap(([, tasks]) => tasks);
     return [
       { key: 'none', name: this.i18n.t('workFilters.noProject'), tasks: this.byProject().get('') ?? [] },
@@ -228,8 +247,12 @@ export class ProjectOverviewComponent implements TaskPaneHost {
     ].filter(r => r.tasks.length).map(r => ({ key: r.key, name: r.name, heat: heatOf(r.tasks, this.grid()) }));
   });
 
-  protected readonly names = computed(() => new Map(
-    [...this.store.projects(), ...(this.store.map()?.projects ?? [])].map(p => [p.id, p.name])));
+  protected readonly names = computed(() => new Map(this.filters.all().map(p => [p.id, p.name])));
+
+  protected clearFilters(): void {
+    this.filters.clear();
+    this.wf.reset();
+  }
 
   protected level(count: number, share: number): number {
     return heatLevel(count, this.grid().step, share);
@@ -302,8 +325,17 @@ export class ProjectOverviewComponent implements TaskPaneHost {
   constructor() {
     const timer = setInterval(() => this.today.set(dayKey(new Date())), 60000);
     this.destroy.onDestroy(() => clearInterval(timer));
-    this.wf.applyParams(this.route.snapshot.queryParamMap);
+    const params = this.route.snapshot.queryParams;
+    // `q` searches the projects here, not the tasks.
+    this.wf.applyParams(convertToParamMap(Object.fromEntries(WORK_FILTER_KEYS.filter(k => k in params).map(k => [k, params[k]]))));
+    const work = computed(() => {
+      const p: Record<string, string> = {};
+      this.wf.writeParams(p);
+      return p;
+    });
     bindQueryParams([
+      ...projectFilterBindings(this.filters),
+      ...WORK_FILTER_KEYS.map(key => ({ key, initial: '', get: () => work()[key] ?? '', set: () => undefined })),
       { key: 'period', get: this.period, set: v => this.period.set(periods.find(p => p === v) ?? 'quarter') },
       { key: 'from', get: this.from, set: v => { if (/^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v))) this.from.set(v); } },
     ]);

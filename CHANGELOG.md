@@ -12,6 +12,9 @@ All notable changes to OpsCore will be documented here.
   counted beside the scale.
 - The total unfolds into people. Any count opens its tasks in a list beside the
   overview, a project opens its panel, and the Work filters apply.
+- The list, the materials, the map and the overview share one toolbar — scope,
+  search, type, department, direction, mode, inactive projects — and what is
+  picked on one stays on the others.
 
 ### Added — project map screen
 

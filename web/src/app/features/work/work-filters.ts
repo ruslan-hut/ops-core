@@ -201,9 +201,11 @@ const STORAGE_KEY = 'work.filters';
  * query string — show the same picks rather than whatever the arrival URL said.
  * The search is remembered too, but only here, not in the URL; the Work host
  * drops `q` on a view switch, so a stale arrival `q` can't override it.
+ * `url: false` leaves the URL to a screen that has more of its own to write there:
+ * two writers at once cancel each other's navigation.
  * Call in an injection context: `readonly wf = rememberWorkFilters(new WorkFilters())`.
  */
-export function rememberWorkFilters(wf: WorkFilters): WorkFilters {
+export function rememberWorkFilters(wf: WorkFilters, opts: { url?: boolean } = {}): WorkFilters {
   const router = inject(Router);
   const route = inject(ActivatedRoute);
   wf.fallback = () => convertToParamMap(readStored());
@@ -216,7 +218,7 @@ export function rememberWorkFilters(wf: WorkFilters): WorkFilters {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(q ? { ...p, q } : p));
     } catch { /* private mode — the picks just won't survive a reload */ }
   });
-  effect(() => {
+  if (opts.url !== false) effect(() => {
     if (!wf.applied()) return;
     const p: Record<string, string> = {};
     wf.writeParams(p);

@@ -3,14 +3,13 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { EMPTY, catchError, debounceTime, filter, map, switchMap, tap } from 'rxjs';
-import { ButtonComponent, ConfirmService, IconComponent, PageComponent, SegComponent, ToolbarComponent, TooltipDirective } from '../../../ui';
-import { DsFilter, DsFilterChange } from '../../../ui/toolbar-filters';
+import { ButtonComponent, ConfirmService, IconComponent, PageComponent, SegComponent, TooltipDirective } from '../../../ui';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { bindQueryParams } from '../../core/list-query';
 import { taskPanelUrlState } from '../../core/task-panel-url';
+import { OrgStore } from '../../state/org.store';
 import { ProjectsStore } from '../../state/projects.store';
-import { SessionStore } from '../../state/session.store';
 import { TasksStore } from '../../state/tasks.store';
 import { Project, ProjectConflicts, ProjectMilestone } from '../../shared/models';
 import { TaskPanelComponent } from '../kanban/task-panel.component';
@@ -18,16 +17,18 @@ import { TaskPaneHost } from '../work/task-pane';
 import { MapConflictsComponent } from './map-conflicts';
 import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './projects-view';
 import {
-  MapScale, SCALE, calendarDays, dayKey, groupProjects, modes, placeMilestone, relatedProjects, scales,
+  MapScale, SCALE, calendarDays, dayKey, groupProjects, placeMilestone, relatedProjects, scales,
 } from './map-rows';
+import { ProjectFilters, projectFilterBindings } from './project-filters';
 import { OPENS_IN_PANEL, ProjectLink } from './project-link';
 import { ProjectPanel } from './project-panel';
+import { ProjectToolbar } from './project-toolbar';
 
 @Component({
   selector: 'op-project-map',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, TranslateModule, LiveDatePipe, ButtonComponent, IconComponent, PageComponent,
-    SegComponent, ToolbarComponent, TooltipDirective, MapConflictsComponent, ProjectLink, ProjectPanel, TaskPanelComponent],
+    SegComponent, TooltipDirective, MapConflictsComponent, ProjectLink, ProjectPanel, ProjectToolbar, TaskPanelComponent],
   providers: [{ provide: OPENS_IN_PANEL, useValue: 'project' }],
   templateUrl: './project-map.html',
   styleUrl: './project-map.css',
@@ -35,7 +36,6 @@ import { ProjectPanel } from './project-panel';
 export class ProjectMapComponent implements TaskPaneHost {
   private readonly store = inject(ProjectsStore);
   private readonly tasks = inject(TasksStore);
-  private readonly session = inject(SessionStore);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly dialogs = inject(ConfirmService);
@@ -52,9 +52,7 @@ export class ProjectMapComponent implements TaskPaneHost {
     void this.router.navigate([PROJECTS_VIEW_PATH[view]]);
   }
 
-  private readonly direction = signal('');
-  private readonly mode = signal('');
-  private readonly mine = signal(false);
+  protected readonly filters = inject(ProjectFilters);
 
   /** The open project (`?project=`) and the task opened over it (`?open=`). */
   protected readonly selected = toSignal(this.route.queryParamMap.pipe(map(q => q.get('project') ?? '')), { initialValue: '' });
@@ -135,8 +133,7 @@ export class ProjectMapComponent implements TaskPaneHost {
   }
 
   protected readonly names = computed(() => new Map(this.map()?.projects.map(p => [p.id, p.name])));
-  protected readonly groups = computed(() => groupProjects(this.map()?.projects ?? [], this.direction(),
-    this.mode(), this.mine(), this.session.user()?.email ?? ''));
+  protected readonly groups = computed(() => groupProjects(this.filters.visible(), p => this.filters.directionOf(p)));
   protected readonly hasMilestones = computed(() => this.groups().some(g => g.rows.some(p => p.milestones?.length)));
   private readonly visible = computed(() => new Set(this.groups().flatMap(g => g.rows.map(p => p.id))));
   private readonly relations = computed(() => this.visible().has(this.selected())
@@ -144,7 +141,7 @@ export class ProjectMapComponent implements TaskPaneHost {
   protected readonly linked = computed(() => new Set(this.relations().map(r => r.other)));
   /** The milestones the open project's relations name, on both sides. */
   protected readonly tied = computed(() => new Set(this.relations().flatMap(r => [r.fromMilestoneId, r.toMilestoneId])));
-  protected readonly only = computed(() => this.direction() || this.mode() || this.mine() ? this.visible() : null);
+  protected readonly only = computed(() => this.filters.narrowed() ? this.visible() : null);
   protected readonly conflicts = signal<ProjectConflicts | null>(null);
   protected readonly conflictsFailed = signal(false);
   protected readonly decisions = computed(() => {
@@ -154,26 +151,11 @@ export class ProjectMapComponent implements TaskPaneHost {
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 10);
   });
 
-  protected readonly filters = computed<DsFilter[]>(() => {
-    this.i18n.lang();
-    const t = (key: string) => this.i18n.t('projects.map.' + key);
-    const names = new Set((this.map()?.projects ?? []).map(p => p.direction).filter((d): d is string => !!d));
-    return [
-      { key: 'direction', kind: 'one', group: 'what', label: t('direction'), value: this.direction(),
-        options: [...Array.from(names).sort().map(value => ({ value, label: value })), { value: ' ', label: t('none') }] },
-      { key: 'mode', kind: 'one', group: 'state', label: t('mode'), value: this.mode(),
-        options: modes.map(value => ({ value, label: t('modes.' + value) })) },
-      { key: 'mine', kind: 'flag', group: 'who', label: t('mine'), value: this.mine() },
-    ];
-  });
-
   constructor() {
     const timer = setInterval(() => this.today.set(dayKey(new Date())), 60000);
     this.destroy.onDestroy(() => clearInterval(timer));
     bindQueryParams([
-      { key: 'direction', get: this.direction, set: v => this.direction.set(v) },
-      { key: 'mode', get: this.mode, set: v => this.mode.set(v) },
-      { key: 'mine', get: () => this.mine() ? '1' : '', set: v => this.mine.set(v === '1') },
+      ...projectFilterBindings(this.filters),
       { key: 'scale', get: this.scale, set: v => this.setScale(v) },
     ]);
     // Every change of the map, an event's included, can settle or raise a conflict.
@@ -183,6 +165,9 @@ export class ProjectMapComponent implements TaskPaneHost {
       switchMap(() => this.readConflicts()),
       takeUntilDestroyed(),
     ).subscribe();
+    // For the filters: the map has active projects only, and no unit names.
+    if (!this.store.projects().length) this.store.load().subscribe({ error: () => undefined });
+    inject(OrgStore).ensureLoaded().subscribe({ error: () => undefined });
     this.load();
   }
 
@@ -214,16 +199,6 @@ export class ProjectMapComponent implements TaskPaneHost {
       next: () => this.state.set('ready'),
       error: () => this.state.set('error'),
     });
-  }
-
-  protected apply(change: DsFilterChange): void {
-    if ('direction' in change) this.direction.set(change['direction']);
-    if ('mode' in change) this.mode.set(change['mode']);
-    if ('mine' in change) this.mine.set(change['mine'] === '1');
-  }
-
-  protected reset(): void {
-    this.apply({ direction: '', mode: '', mine: '' });
   }
 
   protected status(m: ProjectMilestone): string {

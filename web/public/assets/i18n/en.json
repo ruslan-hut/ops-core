@@ -2516,6 +2516,12 @@
     },
     "overview": {
       "title": "Overview",
+      "taskFilters": {
+        "responsible": "People on tasks",
+        "role": "Task departments",
+        "project": "Chosen projects",
+        "tag": "Task tags"
+      },
       "period": "Period",
       "periods": {
         "week": "Week",
@@ -2552,7 +2558,6 @@
         "paused": "Paused",
         "retiring": "Retiring"
       },
-      "mine": "Only mine",
       "prev": "Earlier",
       "next": "Later",
       "scale": "Scale",

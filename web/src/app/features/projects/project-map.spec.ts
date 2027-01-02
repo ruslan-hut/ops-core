@@ -5,10 +5,12 @@ import { TranslateModule } from '@ngx-translate/core';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { Project, ProjectMap } from '../../shared/models';
+import { OrgStore } from '../../state/org.store';
 import { ProjectsStore } from '../../state/projects.store';
 import { SessionStore } from '../../state/session.store';
 import { TasksStore } from '../../state/tasks.store';
 import { MapConflictsComponent } from './map-conflicts';
+import { ProjectFilters } from './project-filters';
 import { ProjectPanel } from './project-panel';
 import { calendarDays, groupProjects, placeMilestone, relatedProjects } from './map-rows';
 import { ProjectMapComponent } from './project-map';
@@ -33,14 +35,12 @@ describe('Project map', () => {
   const child = project('child', { kind: 'initiative', parentId: 'root', mode: 'focus',
     participants: [{ email: email.toUpperCase(), name: 'Reader' }] });
 
-  it('inherits before filtering and puts quiet projects and unnamed groups last', () => {
+  it('groups by the inherited direction and puts quiet projects and unnamed groups last', () => {
     const rows = [project('other'), product, project('end', { direction: 'Design', mode: 'retiring' }),
       child, project('break', { direction: 'Design', mode: 'paused' })];
-    const groups = groupProjects(rows, '', '', false, email);
+    const groups = groupProjects(rows, p => p.direction || (p.parentId ? 'Design' : ''));
     expect(groups.map(g => g.name)).toEqual(['Design', '']);
     expect(groups[0].rows.map(p => p.id)).toEqual(['child', 'root', 'break', 'end']);
-    expect(groupProjects(rows, 'Design', 'focus', true, email)[0].rows).toEqual([child]);
-    expect(groupProjects(rows, '', 'normal', true, email)).toEqual([]);
   });
 
   it('keeps both directions of a relation with the reason', () => {
@@ -73,6 +73,8 @@ describe('Project map', () => {
   });
 
   function setup(params: Record<string, string> = {}, fail = false) {
+    for (const key of ['projects.scope', 'projects.kind', 'projects.showInactive']) localStorage.removeItem(key);
+    params = { scope: 'all', ...params };
     const map = signal<ProjectMap>({ projects: [], decisions: [], relations: [] });
     const loadMap = jasmine.createSpy().and.callFake(() => {
       if (!fail) return of(map());
@@ -87,7 +89,8 @@ describe('Project map', () => {
       imports: [ProjectMapComponent, TranslateModule.forRoot()],
       providers: [
         provideRouter([]),
-        { provide: ProjectsStore, useValue: { map, loadMap, loadConflicts, byId: () => undefined } },
+        { provide: ProjectsStore, useValue: { map, loadMap, loadConflicts, projects: () => [], load: () => of([]), byId: () => undefined } },
+        { provide: OrgStore, useValue: { units: () => [], nameOf: (id: string) => id, ensureLoaded: () => of([]) } },
         { provide: TasksStore, useValue: { byId: () => undefined, tasks: () => [{}], loading: () => false } },
         { provide: SessionStore, useValue: { user: () => ({ email }) } },
         { provide: TranslationService, useValue: { lang: () => 'en', t: (key: string) => key } },
@@ -105,16 +108,16 @@ describe('Project map', () => {
   }
 
   it('reads the URL, filters inherited directions and clears the URL on reset', () => {
-    const { fixture, map, navigate, el } = setup({ direction: 'Design', mode: 'focus', mine: '1' });
+    const { fixture, map, navigate, el } = setup({ direction: 'Design', mode: 'focus', scope: 'mine' });
     const milestones = [{ id: 'm', date: '2027-01-15', title: 'Release' }];
     map.update(m => ({ ...m, projects: [product, { ...child, milestones }] }));
     fixture.detectChanges();
     expect(el.querySelectorAll('.project').length).toBe(1);
     expect(el.querySelector('.project')?.textContent).toContain('child');
-    fixture.componentInstance['reset']();
+    TestBed.inject(ProjectFilters).clear();
     fixture.detectChanges();
     expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({
-      queryParams: { direction: null, mode: null, mine: null, scale: null },
+      queryParams: { q: null, scope: 'all', kind: null, unit: null, direction: null, mode: null, inactive: null, scale: null },
     }));
   });
 
@@ -125,7 +128,7 @@ describe('Project map', () => {
     fixture.detectChanges();
     expect(el.textContent).toContain('projects.map.empty');
     map.update(m => ({ ...m, projects: [product] }));
-    fixture.componentInstance['apply']({ mode: 'paused' });
+    TestBed.inject(ProjectFilters).mode.set('paused');
     fixture.detectChanges();
     expect(el.textContent).toContain('projects.map.noMatch');
   });
@@ -184,7 +187,7 @@ describe('Project map', () => {
     tick(300);
     fixture.detectChanges();
     expect(el.querySelectorAll('op-map-conflicts li').length).toBe(2);
-    fixture.componentInstance['apply']({ mode: 'focus' });
+    TestBed.inject(ProjectFilters).mode.set('focus');
     fixture.detectChanges();
     expect(el.querySelectorAll('op-map-conflicts li').length).toBe(1);
     loadConflicts.and.returnValue(throwError(() => new Error('offline')));

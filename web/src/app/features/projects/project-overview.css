@@ -1,12 +1,12 @@
 :host { display: block; min-width: 0; min-height: 100%; }
 .pane { display: contents; }
-.period { display: flex; align-items: center; gap: .25rem; margin-left: -.5rem; }
+.period { display: flex; align-items: center; gap: .25rem; }
 .period h2 { margin-inline: .25rem .5rem; }
+.caption > .legend { margin-left: auto; }
 .caption {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: .25rem 1rem;
   padding-block: .25rem .5rem;
 }

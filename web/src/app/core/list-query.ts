@@ -6,6 +6,9 @@ export interface QueryBinding {
   key: string;
   get(): string;
   set(value: string): void;
+  /** The value that stays out of the URL, where it is not the one held at
+   *  binding: a filter kept in memory between screens goes into the URL. */
+  initial?: string;
 }
 
 /**
@@ -18,7 +21,7 @@ export interface QueryBinding {
 export function bindQueryParams(bindings: QueryBinding[]): void {
   const router = inject(Router);
   const route = inject(ActivatedRoute);
-  const defaults = new Map(bindings.map((b) => [b.key, b.get()]));
+  const defaults = new Map(bindings.map((b) => [b.key, b.initial ?? b.get()]));
   const initial = route.snapshot.queryParamMap;
   for (const b of bindings) {
     const value = initial.get(b.key);

@@ -1,6 +1,6 @@
 import { CreationReads } from '../tasks/task-creation';
 import { ProjectReadsComponent } from './project-reads';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { Router, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
@@ -9,8 +9,9 @@ import { TranslationService } from '../../core/i18n/translation.service';
 import { PermissionService } from '../../core/permissions.service';
 import { bindQueryParams } from '../../core/list-query';
 import { DOC_CATEGORIES, DocCategory, DocumentMeta, DocumentsStore, docIcon, isEmojiIcon } from '../../state/documents.store';
+import { OrgStore } from '../../state/org.store';
 import { ProjectsStore } from '../../state/projects.store';
-import { filterMaterials } from '../../shared/materials';
+import { filterMaterials, isMaterial } from '../../shared/materials';
 import { markClass } from '../../../ui/colors';
 
 import { ButtonComponent } from '../../../ui/primitives/button.component';
@@ -18,11 +19,11 @@ import { CardComponent } from '../../../ui/primitives/card.component';
 import { IconComponent } from '../../../ui/primitives/icon.component';
 import { BadgeComponent } from '../../../ui/primitives/badge.component';
 import { PageComponent } from '../../../ui/primitives/page.component';
-import { SearchBoxComponent } from '../../../ui/primitives/search-box.component';
 import { DsSelectOption } from '../../../ui/primitives/select.component';
 import { DsSegOption, SegComponent } from '../../../ui/primitives/seg.component';
-import { ToolbarComponent } from '../../../ui/primitives/toolbar.component';
 import { DsFilter, DsFilterChange } from '../../../ui/toolbar-filters';
+import { ProjectFilters, projectFilterBindings } from './project-filters';
+import { ProjectToolbar } from './project-toolbar';
 import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './projects-view';
 
 /**
@@ -37,8 +38,8 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
   imports: [
     ProjectReadsComponent,
     LiveDatePipe, RouterLink, TranslateModule,
-    ButtonComponent, CardComponent, IconComponent, BadgeComponent, PageComponent, SearchBoxComponent,
-    SegComponent, ToolbarComponent,
+    ButtonComponent, CardComponent, IconComponent, BadgeComponent, PageComponent, ProjectToolbar,
+    SegComponent,
   ],
   template: `
     <ds-page [heading]="'projects.title' | translate">
@@ -54,10 +55,7 @@ import { PROJECTS_VIEW_PATH, ProjectsView, projectsViewOptions } from './project
         </ds-button>
       }
 
-      <ds-toolbar [filters]="filters()" (filterChange)="applyFilter($event)" (reset)="resetFilters()">
-        <ds-search-box size="toolbar" [(value)]="query"
-                       [placeholder]="'materials.searchPlaceholder' | translate" />
-      </ds-toolbar>
+      <op-project-toolbar [extra]="extra()" (extraChange)="applyFilter($event)" (extraReset)="resetFilters()" />
 
       <op-project-reads [reads]="reads" />
       @if (docs.error()) {
@@ -205,13 +203,14 @@ export class MaterialsComponent {
   protected readonly reads = new CreationReads();
   protected readonly docs = inject(DocumentsStore);
   private readonly projects = inject(ProjectsStore);
+  private readonly org = inject(OrgStore);
   private readonly perms = inject(PermissionService);
   private readonly i18n = inject(TranslationService);
   private readonly router = inject(Router);
 
-  protected readonly query = signal('');
-  protected readonly project = signal('');
-  protected readonly category = signal<DocCategory>('');
+  private readonly filters = inject(ProjectFilters);
+  protected readonly project = this.filters.materialProject;
+  protected readonly category = this.filters.materialCategory;
 
   protected retryDocuments(): void {
     this.docs.load(true).subscribe({ error: () => undefined });
@@ -220,25 +219,36 @@ export class MaterialsComponent {
   constructor() {
     this.retryDocuments();
     this.reads.load('projects', () => this.projects.load());
+    this.reads.load('units', () => this.org.ensureLoaded());
     bindQueryParams([
-      { key: 'q', get: () => this.query(), set: (v) => this.query.set(v) },
-      { key: 'project', get: () => this.project(), set: (v) => this.project.set(v) },
-      { key: 'category', get: () => this.category(), set: (v) => this.category.set(v as DocCategory) },
+      ...projectFilterBindings(this.filters),
+      { key: 'project', initial: '', get: () => this.project(), set: (v) => this.project.set(v) },
+      { key: 'category', initial: '', get: () => this.category(), set: (v) => this.category.set(v as DocCategory) },
     ]);
   }
 
   protected readonly cardQuery = computed(() => ({
-    from: 'materials', project: this.project() || null, category: this.category() || null, q: this.query() || null,
+    from: 'materials', project: this.project() || null, category: this.category() || null, q: this.filters.query() || null,
   }));
   protected readonly newQuery = computed(() => {
     const p = this.projects.byId(this.project());
     return p && this.perms.canEditProject(p) ? { project: p.id } : {};
   });
 
-  protected readonly rows = computed(() => filterMaterials(this.docs.list(), {
-    project: this.project(), category: this.category(), q: this.query(),
-  }));
-  protected readonly filtered = computed(() => !!this.project() || !!this.category() || !!this.query().trim());
+  /** The materials of the projects the filters leave, or of the one picked by
+   *  name. The search finds a material by its own words or its project's. */
+  protected readonly rows = computed(() => {
+    const pick = { project: this.project(), category: this.category() };
+    const worded = new Set(filterMaterials(this.docs.list(), { ...pick, q: this.filters.query() }).map((d) => d.id));
+    const known = new Map(this.filters.all().map((p) => [p.id, p]));
+    return filterMaterials(this.docs.list(), { ...pick, q: '' }).filter((d) => {
+      const of = (d.projectIds ?? []).map((id) => known.get(id)).filter((p) => !!p);
+      // Without the project list there is nothing to judge by.
+      const fits = !!pick.project || !known.size || (of.length ? of.some((p) => this.filters.fits(p)) : !this.filters.narrowed());
+      return fits && (worded.has(d.id) || (!!this.filters.query().trim() && of.some((p) => this.filters.found(p))));
+    });
+  });
+  protected readonly filtered = computed(() => this.docs.list().some(isMaterial));
 
   /** Writing a material takes a project to write it into. */
   protected readonly canCreate = computed(() =>
@@ -265,7 +275,7 @@ export class MaterialsComponent {
     return DOC_CATEGORIES.map((c) => ({ value: c, label: this.i18n.t(`wiki.docs.categories.${c}`) }));
   });
 
-  protected readonly filters = computed<DsFilter[]>(() => {
+  protected readonly extra = computed<DsFilter[]>(() => {
     this.i18n.lang();
     return [
       { key: 'project', kind: 'one', group: 'what', label: this.i18n.t('materials.filterProject'), options: this.projectOptions(), value: this.project() },

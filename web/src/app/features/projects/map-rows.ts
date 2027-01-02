@@ -6,15 +6,11 @@ export function modeOf(p: Project) {
   return p.mode || 'normal';
 }
 
-export function groupProjects(projects: Project[], direction: string, mode: string, mine: boolean, email: string) {
-  const parents = new Map(projects.map(p => [p.id, p.direction]));
+/** Projects by direction, the named ones first. */
+export function groupProjects(projects: readonly Project[], directionOf: (p: Project) => string) {
   const groups = new Map<string, Project[]>();
   for (const p of projects) {
-    const name = p.direction || parents.get(p.parentId ?? '') || '';
-    if (direction && name !== direction.trim()) continue;
-    if (mode && modeOf(p) !== mode) continue;
-    if (mine && (!email || ![...(p.responsible ?? []), ...(p.participants ?? [])]
-      .some(person => person.email?.toLowerCase() === email.toLowerCase()))) continue;
+    const name = directionOf(p);
     const rows = groups.get(name) ?? [];
     rows.push(p);
     groups.set(name, rows);
