@@ -8,6 +8,14 @@ import { authGuard, changePasswordGuard, chiefOrAdminGuard, graphEditorGuard, ma
 const leaveForm: CanDeactivateFn<{ canLeave(): boolean | Promise<boolean> }> = (form, _route, _current, next) =>
   next.url.split('?')[0] === '/login' || form.canLeave();
 
+/** The map stays mounted under its panels: only another project, or another
+ *  screen, drops what is typed in the open project's plan. */
+const leaveProject: typeof leaveForm = (map, route, current, next) => {
+  const same = current.url.split('?')[0] === next.url.split('?')[0]
+    && route.queryParamMap.get('project') === next.root.queryParamMap.get('project');
+  return same || leaveForm(map, route, current, next);
+};
+
 export const routes: Routes = [
   {
     path: 'login',
@@ -230,6 +238,8 @@ export const routes: Routes = [
       // Static segments ahead of projects/:id, which would take them for an id.
       {
         path: 'projects/map',
+        ...taskPaneRoute,
+        canDeactivate: [...taskPaneRoute.canDeactivate, leaveProject],
         loadComponent: () => import('./features/projects/project-map').then((m) => m.ProjectMapComponent)
       },
       {

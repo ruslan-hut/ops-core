@@ -1,13 +1,13 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { ButtonComponent, InputComponent, MultiSelectComponent, SelectComponent } from '../../../ui';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { ProjectDecision } from '../../shared/models';
 import { MapBlock, PlanActions, PlanBlockView } from './plan-block';
 import { PlanTasks } from './plan-tasks';
+import { ProjectLink } from './project-link';
 
 interface Draft {
   id: string;
@@ -24,7 +24,7 @@ interface Draft {
 @Component({
   selector: 'op-project-decisions',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, FormsModule, RouterLink, TranslateModule, ButtonComponent, InputComponent,
+  imports: [NgTemplateOutlet, FormsModule, ProjectLink,TranslateModule, ButtonComponent, InputComponent,
     MultiSelectComponent, SelectComponent, LiveDatePipe, PlanActions, PlanBlockView, PlanTasks],
   styleUrl: './plan-block.css',
   template: `
@@ -51,7 +51,7 @@ interface Draft {
           <div class="actions ds-body-sm">
             @for (id of d.projectIds; track id) {
               @if (id === project().id) { <span>{{ project().name }}</span> }
-              @else if (projects().has(id)) { <a [routerLink]="['/projects', id]">{{ projects().get(id)?.name }}</a> }
+              @else if (projects().has(id)) { <op-project-link [project]="id">{{ projects().get(id)?.name }}</op-project-link> }
             }
           </div>
           <op-plan-tasks [ids]="d.taskIds ?? []" [hiddenCount]="d.hiddenTasks" />

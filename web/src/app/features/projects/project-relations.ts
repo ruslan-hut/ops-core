@@ -1,6 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { InputComponent, SelectComponent } from '../../../ui';
 import { TranslationService } from '../../core/i18n/translation.service';
@@ -8,13 +7,14 @@ import { PermissionService } from '../../core/permissions.service';
 import { ProjectRelation } from '../../shared/models';
 import { CreateRelationPayload } from '../../state/projects.store';
 import { MapBlock, PlanActions, PlanBlockView } from './plan-block';
+import { ProjectLink } from './project-link';
 
 type Draft = CreateRelationPayload & { id: string };
 
 @Component({
   selector: 'op-project-relations',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, TranslateModule, InputComponent, SelectComponent, PlanActions, PlanBlockView],
+  imports: [FormsModule, ProjectLink,TranslateModule, InputComponent, SelectComponent, PlanActions, PlanBlockView],
   styleUrl: './plan-block.css',
   template: `
     <op-plan-block [block]="this" [dirty]="dirty()" heading="projects.plan.relations" addLabel="projects.plan.addRelation"
@@ -22,7 +22,7 @@ type Draft = CreateRelationPayload & { id: string };
       @for (r of rows(); track r.id) {
         @let other = r.from === project().id ? r.to : r.from;
         <article>
-          <div>{{ wording(r) | translate }} <a [routerLink]="['/projects', other]">{{ projects().get(other)?.name }}</a></div>
+          <div>{{ wording(r) | translate }} <op-project-link [project]="other">{{ projects().get(other)?.name }}</op-project-link></div>
           <p>{{ r.note }}</p>
           @if (point(r.from, r.fromMilestoneId); as from) {
             <span class="ds-body-sm">{{ projects().get(r.from)?.name }}: {{ from }}</span>

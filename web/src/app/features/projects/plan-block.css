@@ -8,4 +8,3 @@ p { margin: 0; white-space: pre-wrap; max-width: 48rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .375rem; }
 summary { cursor: pointer; padding-block: .625rem; }
 details, .empty { margin-top: .75rem; }
-a { color: var(--accent); }

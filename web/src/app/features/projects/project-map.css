@@ -6,8 +6,8 @@
 }
 .period, .axis, .track { display: none; }
 section { background: var(--surface-raised); }
-h2, h3 { font-weight: 600; }
 h2 {
+  font-weight: 600;
   background: var(--surface-canvas);
   padding: .875rem .75rem .5rem;
   font-family: var(--font-display);
@@ -25,20 +25,25 @@ small { font: .875rem/1.3 var(--font-compact); margin-left: .5rem; }
   cursor: pointer;
 }
 .project span { flex: 1; }
-.project:hover, .linked, .details { background: var(--surface-sunken); }
+.project:hover, .linked, .fold:hover { background: var(--surface-sunken); }
 .active { background: var(--accent-soft); color: var(--accent-soft-fg); }
 .focus { color: var(--accent-soft-fg); font-weight: 600; }
-.details, article, .decisions > p, .agenda > p { padding: .75rem; }
-.details h3 { margin-top: .75rem; }
-.details p, article p { max-width: 48rem; white-space: pre-line; margin: .25rem 0; }
-.details a, article a {
-  display: inline-block;
-  padding-block: .25rem;
-  color: var(--accent-soft-fg);
-  text-decoration: underline;
-  text-underline-offset: .15em;
+.fold {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 44px;
+  width: 100%;
+  padding: .25rem .75rem;
+  color: var(--text-secondary);
+  font-size: .875rem;
+  text-align: left;
+  cursor: pointer;
 }
-article a { margin-right: .875rem; }
+.pane { display: contents; }
+article, .decisions > p, .agenda > p { padding: .75rem; }
+article p { max-width: 48rem; white-space: pre-line; margin: .25rem 0; }
+article op-project-link { display: inline-block; padding-block: .25rem; margin-right: .875rem; }
 .attention { margin-bottom: 1rem; }
 .decisions { margin-top: 1rem; }
 .agenda a, article { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .75rem; }
@@ -52,6 +57,7 @@ article a { margin-right: .875rem; }
   :host { display: flex; flex-direction: column; }
   ds-page { flex: 1 1 auto; }
   .agenda { display: none; }
+  .fold { min-height: 36px; }
   .period { display: flex; align-items: center; gap: .25rem; }
   .canvas {
     --label: clamp(15rem, 25vw, 22rem);
@@ -62,8 +68,8 @@ article a { margin-right: .875rem; }
     overflow: auto scroll;
     scroll-padding: 4rem 0 0 var(--label);
   }
-  section, .line { min-width: calc(var(--label) + 28 * 24px); }
-  h2, .details, article, .decisions > p { width: 100cqi; }
+  section, .line { min-width: calc(var(--label) + 44rem); }
+  h2, .fold, article, .decisions > p { width: 100cqi; }
   .line {
     display: grid;
     grid-template-columns: var(--label) minmax(0, 1fr);
@@ -77,7 +83,7 @@ article a { margin-right: .875rem; }
     font-size: .875rem;
   }
   .axis strong { padding: .75rem; align-self: stretch; }
-  .project, .axis strong, h2, .details, article, .decisions > p {
+  .project, .axis strong, h2, .fold, article, .decisions > p {
     position: sticky;
     left: 0;
     z-index: 1;
@@ -89,23 +95,47 @@ article a { margin-right: .875rem; }
   .line:not(.linked, .active, .axis) { background: var(--surface-raised); }
   .project { font-weight: 500; }
   .project:hover { background: var(--surface-sunken); }
-  .weeks, .track {
-    display: grid;
-    grid-template-columns: repeat(28, minmax(0, 1fr));
-    text-align: center;
-  }
-  .weeks span { grid-column: span 7; padding: .25rem; font-weight: 600; }
-  .weeks time { padding: .125rem 0; }
-  .weeks .today { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  .heads { display: grid; grid-template-columns: repeat(var(--weeks), minmax(0, 1fr)); }
+  .month .heads { grid-template-columns: repeat(28, minmax(0, 1fr)); text-align: center; }
+  .heads span { padding: .25rem; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .heads time { padding: .125rem .25rem; }
+  .heads .today { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  /* A column per day at both scales, a rule per week. Titles that would
+     overlap take the next row. */
   .track {
-    position: relative;
-    align-content: center;
+    --half-day: -5px;
+    display: grid;
+    grid-template-columns: repeat(calc(var(--weeks) * 7), minmax(0, 1fr));
     grid-auto-flow: row dense;
-    background: repeating-linear-gradient(to right, var(--border-subtle) 0 1px, transparent 1px 25%);
+    align-content: center;
+    padding-block: .375rem;
+    position: relative;
+    background: repeating-linear-gradient(to right, var(--border-subtle) 0 1px, transparent 1px calc(100% / var(--weeks)));
   }
+  .month .track { --half-day: 4px; }
   .marker { position: absolute; inset-block: 0; width: 2px; background: var(--accent); pointer-events: none; }
-  .point { display: grid; place-items: center; min-height: 32px; position: relative; }
-  .point ds-icon { border-radius: 50%; background: var(--surface-raised); }
-  .point:hover, .point:focus-visible { background: var(--accent-soft); }
+  .point {
+    display: flex;
+    align-items: center;
+    gap: .25rem;
+    min-width: 0;
+    min-height: 28px;
+    margin-left: var(--half-day);
+    position: relative;
+    border-radius: var(--radius-sm);
+    font-size: .875rem;
+    line-height: 1.2;
+  }
+  .point.before { flex-direction: row-reverse; margin: 0 var(--half-day) 0 0; }
+  .point span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
+  .point ds-icon { flex: none; border-radius: 50%; background: var(--surface-raised); }
+  .point.late span { color: inherit; }
+  .point:hover, .point:focus-visible { background: var(--surface-sunken); }
+  .point.tied { background: var(--accent-soft); font-weight: 600; }
+  .point.tied span { color: var(--accent-soft-fg); }
   article { grid-template-columns: 9rem minmax(0, 1fr); }
+  /* Beside an open panel the quarter still fits. */
+  @container (max-width: 62rem) {
+    section, .line { --label: 13rem; min-width: calc(var(--label) + 37rem); }
+  }
 }

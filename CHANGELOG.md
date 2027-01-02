@@ -6,7 +6,11 @@ All notable changes to OpsCore will be documented here.
 
 ### Added — project map screen
 
-- Projects now has a read-only map with milestones by direction, related projects and recent decisions.
+- Projects now has a map with milestones by direction, related projects and recent decisions.
+- The map opens on a quarter, a column per week, with milestone titles on the
+  scale; a switch shows four weeks by day. Projects without milestones are folded.
+- A project opens in a panel beside the map, with its plan and active tasks, and
+  a task opens over it. The milestones it depends on are highlighted on the map.
 - The map opens with what needs attention: milestones out of order or overdue,
   tasks due too late, gaps in a plan, unreviewed decisions and overloaded weeks.
 

@@ -1,22 +1,21 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, model, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { Subscription, map, switchMap, timer } from 'rxjs';
 import { ButtonComponent, DsSelectOption, SelectComponent } from '../../../ui';
 import { ApiService } from '../../core/api.service';
 import { shortTaskRef, taskRefFromQuery } from '../../shared/task-ref';
 import { TasksStore } from '../../state/tasks.store';
+import { ProjectLink } from './project-link';
 
 type TaskOption = { id: string; title: string };
 
 @Component({
   selector: 'op-plan-tasks',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslateModule, ButtonComponent, SelectComponent],
+  imports: [ProjectLink, TranslateModule, ButtonComponent, SelectComponent],
   styles: [`
     .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-    a { color: var(--accent); overflow-wrap: anywhere; }
   `],
   template: `
     @if (editing()) {
@@ -37,7 +36,7 @@ type TaskOption = { id: string; title: string };
           <span>{{ title }}</span>
           <ds-button size="sm" variant="ghost" (click)="remove(id)">{{ 'common.remove' | translate }}</ds-button>
         } @else {
-          <a [routerLink]="['/work/list']" [queryParams]="{ open: id }">{{ title }}</a>
+          <op-project-link [task]="id">{{ title }}</op-project-link>
         }
       </div>
     }

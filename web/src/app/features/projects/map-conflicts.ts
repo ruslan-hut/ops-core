@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { ChipComponent } from '../../../ui';
 import { LiveDatePipe } from '../../core/i18n/date.pipe';
 import { ProjectConflicts, ProjectMap } from '../../shared/models';
-import { shortTaskRef, taskRefPath } from '../../shared/task-ref';
+import { shortTaskRef } from '../../shared/task-ref';
 import { TasksStore } from '../../state/tasks.store';
+import { ProjectLink } from './project-link';
 
 const levels = ['high', 'medium', 'low'] as const;
 
@@ -14,7 +14,7 @@ const levels = ['high', 'medium', 'low'] as const;
 @Component({
   selector: 'op-map-conflicts',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslateModule, LiveDatePipe, ChipComponent],
+  imports: [ProjectLink,TranslateModule, LiveDatePipe, ChipComponent],
   template: `
     @if (items().length) {
       <details>
@@ -39,7 +39,7 @@ const levels = ['high', 'medium', 'low'] as const;
                 @if (c.decisionId && decisions().get(c.decisionId); as title) { <p>{{ title }}</p> }
                 @for (id of c.projectIds; track id; let i = $index) {
                   <p>
-                    <a [routerLink]="['/projects', id]">{{ names().get(id) || id }}</a>
+                    <op-project-link [project]="id">{{ names().get(id) || id }}</op-project-link>
                     @if (milestones().get(c.milestoneIds?.[i] ?? ''); as m) {
                       <span>{{ m.title }}, {{ m.date.slice(0, 10) | date:'d MMM y' }}</span>
                     }
@@ -47,7 +47,7 @@ const levels = ['high', 'medium', 'low'] as const;
                 }
                 @if (c.kind !== 'overload') {
                   @for (id of c.taskIds; track id) {
-                    <p><a [routerLink]="taskPath(id)">{{ tasks.byId(id)?.title || shortRef(id) }}</a></p>
+                    <p><op-project-link [task]="id">{{ tasks.byId(id)?.title || shortRef(id) }}</op-project-link></p>
                   }
                 }
               </div>
@@ -70,7 +70,7 @@ const levels = ['high', 'medium', 'low'] as const;
     li { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem .75rem; padding: .75rem;
       border-top: 1px solid var(--border-subtle); }
     p { max-width: 48rem; }
-    a { display: inline-block; padding-block: .25rem; color: var(--accent-soft-fg); text-decoration: underline; text-underline-offset: .15em; }
+    op-project-link { display: inline-block; padding-block: .25rem; }
     p > span { display: block; color: var(--text-secondary); }
     @media (min-width: 768px) {
       li { grid-template-columns: 4.5rem minmax(0, 1fr); padding-block: .5rem; }
@@ -100,6 +100,5 @@ export class MapConflictsComponent {
   protected readonly decisions = computed(() => new Map(this.map().decisions.map(d => [d.id, d.title])));
   protected readonly people = computed(() => new Map(this.map().projects.flatMap(p =>
     [...(p.responsible ?? []), ...(p.participants ?? [])].map(person => [person.email?.toLowerCase() ?? '', person.name] as const))));
-  protected readonly taskPath = taskRefPath;
   protected readonly shortRef = shortTaskRef;
 }

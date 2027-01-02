@@ -2526,8 +2526,15 @@
         "retiring": "Retiring"
       },
       "mine": "Only mine",
-      "prev": "Previous week",
-      "next": "Next week",
+      "prev": "Earlier",
+      "next": "Later",
+      "scale": "Scale",
+      "scales": {
+        "quarter": "Quarter",
+        "month": "Month"
+      },
+      "more": "{count} more without milestones",
+      "less": "Hide projects without milestones",
       "today": "Today",
       "loading": "Loading project map…",
       "error": "Could not load the project map.",
@@ -2540,13 +2547,6 @@
       "done": "Done",
       "late": "Overdue",
       "planned": "Planned",
-      "links": "Project relations",
-      "noLinks": "No related projects.",
-      "types": {
-        "depends_on": "depends on",
-        "affects": "affects",
-        "replaces": "replaces"
-      },
       "noUpcoming": "No open milestones.",
       "decisions": "Recent decisions",
       "noDecisions": "No decisions yet.",
@@ -2662,6 +2662,10 @@
       "author": "Author",
       "showPeople": "Who exactly",
       "hidePeople": "Hide the list"
+    },
+    "panel": {
+      "progress": "{done} of {total} done",
+      "openTasks": "Active tasks"
     },
     "errors": {
       "loadFailed": "Couldn't load projects",

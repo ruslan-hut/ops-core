@@ -5,6 +5,7 @@ import { ProjectsStore } from '../../state/projects.store';
 import { TasksStore } from '../../state/tasks.store';
 import { ReadState } from './plan-block';
 import { ProjectDecisions } from './project-decisions';
+import { OPENS_IN_PANEL } from './project-link';
 import { ProjectMilestones } from './project-milestones';
 import { ProjectRelations } from './project-relations';
 
@@ -25,6 +26,7 @@ export class ProjectPlan implements OnInit {
   private readonly store = inject(ProjectsStore);
   private readonly tasks = inject(TasksStore);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly inPanel = inject(OPENS_IN_PANEL, { optional: true });
   readonly state = signal<ReadState>('loading');
   readonly current = computed(() => this.store.map()?.projects.find(p => p.id === this.project().id)
     ?? this.store.byId(this.project().id) ?? this.project());
@@ -50,7 +52,8 @@ export class ProjectPlan implements OnInit {
         this.decisions().draft.set(null);
       }
     });
-    this.load();
+    // In a panel over the map the map is already here, and events keep it fresh.
+    if (this.inPanel && this.store.map()) this.state.set('ready'); else this.load();
     // The linked tasks are named from the list. Without it they show their references.
     if (!this.tasks.tasks().length && !this.tasks.loading()) this.tasks.load().subscribe({ error: () => undefined });
   }

@@ -1,16 +1,18 @@
-<ds-page [heading]="'projects.title' | translate" [fill]="true">
+<ds-page #frame="dsPage" [heading]="'projects.title' | translate" [fill]="true" [pane]="task.openTaskId() || selected() || null">
   <ds-seg ngProjectAs="[ds-page-views]" [manual]="true" [inline]="true" iconOnly="mobile"
           [options]="views()" [value]="'map'" [ariaLabel]="'projects.views.label' | translate"
           (change)="switchView($any($event))" />
   <ds-toolbar [filters]="filters()" (filterChange)="apply($event)" (reset)="reset()">
     <div ds-toolbar-scope class="period">
-      <ds-button size="toolbar" variant="ghost" [ariaLabel]="'projects.map.prev' | translate" (click)="offset.set(offset() - 1)">
+      <ds-button size="toolbar" variant="ghost" [ariaLabel]="'projects.map.prev' | translate" (click)="move(-1)">
         <ds-icon name="chevron_left" />
       </ds-button>
       <ds-button size="toolbar" variant="secondary" (click)="offset.set(0)">{{ 'projects.map.today' | translate }}</ds-button>
-      <ds-button size="toolbar" variant="ghost" [ariaLabel]="'projects.map.next' | translate" (click)="offset.set(offset() + 1)">
+      <ds-button size="toolbar" variant="ghost" [ariaLabel]="'projects.map.next' | translate" (click)="move(1)">
         <ds-icon name="chevron_right" />
       </ds-button>
+      <ds-seg [manual]="true" [inline]="true" [options]="scaleOptions()" [value]="scale()"
+              [ariaLabel]="'projects.map.scale' | translate" (change)="setScale($any($event))" />
     </div>
   </ds-toolbar>
   @if (state() === 'loading') {
@@ -27,7 +29,7 @@
     </p>
   }
   @if (groups().length || decisions().length) {
-    <div class="canvas ds-tabular">
+    <div class="canvas ds-tabular" [class.month]="scale() === 'month'" [style.--weeks]="weeks().length">
       @if (conflictsFailed()) {
         <div role="alert" class="attention">{{ 'projects.map.conflictsError' | translate }}
           <ds-button variant="secondary" size="sm" (click)="retryConflicts()">{{ 'projects.map.retry' | translate }}</ds-button>
@@ -41,69 +43,63 @@
       @if (groups().length) {
         <div class="axis line">
           <strong>{{ 'projects.map.direction' | translate }}</strong>
-          <div class="weeks">
-            @for (week of weeks(); track week) {
-              <span>{{ week | date:'d MMM y' }}</span>
+          <div class="heads">
+            @for (span of spans(); track span.start) {
+              <span [style.grid-column]="'span ' + span.cells">{{ span.start | date:(scale() === 'month' ? 'd MMM y' : 'LLL y') }}</span>
             }
-            @for (day of days(); track day) {
-              <time [class.today]="day === today()" [attr.aria-current]="day === today() ? 'date' : null"
-                    [attr.datetime]="day">{{ day | date:'d' }}</time>
+            @for (cell of cells(); track cell) {
+              <time [class.today]="cell === current()" [attr.aria-current]="cell === current() ? 'date' : null"
+                    [attr.datetime]="cell">{{ cell | date:'d' }}</time>
             }
           </div>
         </div>
       }
       @for (group of groups(); track group.name) {
+        @let rows = rowsOf(group);
+        @let rest = group.rows.length - rows.length;
         <section>
           <h2>{{ group.name || ('projects.map.none' | translate) }} <small>{{ group.rows.length }}</small></h2>
-          @for (p of group.rows; track p.id) {
+          @for (p of rows; track p.id) {
             @let active = selected() === p.id;
-            <div class="line" [class.active]="active" [class.linked]="linked().has(p.id)"
+            <div class="line" [class.active]="active" [class.linked]="linked().has(p.id)" [attr.data-record]="p.id"
                  [class.quiet]="p.mode === 'paused' || p.mode === 'retiring'">
-              <button type="button" class="project" [attr.aria-expanded]="active"
-                      (click)="selected.set(active ? '' : p.id)">
+              <button type="button" class="project" [attr.aria-current]="active ? 'true' : null"
+                      (click)="select(active ? null : p.id)">
                 @if (linked().has(p.id)) { <ds-icon name="link" [size]="16" /> }
                 <span>{{ p.name }}</span>
                 @if (p.mode) {
                   <small [class.focus]="p.mode === 'focus'">{{ ('projects.map.modes.' + p.mode) | translate }}</small>
                 }
-                <ds-icon [name]="active ? 'expand_less' : 'expand_more'" [size]="16" />
               </button>
               <div class="track">
-                @let current = days().indexOf(today());
-                @if (current >= 0) { <div class="marker" [style.left.%]="(current + 0.5) * 100 / 28"></div> }
+                @let now = days().indexOf(today());
+                @if (now >= 0) { <div class="marker" [style.left.%]="(now + 0.5) * 100 / days().length"></div> }
                 @for (m of p.milestones; track m.id) {
-                  @let column = days().indexOf(m.date.slice(0, 10));
-                  @if (column >= 0) {
-                    @let label = p.name + ', ' + m.title + ', ' + (m.date.slice(0, 10) | date:'d MMM y') + ', ' + (('projects.map.' + status(m)) | translate);
-                    <a class="point" [class.late]="status(m) === 'late'" [class.done]="m.doneAt"
-                       [style.grid-column]="column + 1" [routerLink]="['/projects', p.id]"
-                       [dsTooltip]="label" [attr.aria-label]="label">
+                  @let day = days().indexOf(m.date.slice(0, 10));
+                  @if (day >= 0) {
+                    @let place = placeMilestone(day, m.title, days().length);
+                    @let label = m.title + ', ' + (m.date.slice(0, 10) | date:'d MMM y') + ', ' + (('projects.map.' + status(m)) | translate);
+                    <a class="point" [class.late]="status(m) === 'late'" [class.done]="m.doneAt" [class.before]="place.before"
+                       [class.tied]="tied().has(m.id)" [style.grid-column]="place.column"
+                       [routerLink]="[]" [queryParams]="{ project: p.id, open: null }" queryParamsHandling="merge"
+                       [dsTooltip]="label" [attr.aria-label]="p.name + ', ' + label">
                       <ds-icon [name]="m.doneAt ? 'check_circle' : status(m) === 'late' ? 'error' : 'circle'" [size]="18" />
+                      <span>{{ m.title }}</span>
                     </a>
                   }
                 }
               </div>
             </div>
-            @if (active) {
-              <div class="details">
-                <a [routerLink]="['/projects', p.id]">{{ 'projects.map.open' | translate }}</a>
-                @for (m of p.milestones; track m.id) {
-                  <p>{{ m.date.slice(0, 10) | date:'d MMM y' }} · {{ m.title }} · {{ ('projects.map.' + status(m)) | translate }}</p>
-                } @empty { <p>{{ 'projects.map.add' | translate }}</p> }
-                <h3>{{ 'projects.map.links' | translate }}</h3>
-                @for (r of relations(); track r.id) {
-                  <p><a [routerLink]="['/projects', r.from]">{{ names().get(r.from) || r.from }}</a>
-                    {{ ('projects.map.types.' + r.type) | translate }}
-                    <a [routerLink]="['/projects', r.to]">{{ names().get(r.to) || r.to }}</a>
-                  </p>
-                  <p>{{ r.note }}</p>
-                } @empty { <p>{{ 'projects.map.noLinks' | translate }}</p> }
-              </div>
-            }
+          }
+          @if (rest || unfolded().has(group.name)) {
+            <button type="button" class="fold" [attr.aria-expanded]="!rest" (click)="toggleFold(group.name)">
+              <ds-icon [name]="rest ? 'expand_more' : 'expand_less'" [size]="16" />
+              {{ (rest ? 'projects.map.more' : 'projects.map.less') | translate: { count: rest } }}
+            </button>
           }
           <div class="agenda">
             @for (item of group.agenda; track item.p.id + '/' + item.m.id) {
-              <a [routerLink]="['/projects', item.p.id]">
+              <a [routerLink]="[]" [queryParams]="{ project: item.p.id, open: null }" queryParamsHandling="merge">
                 <time [class.late]="status(item.m) === 'late'">{{ item.m.date.slice(0, 10) | date:'d MMM y' }}
                   @if (status(item.m) === 'late') { {{ 'projects.map.late' | translate }} }
                 </time>
@@ -119,11 +115,14 @@
           <article>
             <time>{{ d.date.slice(0, 10) | date:'d MMM y' }}</time>
             <div><strong>{{ d.title }}</strong>
-              @if (!d.reviewedAt) { <small>{{ 'projects.map.unreviewed' | translate }}</small> }
-              @if (d.status === 'superseded') { <small>{{ 'projects.map.superseded' | translate }}</small> }
+              @if (d.status === 'superseded') {
+                <small>{{ 'projects.map.superseded' | translate }}</small>
+              } @else if (!d.reviewedAt) {
+                <small>{{ 'projects.map.unreviewed' | translate }}</small>
+              }
               @if (d.text) { <p>{{ d.text }}</p> }
               @for (id of d.projectIds; track id) {
-                <a [routerLink]="['/projects', id]">{{ names().get(id) || id }}</a>
+                <op-project-link [project]="id">{{ names().get(id) || id }}</op-project-link>
               }
             </div>
           </article>
@@ -131,4 +130,15 @@
       </section>
     </div>
   }
+  <div ngProjectAs="[ds-page-pane]" class="pane">
+    @if (frame.measured()) {
+      @for (id of selected() ? [selected()] : []; track id) {
+        <op-project-panel [projectId]="id" [docked]="frame.docked()" [covered]="!!task.openTaskId()" (closed)="select(null)" />
+      }
+      @for (id of task.openTaskId() ? [task.openTaskId()!] : []; track id) {
+        <op-task-panel [taskId]="id" [embedded]="true" [docked]="frame.docked()"
+                       (close)="task.close()" (switchTo)="task.open($event)" />
+      }
+    }
+  </div>
 </ds-page>

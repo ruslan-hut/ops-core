@@ -1,15 +1,16 @@
-import { signal } from '@angular/core';
+import { Component, input, signal } from '@angular/core';
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
-import { of, throwError } from 'rxjs';
+import { BehaviorSubject, of, throwError } from 'rxjs';
 import { TranslationService } from '../../core/i18n/translation.service';
 import { Project, ProjectMap } from '../../shared/models';
 import { ProjectsStore } from '../../state/projects.store';
 import { SessionStore } from '../../state/session.store';
 import { TasksStore } from '../../state/tasks.store';
 import { MapConflictsComponent } from './map-conflicts';
-import { calendarDays, groupProjects, relatedProjects } from './map-rows';
+import { ProjectPanel } from './project-panel';
+import { calendarDays, groupProjects, placeMilestone, relatedProjects } from './map-rows';
 import { ProjectMapComponent } from './project-map';
 
 const email = 'reader@example.com';
@@ -18,6 +19,13 @@ function project(id: string, fields: Partial<Project> = {}): ProjectMap['project
     id, name: id, kind: 'product', status: 'active', createdBy: email, createdAt: '', updatedAt: '',
     summary: { total: 0, done: 0, archived: 0, overdue: 0, blocked: 0, completionPct: 0 }, ...fields,
   };
+}
+
+@Component({ selector: 'op-project-panel', template: '' })
+class PanelStub {
+  readonly projectId = input.required<string>();
+  readonly docked = input(false);
+  readonly covered = input(false);
 }
 
 describe('Project map', () => {
@@ -44,12 +52,27 @@ describe('Project map', () => {
   });
 
   it('starts on Monday and crosses the year boundary', () => {
-    const days = calendarDays(new Date(2027, 0, 3), 0);
+    const days = calendarDays(new Date(2027, 0, 3), 0, 4);
     expect(days[0]).toBe('2026-12-28');
     expect(days[27]).toBe('2027-01-24');
   });
 
-  function setup(params = {}, fail = false) {
+  it('runs a title on after its point, and back from it near the right edge', () => {
+    const early = placeMilestone(0, 'Release', 112);
+    expect(early.before).toBeFalse();
+    expect(early.column).toMatch(/^1 \/ span \d+$/);
+    const last = placeMilestone(111, 'Release', 112);
+    expect(last.before).toBeTrue();
+    const [start, span] = last.column.split(' / span ').map(Number);
+    expect(start + span - 1).toBe(112);
+    for (let day = 0; day < 28; day++) {
+      const [from, cells] = placeMilestone(day, 'A very long title '.repeat(8), 28).column.split(' / span ').map(Number);
+      expect(from).toBeGreaterThan(0);
+      expect(from + cells - 1).toBeLessThanOrEqual(28);
+    }
+  });
+
+  function setup(params: Record<string, string> = {}, fail = false) {
     const map = signal<ProjectMap>({ projects: [], decisions: [], relations: [] });
     const loadMap = jasmine.createSpy().and.callFake(() => {
       if (!fail) return of(map());
@@ -64,29 +87,34 @@ describe('Project map', () => {
       imports: [ProjectMapComponent, TranslateModule.forRoot()],
       providers: [
         provideRouter([]),
-        { provide: ProjectsStore, useValue: { map, loadMap, loadConflicts } },
+        { provide: ProjectsStore, useValue: { map, loadMap, loadConflicts, byId: () => undefined } },
         { provide: TasksStore, useValue: { byId: () => undefined, tasks: () => [{}], loading: () => false } },
         { provide: SessionStore, useValue: { user: () => ({ email }) } },
         { provide: TranslationService, useValue: { lang: () => 'en', t: (key: string) => key } },
       ],
     });
+    // The panel has tests of its own.
+    TestBed.overrideComponent(ProjectMapComponent, { remove: { imports: [ProjectPanel] }, add: { imports: [PanelStub] } });
     const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     spyOnProperty(TestBed.inject(ActivatedRoute).snapshot, 'queryParamMap').and.returnValue(convertToParamMap(params));
+    const query = new BehaviorSubject(convertToParamMap(params));
+    spyOnProperty(TestBed.inject(ActivatedRoute), 'queryParamMap').and.returnValue(query);
     const fixture = TestBed.createComponent(ProjectMapComponent);
     fixture.detectChanges();
-    return { fixture, map, navigate, loadConflicts, el: fixture.nativeElement as HTMLElement };
+    return { fixture, query, map, navigate, loadConflicts, el: fixture.nativeElement as HTMLElement };
   }
 
   it('reads the URL, filters inherited directions and clears the URL on reset', () => {
     const { fixture, map, navigate, el } = setup({ direction: 'Design', mode: 'focus', mine: '1' });
-    map.update(m => ({ ...m, projects: [product, child] }));
+    const milestones = [{ id: 'm', date: '2027-01-15', title: 'Release' }];
+    map.update(m => ({ ...m, projects: [product, { ...child, milestones }] }));
     fixture.detectChanges();
     expect(el.querySelectorAll('.project').length).toBe(1);
     expect(el.querySelector('.project')?.textContent).toContain('child');
     fixture.componentInstance['reset']();
     fixture.detectChanges();
     expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({
-      queryParams: { direction: null, mode: null, mine: null },
+      queryParams: { direction: null, mode: null, mine: null, scale: null },
     }));
   });
 
@@ -104,7 +132,7 @@ describe('Project map', () => {
 
   it('renders 50 projects and 150 keyboard links, including coincident dates', () => {
     const { fixture, map, el } = setup();
-    const date = calendarDays(new Date(), 0)[3];
+    const date = calendarDays(new Date(), 0, 4)[3];
     map.update(m => ({ ...m, projects: Array.from({ length: 50 }, (_, i) => project('p' + i, {
       direction: 'Group ' + i % 5,
       milestones: Array.from({ length: 3 }, (_, j) => ({ id: i + '-' + j, date, title: 'Release ' + j })),
@@ -113,6 +141,40 @@ describe('Project map', () => {
     expect(el.querySelectorAll('.project').length).toBe(50);
     expect(el.querySelectorAll('a.point[aria-label]').length).toBe(150);
     expect(el.querySelectorAll('.agenda a').length).toBe(150);
+  });
+
+  it('folds the projects without milestones and unfolds them on request', () => {
+    const { fixture, map, el } = setup();
+    map.update(m => ({ ...m, projects: [product, { ...child, milestones: [{ id: 'm', date: '2027-01-15', title: 'Release' }] }] }));
+    fixture.detectChanges();
+    const names = () => Array.from(el.querySelectorAll('.project')).map(b => b.textContent?.trim());
+    expect(names()).toEqual([jasmine.stringContaining('child')]);
+    el.querySelector<HTMLButtonElement>('.fold')!.click();
+    fixture.detectChanges();
+    expect(names().length).toBe(2);
+    expect(el.querySelector('.fold')?.getAttribute('aria-expanded')).toBe('true');
+    el.querySelector<HTMLButtonElement>('.fold')!.click();
+    fixture.detectChanges();
+    expect(names().length).toBe(1);
+  });
+
+  it('opens a project in the address, and marks what it is tied to', () => {
+    const { fixture, query, map, navigate, el } = setup();
+    const point = (id: string) => [{ id, date: calendarDays(new Date(), 0, 4)[6], title: id }];
+    map.update(m => ({ ...m, projects: [project('a', { milestones: point('am') }), project('b', { milestones: point('bm') }), project('c'), project('d')],
+      relations: [
+        { id: 'r', from: 'a', to: 'b', note: '', type: 'depends_on', fromMilestoneId: 'am', toMilestoneId: 'bm', createdBy: '', createdAt: '', updatedAt: '' },
+        { id: 's', from: 'a', to: 'c', note: '', type: 'affects', createdBy: '', createdAt: '', updatedAt: '' },
+      ] }));
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('.project')!.click();
+    expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { project: 'a', open: null }, replaceUrl: false }));
+    query.next(convertToParamMap({ project: 'a' }));
+    fixture.detectChanges();
+    expect(el.querySelectorAll('.point.tied').length).toBe(2);
+    // A linked project is shown even without milestones, an unrelated one is not.
+    expect(Array.from(el.querySelectorAll('.line.linked')).map(l => l.getAttribute('data-record'))).toEqual(['b', 'c']);
+    expect(el.querySelectorAll('.project').length).toBe(3);
   });
 
   it('reads conflicts after the map, narrows them by the filters and survives a failure', fakeAsync(() => {
@@ -131,7 +193,7 @@ describe('Project map', () => {
     tick(300);
     fixture.detectChanges();
     expect(el.querySelector('[role=alert]')?.textContent).toContain('projects.map.conflictsError');
-    expect(el.querySelectorAll('.project').length).toBe(1);
+    expect(el.querySelectorAll('.fold').length).toBe(1);
     fixture.destroy();
   }));
 
