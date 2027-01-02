@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, InjectionToken, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-/** Provided by a screen that opens projects and tasks in a panel over itself
- *  (`?project=`, `?open=`), so that links inside it do not leave the screen. */
-export const OPENS_IN_PANEL = new InjectionToken<boolean>('opens projects and tasks in a panel');
+/** Provided by a screen that opens projects and tasks in a panel over itself, so
+ *  that links inside it do not leave the screen. The value is the parameter that
+ *  names the open project there; a task's is `open` everywhere. */
+export const OPENS_IN_PANEL = new InjectionToken<string>('opens projects and tasks in a panel');
 
 /** A link to a project or a task: to its panel where the screen has one,
  *  otherwise to its page. */
@@ -25,7 +26,7 @@ export class ProjectLink {
   protected readonly to = computed(() => {
     const project = this.project();
     const task = this.task();
-    if (this.panel) return { path: [], query: task ? { open: task } : { project, open: null } };
+    if (this.panel) return { path: [], query: task ? { open: task } : { [this.panel]: project, open: null } };
     return task ? { path: ['/work/list'], query: { open: task } } : { path: ['/projects', project], query: null };
   });
 }

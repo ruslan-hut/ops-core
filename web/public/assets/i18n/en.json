@@ -2514,6 +2514,33 @@
       "too_many_tasks": "Link up to 50 tasks, including inaccessible ones.",
       "too_many_projects": "A decision can cover up to 20 projects."
     },
+    "overview": {
+      "title": "Overview",
+      "period": "Period",
+      "periods": {
+        "week": "Week",
+        "month": "Month",
+        "quarter": "Quarter",
+        "year": "Year"
+      },
+      "quarterOf": "Q{n} {year}",
+      "load": "Workload",
+      "share": "scale ×{n}",
+      "total": "Total",
+      "sum": "Total",
+      "late": "Overdue",
+      "undated": "No deadline",
+      "lateShort": "Overdue",
+      "undatedShort": "No date",
+      "perWeek": "Tasks per week",
+      "perDay": "Tasks per day",
+      "tasks": "tasks — {count}",
+      "rest": "The rest",
+      "inactive": "Inactive projects",
+      "noTasks": "No tasks left here.",
+      "loading": "Loading the overview…",
+      "error": "Could not load the overview."
+    },
     "map": {
       "title": "Map",
       "direction": "Direction",

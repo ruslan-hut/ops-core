@@ -25,7 +25,7 @@ describe('Project panel', () => {
     const tasksPage = jasmine.createSpy().and.returnValue(of({ items: [{ id: 'T1', title: 'Check the exchange', status: 'in_progress' }], total: 1 }));
     TestBed.configureTestingModule({
       imports: [ProjectPanel, TranslateModule.forRoot()],
-      providers: [provideRouter([]), { provide: OPENS_IN_PANEL, useValue: true },
+      providers: [provideRouter([]), { provide: OPENS_IN_PANEL, useValue: 'project' },
         { provide: ProjectsStore, useValue: { map: signal<ProjectMap | null>(null), byId: () => undefined, get, tasksPage } },
         { provide: PermissionService, useValue: { canEditProject: () => false } }],
     });

@@ -28,7 +28,7 @@ import { ProjectPanel } from './project-panel';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, TranslateModule, LiveDatePipe, ButtonComponent, IconComponent, PageComponent,
     SegComponent, ToolbarComponent, TooltipDirective, MapConflictsComponent, ProjectLink, ProjectPanel, TaskPanelComponent],
-  providers: [{ provide: OPENS_IN_PANEL, useValue: true }],
+  providers: [{ provide: OPENS_IN_PANEL, useValue: 'project' }],
   templateUrl: './project-map.html',
   styleUrl: './project-map.css',
 })

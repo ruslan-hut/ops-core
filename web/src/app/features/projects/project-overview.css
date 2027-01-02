@@ -1,0 +1,146 @@
+:host { display: block; min-width: 0; min-height: 100%; }
+.pane { display: contents; }
+.period { display: flex; align-items: center; gap: .25rem; margin-left: -.5rem; }
+.period h2 { margin-inline: .25rem .5rem; }
+.caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  padding-block: .25rem .5rem;
+}
+h2 { margin: 0; font: 600 1.125rem/1.3 var(--font-display); }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem; font: .875rem/1.3 var(--font-compact); color: var(--text-secondary); }
+.legend > :first-child { margin-right: .375rem; }
+.key { min-width: 1.875rem; padding: .125rem .3125rem; text-align: center; }
+
+.heat-1, .heat-2, .heat-3 { color: var(--heat-fg-low); }
+.heat-4, .heat-5 { color: var(--heat-fg-high); }
+.heat-1 { background: var(--heat-1); }
+.heat-2 { background: var(--heat-2); }
+.heat-3 { background: var(--heat-3); }
+.heat-4 { background: var(--heat-4); }
+.heat-5 { background: var(--heat-5); }
+
+.canvas { min-width: 0; font: 1rem/1.3 var(--font-compact); }
+.canvas > p { padding: .75rem; }
+h3 { margin: 0; padding: .75rem .5rem .25rem; font: 600 .875rem/1.3 var(--font-compact); color: var(--text-secondary); overflow-wrap: anywhere; }
+button { cursor: pointer; }
+
+/* On a phone: the name and the counts, the scale under them. */
+.line {
+  display: grid;
+  grid-template: 'name late undated total' auto 'track track track track' auto / minmax(0, 1fr) 3.25rem 3.25rem 3rem;
+  padding-bottom: .375rem;
+  background: var(--surface-raised);
+}
+.name { grid-area: name; display: flex; align-items: center; gap: .25rem; min-width: 0; min-height: 44px; padding-inline: .5rem; text-align: left; }
+.name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name ds-icon { flex: none; }
+button.name:hover, .count:hover { background: var(--surface-sunken); }
+.person { padding-left: 2rem; }
+.all .name, .all .count, .focus { font-weight: 600; }
+.name small { margin-left: auto; font-size: .875rem; font-weight: 400; color: var(--text-secondary); }
+.focus ds-icon { color: var(--accent-soft-fg); }
+.quiet { color: var(--text-muted); }
+.active { background: var(--accent-soft); }
+.active .name { color: var(--accent-soft-fg); }
+.late { grid-area: late; }
+.undated { grid-area: undated; }
+.total { grid-area: total; }
+.count { text-align: center; color: var(--text-secondary); }
+.count.late { color: var(--status-blocked-fg); }
+.count.total { color: var(--text-primary); }
+
+/* The scale's head. */
+.axis { color: var(--text-secondary); }
+.axis > span { display: none; }
+.axis .line { background: none; font-family: var(--font-compact-narrow); font-size: .875rem; }
+.axis .line > span { min-height: 0; text-align: center; }
+.heads { grid-area: track; display: grid; grid-template-columns: repeat(var(--cells), minmax(0, 1fr)); font-family: var(--font-compact-narrow); }
+.heads span { min-width: 0; overflow: hidden; white-space: nowrap; text-align: center; }
+.heads .month { text-align: left; font-weight: 600; color: var(--text-primary); }
+.heads small { font-size: inherit; }
+.by-month .heads small { display: block; }
+.weekend { color: var(--text-muted); }
+.heads .today { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+
+/* Empty cells are the track itself: only counted ones are elements. */
+.track {
+  grid-area: track;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--cells), minmax(0, 1fr));
+  height: 28px;
+  background: repeating-linear-gradient(to right, var(--surface-sunken) 0 calc(100% / var(--cells) - 1px), transparent 0 calc(100% / var(--cells)));
+}
+.cell { margin-right: 1px; min-width: 0; overflow: hidden; font: .875rem/1 var(--font-compact-narrow); text-align: center; }
+.cell:hover, .picked { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+.now, .plan { position: absolute; pointer-events: none; }
+.now { inset-block: 0; width: 2px; margin-left: -1px; background: var(--accent); }
+.plan { top: calc(50% - 1px); height: 2px; background: var(--text-primary); }
+.point {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid var(--text-primary);
+  border-radius: 50%;
+  background: var(--surface-raised);
+}
+/* A finger and a mouse both get more than the dot. */
+.point::after { content: ''; position: absolute; inset: -6px; }
+.point.done { background: var(--text-primary); }
+.point.late { border-color: var(--status-blocked-fg); background: var(--status-blocked-bg); }
+.point:hover { transform: scale(1.25); }
+
+@media (max-width: 767.98px) {
+  /* Cells this narrow are for looking: the row's total lists the tasks. */
+  :is(.by-month, .by-quarter, .by-year) .cell { pointer-events: none; font-size: 0; }
+  .point { pointer-events: none; }
+  /* A date a week where a day is too narrow for one. */
+  .by-month .head { overflow: visible; }
+  .by-month .head:not(:nth-child(7n + 1)) { visibility: hidden; }
+  .by-month .heads small { display: none; }
+}
+
+@media (min-width: 768px) {
+  :host { display: flex; flex-direction: column; }
+  ds-page { flex: 1 1 auto; }
+  .canvas {
+    --direction: 9rem;
+    --name: 17rem;
+    flex: 1 1 0;
+    min-height: 24rem;
+    container-type: inline-size;
+    overflow: hidden auto;
+    scroll-padding-top: 3rem;
+  }
+  section { display: grid; grid-template-columns: var(--direction) minmax(0, 1fr); background: var(--surface-raised); }
+  section + section:not(.load) { border-top: 1px solid var(--border-default); }
+  h3 { padding: .1875rem .75rem; }
+  .line { grid-template: 'name late undated track total' 22px / var(--name) 4rem 4rem minmax(0, 1fr) 3.25rem; padding: 0; font-size: .875rem; }
+  .name { min-height: 0; }
+  .person { padding-left: 1.875rem; }
+  .track { height: auto; margin-block: 1px; }
+  .all { grid-template-rows: 28px; }
+  .axis { position: sticky; top: 0; z-index: 3; background: var(--surface-canvas); }
+  .axis > span { display: block; }
+  .axis .line { grid-template-rows: auto; align-items: end; padding-block: .25rem; }
+
+  /* Two digits need 18px of a cell. */
+  .by-year .cell { font-size: 0; }
+  @container (min-width: 96rem) { .by-year .cell { font-size: .875rem; } }
+  /* Beside an open panel the direction goes above its rows. */
+  @container (max-width: 68rem) {
+    section { grid-template-columns: minmax(0, 1fr); }
+    .axis > span, .load h3 { display: none; }
+    .line { grid-template-columns: 12rem 3.75rem 3.75rem minmax(0, 1fr) 2.75rem; }
+    h3 { padding: .375rem .5rem .125rem; }
+  }
+}
+@media (min-width: 768px) and (pointer: coarse) {
+  .line { grid-template-rows: 32px; }
+}

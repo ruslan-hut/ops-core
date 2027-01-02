@@ -4,6 +4,15 @@ All notable changes to OpsCore will be documented here.
 
 ## [Unreleased]
 
+### Added — project overview
+
+- Projects has an overview: a week, a month, a quarter or a year on one screen,
+  a row per project with its milestones on a line. The colour of a cell is how
+  many open tasks are due in it; overdue tasks and those without a deadline are
+  counted beside the scale.
+- The total unfolds into people. Any count opens its tasks in a list beside the
+  overview, a project opens its panel, and the Work filters apply.
+
 ### Added — project map screen
 
 - Projects now has a map with milestones by direction, related projects and recent decisions.

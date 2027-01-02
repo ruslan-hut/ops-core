@@ -59,6 +59,10 @@
   --bg-highlight:     rgba(251, 191, 36, 0.38);
   --text-highlight:   #1A1814;
 
+  /* --- Density of work in a cell, few to many (project overview) --- */
+  --heat-1: #F6DFD2;  --heat-2: #EBB996;  --heat-3: #D98450;  --heat-4: #B8541F;  --heat-5: #7A2F0F;
+  --heat-fg-low: #1A1814;  --heat-fg-high: #FAFAF7;
+
   /* --- Workspace domains (logical blocks) ---
      One hue per nav section, so the menu, page eyebrows, and scope
      switchers all signal "which part of OpsCore is this". Overview is
@@ -318,6 +322,9 @@
 
   --bg-highlight:     rgba(251, 191, 36, 0.28);
   --text-highlight:   #EDEAE3;
+
+  --heat-1: #3A261C;  --heat-2: #613620;  --heat-3: #8F4A22;  --heat-4: #D56B34;  --heat-5: #FFC09B;
+  --heat-fg-low: #EDEAE3;  --heat-fg-high: #0E0F11;
 
   /* Workspace domains — lifted hues for dark surfaces. */
   --domain-overview:  var(--text-primary);  --domain-overview-soft: var(--surface-sunken);

@@ -1,0 +1,168 @@
+<ds-page #frame="dsPage" [heading]="'projects.title' | translate" [fill]="true"
+         [pane]="task.openTaskId() || selected() || cell()?.id || null">
+  <ds-seg ngProjectAs="[ds-page-views]" [manual]="true" [inline]="true" iconOnly="mobile"
+          [options]="views()" [value]="'overview'" [ariaLabel]="'projects.views.label' | translate"
+          (change)="switchView($any($event))" />
+  <ds-toolbar [filters]="filterList()" (filterChange)="applyFilter($event)" (reset)="wf.reset()">
+    <div ds-toolbar-scope>
+      <ds-seg [manual]="true" [inline]="true" [options]="periodOptions()" [value]="period()"
+              [ariaLabel]="'projects.overview.period' | translate" (change)="setPeriod($any($event))" />
+    </div>
+  </ds-toolbar>
+  <op-work-projects />
+  @if (shown(); as s) { <p class="ds-hint">{{ 'work.shown' | translate: s }}</p> }
+
+  @if (failed()) {
+    <div role="alert">{{ 'projects.overview.error' | translate }}
+      <ds-button variant="secondary" (click)="load()">{{ 'projects.map.retry' | translate }}</ds-button>
+    </div>
+  } @else if (loading()) {
+    <p role="status">{{ 'projects.overview.loading' | translate }}</p>
+  } @else {
+    <div class="caption">
+      <div class="period">
+        <ds-button size="toolbar" variant="ghost" [ariaLabel]="'projects.map.prev' | translate" (click)="move(-1)">
+          <ds-icon name="chevron_left" />
+        </ds-button>
+        <ds-button size="toolbar" variant="ghost" [ariaLabel]="'projects.map.next' | translate" (click)="move(1)">
+          <ds-icon name="chevron_right" />
+        </ds-button>
+        <h2 aria-live="polite">{{ periodLabel() }}</h2>
+        @if (!current()) {
+          <ds-button size="toolbar" variant="secondary" (click)="from.set('')">{{ 'projects.map.today' | translate }}</ds-button>
+        }
+      </div>
+      <div class="legend ds-tabular">
+        <span>{{ (grid().step === 7 ? 'projects.overview.perWeek' : 'projects.overview.perDay') | translate }}</span>
+        @for (range of ranges(); track $index) { <span class="key" [class]="'heat-' + ($index + 1)">{{ range }}</span> }
+      </div>
+    </div>
+    <div class="canvas ds-tabular" [style.--cells]="columns().length" [class]="'by-' + period()">
+      <section class="axis" aria-hidden="true">
+        <span></span>
+        <div class="line">
+          <span class="name"></span>
+          <span class="late">{{ 'projects.overview.lateShort' | translate }}</span>
+          <span class="undated">{{ 'projects.overview.undatedShort' | translate }}</span>
+          <div class="heads">
+            @for (m of months(); track m.key) { <span class="month" [style.grid-column]="'span ' + m.cells">{{ m.label }}</span> }
+            @for (c of columns(); track c.key) {
+              @if (c.day) {
+                <span class="head" [class.today]="c.current" [class.weekend]="c.weekend"><small>{{ c.top }}</small> {{ c.day }}</span>
+              }
+            }
+          </div>
+          <span class="total">{{ 'projects.overview.sum' | translate }}</span>
+        </div>
+      </section>
+      <section class="load">
+        <h3>{{ 'projects.overview.load' | translate }}</h3>
+        <div>
+          <div class="line all" data-record="all">
+            <button type="button" class="name" [attr.aria-expanded]="unfolded()" (click)="unfolded.set(!unfolded())">
+              <ds-icon [name]="unfolded() ? 'expand_less' : 'expand_more'" [size]="18" />
+              <span>{{ 'projects.overview.total' | translate }}</span>
+              <small>{{ 'projects.overview.share' | translate: { n: TOTAL_SHARE } }}</small>
+            </button>
+            <ng-container *ngTemplateOutlet="counts; context: { key: 'all', name: 'projects.overview.total' | translate, heat: total(), share: TOTAL_SHARE, numbers: true }" />
+          </div>
+          @if (unfolded()) {
+            @for (r of people(); track r.key) {
+              <div class="line" [attr.data-record]="r.key">
+                <span class="name person"><span>{{ r.name }}</span></span>
+                <ng-container *ngTemplateOutlet="counts; context: { key: r.key, name: r.name, heat: r.heat, share: 1, numbers: true }" />
+              </div>
+            }
+          }
+        </div>
+      </section>
+      @for (g of groups(); track g.name) {
+        <section>
+          <h3>{{ g.name || ('projects.map.none' | translate) }}</h3>
+          <div>
+            @for (r of g.rows; track r.key) {
+              @let active = selected() === r.project.id;
+              @let mode = r.project.mode;
+              <div class="line" [attr.data-record]="r.key" [class.active]="active">
+                <button type="button" class="name" [class.focus]="mode === 'focus'" [class.quiet]="mode === 'paused' || mode === 'retiring'"
+                        [attr.aria-current]="active ? 'true' : null" (click)="select(active ? null : r.project.id)">
+                  <span>{{ r.name }}</span>
+                  @if (mode) {
+                    <ds-icon [name]="mode === 'focus' ? 'target' : mode === 'paused' ? 'pause' : 'logout'" [size]="16"
+                             [ariaLabel]="('projects.map.modes.' + mode) | translate" />
+                  }
+                </button>
+                <ng-container *ngTemplateOutlet="counts; context: { key: r.key, name: r.name, heat: r.heat, share: 1, plan: r.plan, project: r.project }" />
+              </div>
+            }
+          </div>
+        </section>
+      } @empty {
+        <p role="status">{{ (wf.count() ? 'projects.map.noMatch' : 'projects.map.empty') | translate }}</p>
+      }
+      @if (rest().length) {
+        <section>
+          <h3>{{ 'projects.overview.rest' | translate }}</h3>
+          <div>
+            @for (r of rest(); track r.key) {
+              <div class="line" [attr.data-record]="r.key">
+                <span class="name"><span>{{ r.name }}</span></span>
+                <ng-container *ngTemplateOutlet="counts; context: { key: r.key, name: r.name, heat: r.heat, share: 1 }" />
+              </div>
+            }
+          </div>
+        </section>
+      }
+    </div>
+  }
+
+  <ng-template #counts let-key="key" let-name="name" let-heat="heat" let-share="share" let-numbers="numbers" let-plan="plan" let-project="project">
+    @for (own of ['late', 'undated']; track own) {
+      @let count = heat[own].length;
+      @if (count) {
+        <button type="button" [class]="'count ' + own" [class.picked]="cell()?.id === key + '~' + own"
+                [attr.aria-label]="name + ', ' + (('projects.overview.' + own) | translate) + ': ' + count"
+                (click)="selectCell(key, own)">{{ count }}</button>
+      }
+    }
+    <div class="track">
+      @for (c of columns(); track c.key) {
+        @let due = heat.cells.get(c.key)?.length;
+        @if (due) {
+          @let label = name + ', ' + c.label + ': ' + (('projects.overview.tasks' | translate: { count: due }));
+          <button type="button" [class]="'cell heat-' + level(due, share)" [class.picked]="cell()?.id === key + '~' + c.key"
+                  [style.grid-column]="c.index" [dsTooltip]="label" [attr.aria-label]="label"
+                  (click)="selectCell(key, c.key)">{{ numbers ? due : '' }}</button>
+        }
+      }
+      @if (!numbers && now() !== null) { <i class="now" [style.left.%]="now()"></i> }
+      @if (plan?.line; as line) { <i class="plan" [style.left.%]="line.left" [style.width.%]="line.width"></i> }
+      @for (point of plan?.points; track point.m.id) {
+        @let label = milestoneLabel(point.m);
+        <button type="button" [class]="'point ' + status(point.m)" [style.left.%]="point.left"
+                [dsTooltip]="label" [attr.aria-label]="name + ', ' + label" (click)="select(project.id)"></button>
+      }
+    </div>
+    @if (heat.period.length) {
+      <button type="button" class="count total" [class.picked]="cell()?.id === key + '~period'"
+              [attr.aria-label]="name + ', ' + periodLabel() + ': ' + ('projects.overview.tasks' | translate: { count: heat.period.length })"
+              (click)="selectCell(key, 'period')">{{ heat.period.length }}</button>
+    }
+  </ng-template>
+
+  <div ngProjectAs="[ds-page-pane]" class="pane">
+    @if (frame.measured()) {
+      @if (cell(); as c) {
+        <op-overview-tasks [heading]="c.name" [when]="c.when" [tasks]="c.tasks" [projectNames]="names()"
+                           [docked]="frame.docked()" [covered]="!!task.openTaskId()" (closed)="closeCell()" />
+      }
+      @for (id of selected() ? [selected()] : []; track id) {
+        <op-project-panel [projectId]="id" [docked]="frame.docked()" [covered]="!!task.openTaskId()" (closed)="select(null)" />
+      }
+      @for (id of task.openTaskId() ? [task.openTaskId()!] : []; track id) {
+        <op-task-panel [taskId]="id" [embedded]="true" [docked]="frame.docked()"
+                       (close)="task.close()" (switchTo)="task.open($event)" />
+      }
+    }
+  </div>
+</ds-page>

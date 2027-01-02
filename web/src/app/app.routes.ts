@@ -8,11 +8,12 @@ import { authGuard, changePasswordGuard, chiefOrAdminGuard, graphEditorGuard, ma
 const leaveForm: CanDeactivateFn<{ canLeave(): boolean | Promise<boolean> }> = (form, _route, _current, next) =>
   next.url.split('?')[0] === '/login' || form.canLeave();
 
-/** The map stays mounted under its panels: only another project, or another
- *  screen, drops what is typed in the open project's plan. */
-const leaveProject: typeof leaveForm = (map, route, current, next) => {
+/** The map and the overview stay mounted under their panels: only another
+ *  project, or another screen, drops what is typed in the open project's plan.
+ *  `param` names the open project. */
+const leaveProject = (param: string): typeof leaveForm => (map, route, current, next) => {
   const same = current.url.split('?')[0] === next.url.split('?')[0]
-    && route.queryParamMap.get('project') === next.root.queryParamMap.get('project');
+    && route.queryParamMap.get(param) === next.root.queryParamMap.get(param);
   return same || leaveForm(map, route, current, next);
 };
 
@@ -239,8 +240,15 @@ export const routes: Routes = [
       {
         path: 'projects/map',
         ...taskPaneRoute,
-        canDeactivate: [...taskPaneRoute.canDeactivate, leaveProject],
+        canDeactivate: [...taskPaneRoute.canDeactivate, leaveProject('project')],
         loadComponent: () => import('./features/projects/project-map').then((m) => m.ProjectMapComponent)
+      },
+      {
+        path: 'projects/overview',
+        ...taskPaneRoute,
+        // `project` filters the tasks here (OVERVIEW_PROJECT_PARAM).
+        canDeactivate: [...taskPaneRoute.canDeactivate, leaveProject('card')],
+        loadComponent: () => import('./features/projects/project-overview').then((m) => m.ProjectOverviewComponent)
       },
       {
         path: 'projects/materials',
