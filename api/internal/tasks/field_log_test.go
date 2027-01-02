@@ -12,6 +12,8 @@ import (
 func TestDependencyFieldChanges(t *testing.T) {
 	task := Task{DependsOn: []string{"T2", "T1"}, Status: StatusDraft}
 	c := &httpx.Claims{Email: "owner@example.com"}
+	// Fixed: at 10:00–19:59 the time itself reads "T1" in the payload.
+	at := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name string
 		ids  []string
@@ -23,7 +25,7 @@ func TestDependencyFieldChanges(t *testing.T) {
 		{"clear", []string{}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows := fieldChanges(task, map[string]any{"depends_on": tc.ids}, c, time.Now())
+			rows := fieldChanges(task, map[string]any{"depends_on": tc.ids}, c, at)
 			if tc.want == "unchanged" {
 				if len(rows) != 0 {
 					t.Fatal(rows)
